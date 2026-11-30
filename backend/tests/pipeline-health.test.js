@@ -5,7 +5,7 @@
  * It speaks only when something is wrong.
  */
 import { describe, it, expect, vi } from "vitest";
-import { evaluatePipelineHealth, buildHealthMessage, shouldSendHealthReport, gatherHealthSnapshot } from "../services/pipeline-health.service.js";
+import { evaluatePipelineHealth, buildHealthMessage, shouldSendHealthReport, healthFingerprint, gatherHealthSnapshot } from "../services/pipeline-health.service.js";
 
 const ok = () => ({
   stuck: [], parkedAlerts: [], boardBacklog: [], misroutedResults: [], resultsWithoutNumbers: [], conflicts: [],
@@ -112,16 +112,19 @@ describe("evaluatePipelineHealth", () => {
   });
 });
 
-describe("shouldSendHealthReport: once a day, after 19:00 IST, never the same report twice in a row", () => {
+describe("shouldSendHealthReport: alert on changed findings and weekly reminders for unchanged issues", () => {
   const at = (h) => Date.parse(`2026-11-06T${String(h).padStart(2, "0")}:00:00+05:30`);
   const f = [{ level: "warn", code: "GATE_OFF", text: "x" }];
-  it("needs findings, the evening hour, and a day or a different set of findings since the last report", () => {
+  it("needs findings, the evening hour, and a new finding or a week since the last report", () => {
+    const fingerprint = healthFingerprint(f);
     expect(shouldSendHealthReport({ now: at(18), findings: f, last: null })).toBe(false);
     expect(shouldSendHealthReport({ now: at(19), findings: [], last: null })).toBe(false);
     expect(shouldSendHealthReport({ now: at(19), findings: f, last: null })).toBe(true);
-    expect(shouldSendHealthReport({ now: at(20), findings: f, last: { ymd: "2026-11-06", fingerprint: "GATE_OFF" } })).toBe(false);
-    expect(shouldSendHealthReport({ now: at(20), findings: f, last: { ymd: "2026-11-05", fingerprint: "GATE_OFF" } })).toBe(true);   // same findings, next day: remind once a day
-    expect(shouldSendHealthReport({ now: at(20), findings: [...f, { level: "critical", code: "RESULTS_NOT_QUEUED", text: "y" }], last: { ymd: "2026-11-06", fingerprint: "GATE_OFF" } })).toBe(true); // new finding today: say so
+    expect(shouldSendHealthReport({ now: at(20), findings: f, last: { ymd: "2026-11-06", fingerprint } })).toBe(false);
+    expect(shouldSendHealthReport({ now: at(20), findings: f, last: { ymd: "2026-11-05", fingerprint } })).toBe(false);
+    expect(shouldSendHealthReport({ now: Date.parse('2026-11-13T20:00:00+05:30'), findings: f, last: { ymd: "2026-11-06", fingerprint } })).toBe(true);
+    expect(shouldSendHealthReport({ now: at(20), findings: [...f, { level: "critical", code: "RESULTS_NOT_QUEUED", text: "y" }], last: { ymd: "2026-11-06", fingerprint } })).toBe(true);
+    expect(healthFingerprint([{ level: 'warn', code: 'HIGHLIGHTS_INCOMPLETE', text: 'review (ABC)' }])).not.toBe(healthFingerprint([{ level: 'warn', code: 'HIGHLIGHTS_INCOMPLETE', text: 'review (XYZ)' }]));
   });
 });
 
@@ -171,6 +174,8 @@ describe("gatherHealthSnapshot reads the database through the injected pool", ()
     expect(snap.guidanceCoverageGaps).toEqual([{ ticker: "QPOWER" }]);
     expect(sqlSeen).toMatch(/pending_stage2|processed_stage/i);
     expect(sqlSeen).toMatch(/guidance_scope/i);
+    expect(sqlSeen).toMatch(/AUDIO_TRANSCRIPT/);
+    expect(sqlSeen).toMatch(/written\.event_analysis->'institutional_verdict'->'highlight_extraction'->>'status' = 'COMPLETE'/);
   });
   it("reads incomplete highlight markers from completed filings", async () => {
     let sqlSeen = "";

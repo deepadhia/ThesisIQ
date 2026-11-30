@@ -197,7 +197,7 @@ describe('NSE client', () => {
         };
       }
       if (url.includes('api/corporate-announcements')) {
-        return json([{ symbol: 'CCL', desc: 'Updates', sort_date: '2026-11-09 10:00:00', seq_id: '1' }]);
+        return json([{ symbol: 'CCL', desc: 'Updates', sort_date: new Date().toISOString(), seq_id: '1' }]);
       }
       return json([]);
     });

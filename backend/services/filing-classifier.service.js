@@ -55,6 +55,26 @@ export function looksLikeStatementFiling({ title = "", attachmentUrl = "", docTe
     /(?:un-?audited|audited)[^.]{0,140}results?[^.]{0,120}(?:enclosed|attached|annexed)/.test(head);
 }
 
+/** A technical resubmission whose covering letter explicitly says the earlier results and disclosures are unchanged. */
+export function unchangedResultsResubmissionPeriod(docText = "") {
+  const cover = String(docText || "").slice(0, 3000).replace(/\s+/g, " ");
+  if (!/\bre[ -]?submi(?:ssion|tt?ed|tting)\b/i.test(cover) || !/financial results/i.test(cover)) return null;
+  if (!/machine[ -]?readable|electronic (?:read|recognition)|technical format/i.test(cover)) return null;
+  if (!/financial results.{0,130}(?:remain|are|were).{0,45}(?:exactly the same|identical|unchanged)/i.test(cover)) return null;
+  if (!/no changes?, revisions? or modifications?.{0,90}(?:financial results|disclosures)/i.test(cover)) return null;
+  const match = cover.match(/(?:quarter|half[ -]?year|year).{0,50}\bended\s+(?:on\s+)?(\d{1,2}(?:st|nd|rd|th)?[ .\/-]+[A-Za-z]+[ ,.-]+\d{4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4}|\d{1,2}[.\/-]\d{1,2}[.\/-]\d{4})/i);
+  if (!match) return null;
+  let raw = match[1].replace(/(\d)(?:st|nd|rd|th)\b/i, '$1').trim();
+  if (/^\d{1,2}[.\/-]\d{1,2}[.\/-]\d{4}$/.test(raw)) {
+    const [day, month, year] = raw.split(/[.\/-]/).map(Number);
+    raw = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00Z` : `${raw} UTC`);
+  if (Number.isNaN(date.getTime())) return null;
+  const iso = date.toISOString().slice(0, 10);
+  return /-(?:03-31|06-30|09-30|12-31)$/.test(iso) ? iso : null;
+}
+
 export function isNewspaperPublicationFiling(title = "", attachmentUrl = "") {
   const titleLower = (title || "").toLowerCase();
   const attachLower = (attachmentUrl || "").toLowerCase();

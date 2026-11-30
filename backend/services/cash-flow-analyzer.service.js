@@ -25,8 +25,8 @@ const ROW_PATTERNS = {
   payables: /(?:increase\s*\/\s*\(decrease\)\s+in\s+trade\s+payable|\(increase\)\s*\/\s*decrease\s+in\s+trade\s+payable|\btrade\s+payables?\b)/i,
   cashGeneratedOps: /(?:cash\s+generated\s+from\s+(?:operations|operating\s+activities)|cash\s+flow\s+from\s+operations\s+before\s+taxes)/i,
   taxesPaid: /(?:less\s*:\s*-?\s*income\s+taxes\s+paid|direct\s+taxes\s+paid|income\s+tax(?:\s+paid)?)/i,
-  netOperatingCashFlow: /(?:net\s+cash\s+(?:flow\s+)?(?:from|generated\s+from|used\s+in)\s+operating\s+activities|\bnet\s+cash\s+from\s+operating\s+activities\b)/i,
-  capex: /(?:purchase\s+of\s+(?:property,\s+plant|ppe|fixed\s+assets|intangible|tangible)|additions\s+to\s+(?:fixed\s+assets|ppe)|capital\s+expenditure)/i
+  netOperatingCashFlow: /(?:net\s+cash\s+(?:flow\s+)?(?:from|generated\s+from|used\s+in)\s+operating\s+(?:activit\w+|a\w+tivit\w+|\b)|(?:\b|^)net\s+cash\s+(?:from|generated\s+from)\s+operating\b)/i,
+  capex: /(?:purchase\s+of\s+(?:property[,\.]?\s+plant|ppe|fixed\s+assets|intangible|tangible)|additions\s+to\s+(?:fixed\s+assets|ppe)|capital\s+expenditure)/i
 };
 
 const UNIT_PATTERN = /(?:(?:rs\.?|₹|inr|rupees)\s*(?:in\s+)?(crores?|crs?\b|lakhs?|lacs?|millions?|mn\b)|\bin\s+(crores?|crs?\b|lakhs?|lacs?|millions?|mn\b)|\(\s*(?:rs\.?|₹)?\s*(crores?|crs?\b|lakhs?|lacs?|millions?|mn\b)\s*\))/i;

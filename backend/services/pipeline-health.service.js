@@ -5,7 +5,7 @@
  * without verified numbers (POLICYBZR), filings stuck, alerts parked, the end-of-day board not going out, conflicting stances, the
  * allocation gate left off, a source file corrupted by an editing accident. `evaluatePipelineHealth` is pure; `gatherHealthSnapshot`
  * reads the database through an injected pool (a failing query becomes a finding, never a silent skip).
- * The report is sent at most once a day, after 19:00 IST, and only when something is wrong.
+ * Changed findings are sent after 19:00 IST; identical unresolved findings receive a weekly reminder.
  */
 
 import fs from "fs";
@@ -55,7 +55,7 @@ export function buildHealthMessage(findings = []) {
   return `🩺 *SYSTEM CHECK* — ${findings.length} thing${findings.length === 1 ? "" : "s"} need attention\n${lines.join("\n")}${more}`;
 }
 
-/** Once a day, from 19:00 IST, only with findings, and not the same findings twice on one day. */
+/** From 19:00 IST: changed findings promptly, identical unresolved findings at most weekly. */
 export function shouldSendHealthReport({ now = Date.now(), findings = [], last = null } = {}) {
   if (!findings.length) return false;
   const ist = new Date(now + 5.5 * HOURS);
@@ -63,10 +63,13 @@ export function shouldSendHealthReport({ now = Date.now(), findings = [], last =
   const ymd = ist.toISOString().slice(0, 10);
   const fingerprint = healthFingerprint(findings);
   if (!last) return true;
-  return last.ymd !== ymd || last.fingerprint !== fingerprint;
+  if (last.fingerprint !== fingerprint) return true;
+  const lastDay = Date.parse(`${last.ymd || ''}T00:00:00Z`);
+  const today = Date.parse(`${ymd}T00:00:00Z`);
+  return !Number.isFinite(lastDay) || today - lastDay >= 7 * 86400000;
 }
 
-export const healthFingerprint = (findings) => findings.map((f) => f.code).sort().join(",");
+export const healthFingerprint = (findings) => findings.map((f) => `${f.code}:${f.text}`).sort().join("|");
 
 /** Files under the given folders that contain a stray control character (the editing accident that silently disables a regex). */
 export function findControlCharSources(root, dirs = ["backend", "scripts"]) {
@@ -131,6 +134,24 @@ export async function gatherHealthSnapshot(pool, { now = Date.now(), gateEnabled
        AND COALESCE(c.event_analysis->'institutional_verdict'->'concall_highlights'->'quarterly_guidance', '[]'::jsonb) = '[]'::jsonb
        AND COALESCE(c.event_analysis->'institutional_verdict'->'concall_highlights'->'annual_guidance', '[]'::jsonb) = '[]'::jsonb
        AND COALESCE(c.event_analysis->'institutional_verdict'->'concall_highlights'->'multi_year_targets', '[]'::jsonb) = '[]'::jsonb
+       AND NOT (
+         c.event_analysis->'institutional_verdict'->'source_document'->>'source_kind' = 'AUDIO_TRANSCRIPT'
+         AND EXISTS (
+           SELECT 1 FROM corporate_announcements written
+           WHERE written.ticker = c.ticker
+             AND written.created_at > c.created_at
+             AND written.created_at <= c.created_at + INTERVAL '10 days'
+             AND written.deep_dive_status = 'completed'
+             AND written.title ~* 'transcript'
+             AND written.event_analysis->'institutional_verdict'->>'reporting_period' = c.event_analysis->'institutional_verdict'->>'reporting_period'
+             AND written.event_analysis->'institutional_verdict'->'highlight_extraction'->>'status' = 'COMPLETE'
+             AND (
+               COALESCE(written.event_analysis->'institutional_verdict'->'concall_highlights'->'quarterly_guidance', '[]'::jsonb) <> '[]'::jsonb
+               OR COALESCE(written.event_analysis->'institutional_verdict'->'concall_highlights'->'annual_guidance', '[]'::jsonb) <> '[]'::jsonb
+               OR COALESCE(written.event_analysis->'institutional_verdict'->'concall_highlights'->'multi_year_targets', '[]'::jsonb) <> '[]'::jsonb
+             )
+         )
+       )
      LIMIT 30`);
   snap.incompleteHighlights = await run("incomplete highlights",
     `SELECT ticker FROM corporate_announcements

@@ -540,10 +540,9 @@ export function reconcileGuidanceVsActual({
 
       if (classification.targetFY && currentQParsed.fiscalYear > 0) {
         const targetFyParsed = parseFiscalQuarter(classification.targetFY);
-        if (targetFyParsed.fiscalYear > 0 && targetFyParsed.fiscalYear < currentQParsed.fiscalYear) {
-          continue;
-        }
-        if (targetFyParsed.fiscalYear > currentQParsed.fiscalYear + 1) {
+        // Only the current fiscal year's annual guide can be paced against this quarter.
+        // A next-year target is forward guidance, but this year's result cannot be behind it.
+        if (targetFyParsed.fiscalYear > 0 && targetFyParsed.fiscalYear !== currentQParsed.fiscalYear) {
           continue;
         }
       }

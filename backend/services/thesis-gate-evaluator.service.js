@@ -81,6 +81,16 @@ export function evaluateUniversalFinancialHealth(fin = {}) {
     patGrowth = Number(fin.patYoYGrowthPct);
   }
 
+  // If verified PAT growth is negative, it is an unequivocal FAIL of universal financial health.
+  // Missing revenue growth or EBITDA cannot rehabilitate or hide a net profit contraction!
+  if (patGrowth < 0) {
+    return {
+      status: 'FAIL',
+      passed: false,
+      reason: `PAT contraction (${patGrowth}% YoY)`
+    };
+  }
+
   if (fin.revenueYoYGrowthPct === null || fin.revenueYoYGrowthPct === undefined || isNaN(fin.revenueYoYGrowthPct)) {
     return {
       status: 'UNAVAILABLE',
@@ -100,14 +110,6 @@ export function evaluateUniversalFinancialHealth(fin = {}) {
   // 2. Deterministic Financial Health Checks
   const revGrowth = Number(fin.revenueYoYGrowthPct);
   const isMarginEroded = Boolean(fin.isMarginErosion) || (fin.ebitdaMarginBpsDelta !== null && fin.ebitdaMarginBpsDelta !== undefined && Number(fin.ebitdaMarginBpsDelta) < -150);
-
-  if (patGrowth < 0) {
-    return {
-      status: 'FAIL',
-      passed: false,
-      reason: `PAT contraction (${patGrowth}% YoY)`
-    };
-  }
 
   if (revGrowth < 0) {
     return {
@@ -383,7 +385,7 @@ export function evaluateDualLayerActionGate({
       finalAction = 'WATCH / WAIT FOR CONFIRMATION';
       calibratedConviction = Math.min(baseConviction, 5);
       statusClassification = 'UNVERIFIED_FIGURES';
-      decisionExplanation = withDriverNote('Gates pass on AI-located figures, but a buy is only authorised on machine-verified statements — check the filing.');
+      decisionExplanation = withDriverNote('The required financial statement scope could not be fully verified, so the apparent gate pass is provisional and no buy is authorised — check the filing.');
       authorized = false;
     } else if (bearishAnalysis) {
       finalAction = 'WATCH / WAIT FOR CONFIRMATION';

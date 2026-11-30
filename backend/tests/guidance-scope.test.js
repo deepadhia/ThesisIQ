@@ -267,6 +267,15 @@ describeFn('Guidance vs Actual Delivery Invariants', () => {
     expectFn(rec === null || rec.annual === null || rec.annual === undefined).toBe(true);
   });
 
+  testFn('next fiscal year growth guidance is not paced against the current fiscal year', () => {
+    const rec = reconcileGuidanceVsActual({
+      commitments: [{ statement: 'Management targets 14% revenue growth for full-year FY28.', metric: 'Revenue growth FY28', target_value: '14%', timeline: 'FY28', quarter: 'Q2 FY27' }],
+      currentQuarter: 'Q2 FY27',
+      currentFinancials: { revenue: 157.94, revenueYoYGrowthPct: 8.69 }
+    });
+    expectFn(rec?.annual).toBeFalsy();
+  });
+
   testFn('A single-point growth target prints as one number, never as a range like "30–30%"', () => {
     const rec = reconcileGuidanceVsActual({
       commitments: [{

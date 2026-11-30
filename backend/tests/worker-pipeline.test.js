@@ -31,6 +31,7 @@ const state = vi.hoisted(() => {
   transcriptCovers: false,
   audioTwin: false,
   recentResultsAlert: false,
+  priorVerifiedResults: [],
   earlierRecordingItems: [],
   marketSnapshot: null,
   nimBodies: [],
@@ -97,6 +98,7 @@ vi.mock('../db/pool.js', () => ({
       if (text.includes("o.event_analysis->>'audio_media_url' = $3")) return { rows: state.audioTwin ? [{}] : [] };
       if (text.includes("event_analysis->>'pipeline_error' = $3")) return { rows: state.twinFailure ? [{}] : [] };
       if (text.includes("filing_category = 'QUARTERLY_EARNINGS' AND sent_to_telegram = true")) return { rows: state.recentResultsAlert ? [{}] : [] };
+      if (text.includes("'unchanged_results_resubmission_prior' AS tag")) return { rows: state.priorVerifiedResults };
       if (text.includes("event_analysis->>'digest_pending' = 'true'")) return { rows: [...state.digestStore.values()].filter(r => !r.sent) };
       // guidance tracking tables: the verified track record read, and the upserts (no rows back)
       if (text.includes("'guidance_outcomes_read' AS tag")) return { rows: state.outcomeRows };
@@ -283,6 +285,7 @@ describe('quarterly deep-dive worker', () => {
     state.transcriptCovers = false;
     state.audioTwin = false;
     state.recentResultsAlert = false;
+    state.priorVerifiedResults = [];
     state.earlierRecordingItems = [];
     state.marketSnapshot = null;
     state.previousRows = [];
@@ -310,6 +313,43 @@ describe('quarterly deep-dive worker', () => {
     expect(state.sends).toHaveLength(1);
     expect(state.sends[0]).toContain('Market reaction pending the first completed post-release session');
     expect(state.sends[0]).toContain('expectations unknown');
+  });
+
+  it('does not fire a second results flash for an explicitly unchanged machine-readable resubmission of verified results', async () => {
+    state.item = { ...baseItem(), ticker: 'SJS', title: 'General Update', filing_date: '2026-11-23T12:09:58Z', attachment_url: 'https://bse.test/resubmitted.pdf' };
+    state.docText = `November 23, 2026\nSubject: Resubmission of Outcome of the Board Meeting dated November 4, 2026, for the quarter and half year ended September 30, 2026 – In compliance with exchange e-mail communication\nWe are resubmitting the Outcome of the Board Meeting along with the financial results in a machine-readable format, as certain financial figures in the originally submitted document were not accurately recognised by the system.\nWe confirm the financial results and other information contained in the resubmitted document remain exactly the same as those submitted earlier on November 4, 2026. No changes, revisions or modifications have been made to the financial results or any other disclosures. This resubmission is solely to facilitate accurate electronic reading.\n${shaktiText}`;
+    state.priorVerifiedResults = [{ id: 'previous-results', quarter_ended: '2026-09-30', scope: 'CONSOLIDATED' }];
+    await processPendingDeepDives({ announcementIds: [state.item.id] });
+    expect(state.sends).toEqual([]);
+    expect(state.calls.some(c => c.sql.includes("deep_dive_status = 'not_required'") && c.sql.includes('unchanged_results_resubmission'))).toBe(true);
+    expect(state.calls.some(c => c.sql.includes('INSERT INTO quarterly_snapshots'))).toBe(false);
+  });
+
+  it('still processes a results resubmission when changes are disclosed or no prior verified result exists', async () => {
+    state.item = { ...baseItem(), ticker: 'SJS', title: 'General Update', filing_date: '2026-11-23T12:09:58Z' };
+    state.docText = `Subject: Revised results for the quarter ended September 30, 2026. The previously filed financial figures have changed.\n${shaktiText}`;
+    state.priorVerifiedResults = [{ id: 'previous-results', quarter_ended: '2026-09-30', scope: 'CONSOLIDATED' }];
+    await processPendingDeepDives({ announcementIds: [state.item.id] });
+    expect(state.calls.some(c => c.sql.includes('unchanged_results_resubmission'))).toBe(false);
+    expect(state.calls.some(c => c.sql.includes('INSERT INTO quarterly_snapshots'))).toBe(true);
+  });
+
+  it('does not suppress an unchanged-cover resubmission when the earlier quarter lacks a delivered consolidated result', async () => {
+    state.item = { ...baseItem(), title: 'General Update', filing_date: '2026-11-23T12:09:58Z' };
+    state.docText = `Subject: Resubmission of results for the quarter ended September 30, 2026 in machine-readable format. The financial results remain exactly the same as filed earlier. No changes, revisions or modifications have been made to the financial results or disclosures.\n${shaktiText}`;
+    await processPendingDeepDives({ announcementIds: [state.item.id] });
+    expect(state.sends).toHaveLength(1);
+    expect(state.calls.some(c => c.sql.includes('unchanged_results_resubmission_prior'))).toBe(true);
+    expect(state.calls.some(c => c.sql.includes("deep_dive_status = 'not_required'") && c.sql.includes('unchanged_results_resubmission'))).toBe(false);
+  });
+
+  it('processes a resubmission whose readable consolidated figures disagree with the older result despite an unchanged cover', async () => {
+    state.item = { ...baseItem(), title: 'General Update', filing_date: '2026-11-23T12:09:58Z' };
+    state.docText = `Subject: Resubmission of results for the quarter ended September 30, 2026 in machine-readable format. The financial results remain exactly the same as filed earlier. No changes, revisions or modifications have been made to the financial results or disclosures.\n${shaktiText}`;
+    state.priorVerifiedResults = [{ id: 'previous-results', financials: { revenue: 999, patConsolidated: 90 } }];
+    await processPendingDeepDives({ announcementIds: [state.item.id] });
+    expect(state.sends).toHaveLength(1);
+    expect(state.calls.some(c => c.sql.includes("deep_dive_status = 'not_required'") && c.sql.includes('unchanged_results_resubmission'))).toBe(false);
   });
 
   it('does not call latest-quarter revenue times four a trailing annual revenue for book-to-bill', async () => {
@@ -1136,7 +1176,7 @@ describe('quarterly deep-dive worker', () => {
       expect(state.sends).toHaveLength(1);
       expect(state.sends[0]).toContain('SYSTEM CHECK');
       expect(state.sends[0]).toContain('SJS');
-      expect(state.settings.pipeline_health_last).toMatchObject({ ymd: '2026-11-06', fingerprint: 'FILINGS_STUCK' });
+      expect(state.settings.pipeline_health_last).toMatchObject({ ymd: '2026-11-06', fingerprint: 'FILINGS_STUCK:1 filing(s) waiting more than 6 h, oldest 9 h (SJS)' });
       expect(await flushHealthReport({ now: IST(21) })).toBe(0);
       expect(state.sends).toHaveLength(1);
     });
@@ -1705,6 +1745,9 @@ describe('quarterly deep-dive worker', () => {
       expect(msg).not.toMatch(/ACTION SIGNAL:[^\n]*(BUY|ADD|ACCUMULATE)/i);
       expect(msg).toMatch(/cut guidance/i);
       expect(msg).toContain('1.2 to 1.5 times');
+      const snapshot = state.calls.find(c => c.sql.includes('INSERT INTO quarterly_snapshots'));
+      expect(snapshot?.params[6]).toBe('HOLD / MONITOR');
+      expect(JSON.parse(snapshot.params[8]).final_action).toBe('HOLD / MONITOR');
     });
 
     it('a cut older than 21 days, or one a newer raise has cancelled, does not veto', async () => {
@@ -1755,6 +1798,10 @@ Profit for the period 80.96 78.00 74.20 158.96 140.00 300.00
       const msg = state.sends[0];
       expect(msg).toContain('Only the STANDALONE statement could be machine-read');
       expect(msg).toContain('standalone');
+      expect(msg).not.toContain('Thesis Confirmed Beat');
+      expect(msg).not.toMatch(/ACTION SIGNAL:[^\n]*(?:BUY|ADD|ACCUMULATE)/i);
+      expect(msg).toContain('PARTIAL FINANCIALS (standalone');
+      expect(state.calls.some(c => c.sql.includes('INSERT INTO quarterly_snapshots'))).toBe(false);
     });
   });
 
@@ -2125,6 +2172,13 @@ Profit for the period 80.96 78.00 74.20 158.96 140.00 300.00
       expect(text.indexOf('Q3 FY26')).toBeLessThan(text.indexOf('Q4 FY26'));
       expect(text.indexOf('Q4 FY26')).toBeLessThan(text.indexOf('Q1 FY27'));
       expect(text.indexOf('Q1 FY27')).toBeLessThan(text.indexOf('Q2 FY27'));
+    });
+
+    it('normalizes legacy 100-point convictions before showing a score out of 10', async () => {
+      const { formatQuarterlyThesisTrend } = await import('../workers/quarterly-deepdive-worker.js');
+      const text = formatQuarterlyThesisTrend([{ quarter: 'Q1_FY27', final_action: 'HOLD', conviction_score: 95 }], 'Q2_FY27', { final_action: 'HOLD', conviction_score: 5 });
+      expect(text).toContain('Q1 FY27: 🟡 HOLD (9.5/10)');
+      expect(text).not.toContain('95/10');
     });
 
     it('omits management clarifications for clean beat quarters with no operational drags', async () => {

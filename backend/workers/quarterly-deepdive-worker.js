@@ -16,7 +16,7 @@ import { claimFilingExecution, releaseFilingExecution, assertFilingExecution } f
 import { loadEarningsReaction, formatReactionContext } from "../services/earnings-reaction.service.js";
 import { currentSyntheses } from "../services/synthesis-freshness.service.js";
 import { sendTelegramMessage, formatAnnouncementMessage, sendPipelineFailureAlert, formatPipelineFailureAlert } from "../services/telegram.service.js";
-import { classifyFilingForWorker, looksLikeStatementFiling } from "../services/filing-classifier.service.js";
+import { classifyFilingForWorker, looksLikeStatementFiling, unchangedResultsResubmissionPeriod } from "../services/filing-classifier.service.js";
 import { runLlm } from "../services/llm.service.js";
 import { decideLlmFailureAction, backoffDelayMs, audioBackoffDelayMs, quotaPauseMs, isQuotaPaused, batchSizeAfterPause } from "../services/retry-policy.service.js";
 import { dbStore } from "../services/llm-health.service.js";
@@ -1439,11 +1439,13 @@ export function buildVerifiedFinancialsBlock(fin, { carried = false, periodLabel
     ? `📊 *LATEST VERIFIED RESULTS${periodLabel ? ` (${periodLabel})` : ""}:*`
     : (fin.verification === "LLM_LOCATED_TEXT_GROUNDED"
         ? `📊 *FINANCIALS — AI-LOCATED, UNVERIFIED (${scope}${periodLabel ? `, ${periodLabel}` : ""}):*`
-        : `📊 *VERIFIED FINANCIALS (${scope}${periodLabel ? `, ${periodLabel}` : ""}):*`);
+        : fin.verification === "PARTIAL_SCOPE"
+          ? `📊 *PARTIAL FINANCIALS (${scope}${periodLabel ? `, ${periodLabel}` : ""}):*`
+          : `📊 *VERIFIED FINANCIALS (${scope}${periodLabel ? `, ${periodLabel}` : ""}):*`);
   return `\n${head}\n${lines.join("\n")}\n`;
 }
 
-function formatValuationSection(marketData) {
+export function formatValuationSection(marketData, fin = null) {
   if (!marketData || !marketData.share_price) return "";
   const lines = [];
   const price = marketData.share_price ? `₹${Number(marketData.share_price).toLocaleString('en-IN')}` : null;
@@ -1465,7 +1467,14 @@ function formatValuationSection(marketData) {
     } else if (peNum > 35) {
       note = " _(Premium growth multiple)_";
     } else if (peNum > 0 && peNum < 20) {
-      note = " _(Value multiple / attractive entry valuation)_";
+      if (fin && (fin.patYoYGrowthPct < 0 || fin.isYoYDecline)) {
+        const patDrop = fin.patYoYGrowthPct ? `${fin.patYoYGrowthPct}% YoY` : 'YoY';
+        note = ` _(Value trap risk: backward-looking trailing multiple; quarterly profit contracted ${patDrop} — do not enter on trailing P/E alone)_`;
+      } else {
+        note = " _(Value multiple / attractive entry valuation)_";
+      }
+    } else if (fin && (fin.patYoYGrowthPct < 0 || fin.isYoYDecline)) {
+      note = " _(Trailing P/E is backward-looking prior to current quarter profit contraction)_";
     }
     lines.push(`• *Trailing P/E:* ${pe}${note}`);
   }
@@ -1568,7 +1577,7 @@ function buildGateSection(gateInfo, { includeDriverSummary = true } = {}) {
 
   const hurdle = gateInfo.thesisGate;
   if (hurdle && (hurdle.status === "FAIL" || hurdle.status === "PASS") && hurdle.hurdlesEvaluated && hurdle.hurdlesEvaluated !== "None") {
-    lines.push(`• _Thesis hurdles:_ ${hurdle.status === "PASS" ? "✅ met" : `❌ ${hurdle.reason}`}`);
+    lines.push(`• _Thesis hurdles:_ ${hurdle.status === "PASS" ? (gateInfo.statusClassification === 'UNVERIFIED_FIGURES' ? '⚪ provisional on partial figures' : "✅ met") : `❌ ${hurdle.reason}`}`);
   }
 
   return lines.join("\n") + "\n";
@@ -1659,6 +1668,12 @@ export async function loadQuarterlyThesisTrend(stockId, ticker, currentQuarter =
 export function formatQuarterlyThesisTrend(historySnapshots = [], currentQuarter = null, currentVerdict = null) {
   const lines = [];
   const curNorm = currentQuarter ? String(currentQuarter).replace(/[\s_]+/g, "").toUpperCase() : "";
+  const convictionLabel = (value) => {
+    if (value === null || value === undefined || value === '') return '';
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 100) return '';
+    return ` (${Number((n > 10 ? n / 10 : n).toFixed(1))}/10)`;
+  };
 
   // Filter historical snapshots to exclude current quarter if already in DB
   const past = (historySnapshots || []).filter(s => {
@@ -1674,8 +1689,8 @@ export function formatQuarterlyThesisTrend(historySnapshots = [], currentQuarter
     const act = s.final_action || "HOLD";
     const status = String(s.thesis_status || "");
     const emoji = /BUY|ADD|CONFIRMED|BEAT/i.test(act + status) ? "🟢" : (/REASSESS|TRIM|SELL|DEVIATION|BROKEN/i.test(act + status) ? "🔴" : "🟡");
-    const score = s.conviction_score || s.confidence_score;
-    const conv = score ? ` (${score}/10)` : "";
+    const score = s.conviction_score ?? s.confidence_score;
+    const conv = convictionLabel(score);
     let reason = (s.thesis_status_reason || s.summary || "").trim();
     if (reason) {
       reason = reason.split(/(?<=[.!?])\s+/)[0].slice(0, 75).trim();
@@ -1688,7 +1703,7 @@ export function formatQuarterlyThesisTrend(historySnapshots = [], currentQuarter
     const act = currentVerdict.final_action || currentVerdict.action_signal || "HOLD";
     const gateStatus = currentVerdict.thesis_gate_result?.statusClassification || currentVerdict.thesis_status || "";
     const emoji = /BUY|ADD|CONFIRMED|BEAT/i.test(act + gateStatus) ? "🟢" : (/REASSESS|TRIM|SELL|DEVIATION|BROKEN/i.test(act + gateStatus) ? "🔴" : "🟡");
-    const conv = currentVerdict.conviction_score ? ` (${currentVerdict.conviction_score}/10)` : "";
+    const conv = convictionLabel(currentVerdict.conviction_score);
     const gate = currentVerdict.thesis_gate_result;
     let reason = (gate?.decisionExplanation || currentVerdict.verdict_summary || "").split(/(?<=[.!?])\s+/)[0].slice(0, 75).trim();
     lines.push(`• ${qLabel} (Current): ${emoji} ${act}${conv}${reason ? ` — ${reason}` : ""}`);
@@ -1882,7 +1897,7 @@ function buildConcallMessage({ item, verdict, activeFin, finSource, carried, per
   });
   const obSec = (!finBlock && verdict.order_book?.line) ? `\n${verdict.order_book.line}\n` : "";
   const cashFlowSec = formatCashFlowAndQualitySection(verdict.cash_flow, verdict.earnings_quality, activeFin?.patConsolidated || activeFin?.patAttributable);
-  const valSec = formatValuationSection(verdict.market_data);
+  const valSec = formatValuationSection(verdict.market_data, activeFin);
   const perf = section("FINANCIAL HIGHLIGHTS & ORDER BOOK (from the call)", "📊", ch.financial_performance || ch.performance_overview);
   const growth = section("NEW GROWTH INITIATIVES & PILOTS", "🚀", ch.growth_initiatives);
   const ops = section("CAPEX & CAPACITY EXPANSION", "🏭", ch.operational_highlights);
@@ -2061,6 +2076,43 @@ async function processOneDeepDive(item, ctx) {
   const hasDocText = Boolean(docText) && docText.trim().length >= 50;
   if (!hasDocText) {
     docText = item.title;
+  }
+
+  // A later exchange copy explicitly certified as unchanged is a source-format repair, not a new earnings event. Only suppress
+  // when the same stock/period already has a delivered, verified consolidated result; otherwise this copy may be the first usable one.
+  const unchangedPeriod = hasDocText ? unchangedResultsResubmissionPeriod(docText) : null;
+  if (unchangedPeriod) {
+    const { rows: prior } = await pool.query(
+      `SELECT id, event_analysis->'institutional_verdict'->'verified_financials' AS financials,
+              'unchanged_results_resubmission_prior' AS tag
+       FROM corporate_announcements
+       WHERE ticker = $1 AND id <> $2 AND filing_date < $3 AND sent_to_telegram = true
+         AND event_analysis->'institutional_verdict'->'verified_financials'->>'quarterEnded' = $4
+         AND event_analysis->'institutional_verdict'->'verified_financials'->>'statementScope' = 'CONSOLIDATED'
+       ORDER BY filing_date DESC LIMIT 1`,
+      [item.ticker, item.id, item.filing_date, unchangedPeriod]
+    );
+    if (prior.length) {
+      const resubmitted = extractDeterministicFinancials(docText, { periodEndHint: unchangedPeriod });
+      const old = prior[0].financials;
+      const comparable = resubmitted?.statementScope === 'CONSOLIDATED';
+      const disagrees = comparable && ['revenue', 'patConsolidated'].some((key) =>
+        Number.isFinite(Number(resubmitted[key])) && Number.isFinite(Number(old?.[key])) &&
+        Math.abs(Number(resubmitted[key]) - Number(old[key])) > Math.max(0.05, Math.abs(Number(old[key])) * 0.001));
+      if (!disagrees) {
+        await assertFilingExecution(pool, executionClaim);
+        await pool.query(
+          `UPDATE corporate_announcements SET deep_dive_status = 'not_required',
+             event_analysis = COALESCE(event_analysis, '{}'::jsonb) ||
+               jsonb_build_object('suppression_reason', 'unchanged_results_resubmission', 'duplicate_of', $2::text)
+           WHERE id = $1`,
+          [item.id, prior[0].id]
+        );
+        console.log(`[WORKER DUPLICATE] ${item.ticker}: unchanged results resubmission for ${unchangedPeriod}; earlier verified alert ${prior[0].id}.`);
+        return { success: true, skipped: true };
+      }
+      console.warn(`[WORKER DUPLICATE] ${item.ticker}: resubmitted consolidated figures disagree with the earlier filing; processing as a revision.`);
+    }
   }
 
   // ── 2. Unified deterministic classification ──
@@ -2513,7 +2565,7 @@ async function processOneDeepDive(item, ctx) {
     driverAssessment: verdict.thesis_driver_assessment || [],
     financialsRequired: looksLikeStatementDoc,
     financialsSource: gateSource || "THIS_FILING",
-    financialsVerified: finSource !== "LLM_GROUNDED",
+    financialsVerified: finSource !== "LLM_GROUNDED" && !(onlyStandaloneParsed && activeFin?.statementScope === "STANDALONE"),
     carriedAction: carried?.action || null,
     carriedConviction: carried?.conviction || null
   });
@@ -2535,8 +2587,12 @@ async function processOneDeepDive(item, ctx) {
   };
   delete verdict.source_filing;
   if (activeFin && finSource === "THIS_FILING") {
-    verdict.verified_financials = activeFin;
-    verdict.source_filing = { announcement_id: item.id, attachment_url: item.attachment_url, period_end: activeFin.quarterEnded, ocr: figuresFromOcr, verified_at: new Date().toISOString() };
+    if (onlyStandaloneParsed && activeFin.statementScope === "STANDALONE") {
+      verdict.partial_financials = activeFin;
+    } else {
+      verdict.verified_financials = activeFin;
+      verdict.source_filing = { announcement_id: item.id, attachment_url: item.attachment_url, period_end: activeFin.quarterEnded, ocr: figuresFromOcr, verified_at: new Date().toISOString() };
+    }
   }
   if (figuresFromOcr && finSource === "THIS_FILING") {
     degradedNote += "\n🔍 _These figures were read from a scanned PDF by OCR (a misread digit is possible). Check the filing before acting on a red signal._\n";
@@ -2590,8 +2646,9 @@ async function processOneDeepDive(item, ctx) {
     }
   }
 
-  // ── 8. Quarterly snapshot: only a filing that actually carries this quarter's statements may write it ──
-  if (item.stock_id && quarter && activeFin && finSource === "THIS_FILING") {
+  // Snapshot must capture the final action after any guidance veto below.
+  const persistQuarterlySnapshot = async () => {
+    if (!(item.stock_id && quarter && activeFin && finSource === "THIS_FILING" && !(onlyStandaloneParsed && activeFin.statementScope === "STANDALONE"))) return;
     const rawQuarter = quarter;
     const parsedQuarter = parseFiscalQuarter(rawQuarter);
     const snapQuarter = (parsedQuarter && parsedQuarter.label !== 'UNKNOWN') ? parsedQuarter.label : rawQuarter;
@@ -2629,13 +2686,13 @@ async function processOneDeepDive(item, ctx) {
         JSON.stringify(storable)
       ]
     );
-  }
+  };
 
   // ── 9. Build + send the alert (BEFORE any slow optional work) ──
   // Guidance PACING: the year to date (half-year / nine-month, from the verified statement) against the full-year guide, and what the
   // rest of the year must deliver. Stored on the verdict so the next filing can say whether the pacing changed.
   let pacingResult = { items: [], mode: "PACING" };
-  if (gateFin && (gateFin.ytdMonths || gateFin.fyEnded)) {
+  if (gateFin && !(onlyStandaloneParsed && activeFin?.statementScope === "STANDALONE") && (gateFin.ytdMonths || gateFin.fyEnded)) {
     pacingResult = computeGuidancePacing({ commitments: await loadGuidanceCommitments(item.ticker), fin: gateFin });
   }
   const pacingItems = pacingResult.items;
@@ -2643,7 +2700,7 @@ async function processOneDeepDive(item, ctx) {
   await recordGuidanceTracking(item.ticker, gateFin, pacingResult);
   const trackRecord = formatTrackRecord(await loadGuidanceTrackRecord(item.ticker));
   verdict.guidance_track_record = trackRecord;
-  const guidanceComp = activeFin ? await reconcilePriorGuidanceVsActual(item.ticker, quarter, activeFin, { omitAnnualPacing: pacingItems.length > 0 }) : null;
+  const guidanceComp = activeFin && !(onlyStandaloneParsed && activeFin.statementScope === "STANDALONE") ? await reconcilePriorGuidanceVsActual(item.ticker, quarter, activeFin, { omitAnnualPacing: pacingItems.length > 0 }) : null;
   let guidanceSection = "";
   if (guidanceComp) {
     guidanceSection = guidanceComp.formattedSection || `\n🎯 *PREVIOUS GUIDANCE VS. ACTUAL DELIVERY:*\n• *Prior Guided Target:* ${guidanceComp.guidedValue} _(from ${guidanceComp.priorQuarter})_\n• *Actual Delivered:* ${guidanceComp.actualValue}\n• *Delivery Verdict:* ${guidanceComp.verdictBadge}\n`;
@@ -2747,6 +2804,8 @@ async function processOneDeepDive(item, ctx) {
     }
   }
 
+  await persistQuarterlySnapshot();
+
   // Allocation gate for a results statement: does this change how much of the stock is held? (Decks, calls and recordings are
   // judged in the digest.) Results whose numbers could not be verified are always pushed: relevance cannot be judged.
   const routeForGate = routeAlert({ isStatementFiling: looksLikeStatementDoc, isTranscript: isTranscriptDoc, isAudio: false });
@@ -2790,7 +2849,7 @@ async function processOneDeepDive(item, ctx) {
   }
 
   const msgCtx = {
-    item, verdict, activeFin: gateFin, finSource: gateSource, carried,
+    item, verdict, activeFin: onlyStandaloneParsed && gateFin?.statementScope === "STANDALONE" ? { ...gateFin, verification: "PARTIAL_SCOPE" } : gateFin, finSource: gateSource, carried,
     stageName: stageInfo.stageName, periodLabel, guidanceSection, commText, degradedNote,
     allocationLine: allocation?.line || "",
     trendSec, clarificationsSec

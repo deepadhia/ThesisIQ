@@ -834,7 +834,15 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
     // text ("total income 6", a stray note number), so it proves nothing about the revenue cell. Unknown, not a failure.
     if (t < r * 0.999 || t > r * 1.5) return null;
     // Printed rows round at cell precision. A 1.5% allowance let ordinary digit errors pass as verified.
-    return Math.abs(r + o - t) <= Math.max(0.0001 * t, 0.03);
+    const tol = Math.max(0.0001 * t, 0.03);
+    if (Math.abs(r + o - t) <= tol) return true;
+    // If other income lost a decimal point in the PDF text layer (e.g. 14449 instead of 144.49),
+    // check if scaling it by 0.01 satisfies the fundamental identity:
+    if (Math.abs(r + (o / 100) - t) <= tol) {
+      primary.otherIncome[idx] = round2(o / 100);
+      return true;
+    }
+    return false;
   };
   if (incomeIdentity(0) === false) {
     console.warn(`[FINANCIAL VALIDATOR] Rejected block: revenue ${primary.revenue[0]} + other income ${primary.otherIncome[0]} != total income ${primary.totalIncome[0]}. Treating the table as mis-read.`);
