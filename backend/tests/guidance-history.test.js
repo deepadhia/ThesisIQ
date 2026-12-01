@@ -114,9 +114,9 @@ describe('guidance trajectory and delivery', () => {
   it('chains original → raised → maintained, and judges the ORIGINAL guide on the full-year statement', () => {
     const docs = [
       callDoc('2026-05-20T10:00:00Z', [claim({ targetPeriod: 'this year' })]),                 // relative wording in a May-26 call = FY27
-      callDoc('2026-11-10T10:00:00Z', [claim({ targetLow: 18, targetHigh: 20, sourceQuote: 'raise to 18% to 20%' })]),
-      callDoc('2026-11-10T11:00:00Z', [claim({ targetLow: 18, targetHigh: null, sourceQuote: 'at least 18%' })], { doc_kind: 'DECK' }),
-      callDoc('2027-02-10T10:00:00Z', [claim({ targetLow: 18, targetHigh: 20, sourceQuote: 'stay at 18% to 20%' })]),
+      callDoc('2026-11-10T10:00:00Z', [claim({ targetLow: 18, targetHigh: 20, sourceQuote: 'we raise revenue growth to 18% to 20%' })]),
+      callDoc('2026-11-10T11:00:00Z', [claim({ targetLow: 18, targetHigh: null, sourceQuote: 'revenue growth of at least 18%' })], { doc_kind: 'DECK' }),
+      callDoc('2027-02-10T10:00:00Z', [claim({ targetLow: 18, targetHigh: 20, sourceQuote: 'revenue growth will stay at 18% to 20%' })]),
       fyStatement
     ];
     const t = buildShareTrajectory({ ticker: 'AAA', documents: docs, asOf: '2027-06-01T00:00:00Z' });
@@ -138,11 +138,63 @@ describe('guidance trajectory and delivery', () => {
     expect(track.outcomeOnFinal.status).toBe('MET');
   });
 
+  it('a full-year figure confirmed by the next year\'s filing is CORROBORATED; one contradicted by it is not judged', () => {
+    const docs = [callDoc('2026-05-20T10:00:00Z', [claim()]), fyStatement];
+    const nextHalf = (prior) => ({ ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2027-11-10T10:00:00Z', source_url: 'https://example.test/h1fy28.pdf',
+      statement: { quarterEnded: '2027-09-30', ytdMonths: 6, ytdRevenue: 1700, ytdRevenuePrior: 1500, fyPriorRevenue: prior, statementScope: 'CONSOLIDATED', revenue: 900 } });
+    const ok = buildShareTrajectory({ ticker: 'AAA', documents: [...docs, nextHalf(3100)], asOf: '2027-12-01T00:00:00Z' });
+    expect(ok.tracks[0]).toMatchObject({ state: 'JUDGED', evidence: { status: 'CORROBORATED' } });
+    expect(ok.delivery.corroborated).toBe(1);
+    // within the 2% tolerance (a small regrouping) still corroborates
+    expect(buildShareTrajectory({ ticker: 'AAA', documents: [...docs, nextHalf(3140)], asOf: '2027-12-01T00:00:00Z' }).tracks[0].evidence.status).toBe('CORROBORATED');
+    const bad = buildShareTrajectory({ ticker: 'AAA', documents: [...docs, nextHalf(2410)], asOf: '2027-12-01T00:00:00Z' });
+    expect(bad.tracks[0]).toMatchObject({ state: 'STATEMENT_CONFLICT', outcomeOnOriginal: null, evidence: { status: 'CONFLICT' } });
+    expect(bad.delivery).toMatchObject({ judged: 0, conflicts: 1 });
+    expect(trajectoryMarkdown([{ ...bad, job: null }]).join('\n')).toContain('statement conflict, not judged');
+  });
+
+  it('a standalone statement never corroborates a consolidated year, and an unconfirmed year is labelled SINGLE_STATEMENT', () => {
+    const docs = [callDoc('2026-05-20T10:00:00Z', [claim()]), fyStatement];
+    const standalone = { ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2027-11-10T10:00:00Z', source_url: 'https://example.test/sa.pdf',
+      statement: { quarterEnded: '2027-09-30', ytdMonths: 6, ytdRevenue: 10, ytdRevenuePrior: 9, fyPriorRevenue: 50, statementScope: 'STANDALONE', revenue: 5 } };
+    const t = buildShareTrajectory({ ticker: 'AAA', documents: [...docs, standalone], asOf: '2027-12-01T00:00:00Z' });
+    expect(t.tracks[0]).toMatchObject({ state: 'JUDGED', evidence: { status: 'SINGLE_STATEMENT' } });
+  });
+
+  it('a "guide" stated after its target year ended is history, not a promise (live: Aug-25 call "we had given guidance ... at the beginning of the year")', () => {
+    const docs = [callDoc('2027-08-14T10:00:00Z', [claim({ targetPeriod: 'FY27' })]), fyStatement];
+    expect(buildShareTrajectory({ ticker: 'AAA', documents: docs, asOf: '2027-12-01T00:00:00Z' }).tracks).toEqual([]);
+  });
+
+  it('a rupee figure far below the company\'s revenue is not a company revenue guide (live: one order\'s ₹335 Cr contribution)', () => {
+    const order = claim({ metricKey: 'revenue', unit: 'INR crore', targetLow: 335, targetHigh: 335, sourceQuote: 'only INR335-odd crore will come in the P&L this year' });
+    const company = claim({ metricKey: 'revenue', unit: 'INR crore', targetLow: 3000, targetHigh: 3200, sourceQuote: 'revenue of INR 3,000 to 3,200 crore this year' });
+    const t = buildShareTrajectory({ ticker: 'AAA', documents: [callDoc('2026-05-20T10:00:00Z', [order, company]), fyStatement], asOf: '2027-06-01T00:00:00Z' });
+    expect(t.tracks.map(x => `${x.kind}:${x.original.text}`)).toEqual(['REVENUE_ABS:₹3000–3200 Cr']);
+  });
+
+  it('one promise in two forms (₹ target and % growth for the same year) is counted once', () => {
+    const docs = [callDoc('2026-05-20T10:00:00Z', [claim({ targetLow: 25, targetHigh: 30 }),
+      claim({ metricKey: 'revenue', unit: 'INR crore', targetLow: 3300, targetHigh: 3400, sourceQuote: 'revenue of INR 3,300 to 3,400 crore' })]), fyStatement];
+    const t = buildShareTrajectory({ ticker: 'AAA', documents: docs, asOf: '2027-06-01T00:00:00Z' });
+    expect(t.tracks.filter(x => x.outcomeOnOriginal)).toHaveLength(2);
+    expect(t.delivery).toMatchObject({ judged: 1, missed: 1 });
+  });
+
+  it('a consolidated filer is never judged on a standalone full-year statement', () => {
+    const standaloneFy = { ...fyStatement, filing_date: '2027-05-21T10:00:00Z', statement: { ...fyStatement.statement, statementScope: 'STANDALONE' } };
+    const consolidatedHalf = { ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2026-11-10T10:00:00Z', source_url: 'https://example.test/h1.pdf',
+      statement: { quarterEnded: '2026-09-30', ytdMonths: 6, ytdRevenue: 1500, ytdRevenuePrior: 1300, fyPriorRevenue: 2600, statementScope: 'CONSOLIDATED', revenue: 800 } };
+    const t = buildShareTrajectory({ ticker: 'AAA', documents: [callDoc('2026-05-20T10:00:00Z', [claim()]), standaloneFy, consolidatedHalf], asOf: '2027-06-01T00:00:00Z' });
+    expect(t.tracks[0]).toMatchObject({ state: 'ONLY_STANDALONE_STATEMENT_READ', outcomeOnOriginal: null });
+  });
+
   it('labels delivery only from two or more judged original guides', () => {
-    const t = (status) => ({ outcomeOnOriginal: { status }, cut: 0, raised: 0, state: 'JUDGED', pacing: [] });
-    expect(deliveryRecord([t('MET'), t('MET'), t('PARTIAL')]).label).toBe('DELIVERS_ON_GUIDANCE');
-    expect(deliveryRecord([t('MISSED'), t('MISSED'), t('MET')]).label).toBe('PROMISES_MORE_THAN_DELIVERS');
-    expect(deliveryRecord([t('MET'), t('MISSED')]).label).toBe('MIXED_DELIVERY');
+    // distinct promises: different years of the same metric
+    const t = (status, fy) => ({ kind: 'REVENUE_GROWTH', fy, original: { date: `20${fy.slice(2) - 1}-05-20` }, outcomeOnOriginal: { status }, cut: 0, raised: 0, state: 'JUDGED', pacing: [] });
+    expect(deliveryRecord([t('MET', 'FY24'), t('MET', 'FY25'), t('PARTIAL', 'FY26')]).label).toBe('DELIVERS_ON_GUIDANCE');
+    expect(deliveryRecord([t('MISSED', 'FY24'), t('MISSED', 'FY25'), t('MET', 'FY26')]).label).toBe('PROMISES_MORE_THAN_DELIVERS');
+    expect(deliveryRecord([t('MET', 'FY25'), t('MISSED', 'FY26')]).label).toBe('MIXED_DELIVERY');
     expect(deliveryRecord([]).label).toBe('NO_NUMERIC_GUIDANCE_FOUND');
   });
 

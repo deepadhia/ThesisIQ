@@ -161,6 +161,16 @@ function readClaim(c, { currentFy = null } = {}) {
   return { status, scope, fy: `FY${fy.slice(-2)}`, flags, quote };
 }
 
+// What the issuer's own words must say for an unreviewed claim to count as that kind (the extractor's label alone is not enough:
+// "EBITDA guidance is between 15% and 20%" was labelled a margin, but the call meant growth).
+const QUOTE_MUST_SAY = {
+  EBITDA_MARGIN: /\bmargins?\b/i,
+  EBITDA_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b/i,
+  PAT_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b/i,
+  REVENUE_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b|\bcagr\b/i,
+  REVENUE_ABS: /crore|\bcr\b|₹|\brs\.?|\binr/i   // "INR1,300" has no word break between INR and the digit
+};
+
 /** A ledger claim as a structured guide, or {skip: reason}. Only firm, issuer-attributed, company-wide, single-year claims are paced. */
 export function ledgerClaimToGuide(claim, { currentFy = null } = {}) {
   const c = claim || {};
@@ -168,6 +178,8 @@ export function ledgerClaimToGuide(claim, { currentFy = null } = {}) {
   if (read.skip) return read;
   const kind = KIND_OF_LEDGER(c);
   if (!kind) return { skip: 'METRIC_NOT_PACEABLE' };
+  const reviewed = String(c.review_status ?? c.reviewStatus ?? '').toUpperCase() === 'REVIEWED' && !c.tier;
+  if (!reviewed && !QUOTE_MUST_SAY[kind].test(read.quote)) return { skip: 'QUOTE_DOES_NOT_STATE_THE_METRIC' };
   const lo = num(c.target_low ?? c.targetLow), hi = num(c.target_high ?? c.targetHigh);
   const low = lo ?? hi;
   if (!(low > 0)) return { skip: 'NO_NUMERIC_TARGET' };

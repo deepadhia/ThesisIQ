@@ -20,7 +20,7 @@ const AS_OF = '2026-12-01T00:00:00.000Z';
 const call = (annualGuidance = [], guidanceChanges = [], extra = {}) => ({ id: '11111111-1111-4111-8111-111111111111', filingDate: '2026-11-05T10:00:00.000Z',
   url: 'https://example.test/call.pdf', kind: 'CONCALL', annualGuidance, guidanceChanges, ...extra });
 const claim = (extra = {}) => ({ id: '22222222-2222-4222-8222-222222222222', source_announcement_id: '33333333-3333-4333-8333-333333333333',
-  source_url: 'https://example.test/deck.pdf', source_quote: 'quote', metric_key: 'REVENUE_GROWTH', business_scope: 'COMPANY',
+  source_url: 'https://example.test/deck.pdf', source_quote: 'we expect revenue growth of 20% to 25% for the company', metric_key: 'REVENUE_GROWTH', business_scope: 'COMPANY',
   accounting_scope: 'CONSOLIDATED', target_period: 'FY27', unit: 'PCT', target_low: 20, target_high: 25, modality: 'FIRM', review_status: 'REVIEWED', ...extra });
 
 describe('a grounded call bullet becomes a paceable full-year guide only when its period is stated', () => {
@@ -219,6 +219,14 @@ describe('source-linked ledger claims', () => {
     expect(ledgerClaimToGuide({ ...reviewed, review_status: 'REVIEWED' }, { currentFy: 'FY27' })).toEqual({ skip: 'SCOPE_NOT_COMPANY' });
     expect(ledgerClaimToGuide({ ...reviewed, review_status: 'REVIEWED', accountingScope: 'CONSOLIDATED', businessScope: 'COMPANY', targetPeriod: 'Year end' }, { currentFy: 'FY27' }))
       .toEqual({ skip: 'PERIOD_NOT_A_SINGLE_FISCAL_YEAR' });
+  });
+
+  it('an unreviewed claim counts only when the quote itself names the metric (live: "EBITDA guidance ... 15% to 20%" labelled a margin)', () => {
+    const live = { metricKey: 'EBITDA_margin', businessScope: 'overall', accountingScope: 'UNRESOLVED', targetPeriod: 'FY26', unit: 'percent',
+      targetLow: 15, targetHigh: 20, modality: 'FIRM', tier: 'DISCOVERED_CANDIDATE', sourceQuote: 'but EBITDA guidance is like between 15% to 20% for the full year.' };
+    expect(ledgerClaimToGuide(live, { currentFy: 'FY26' })).toEqual({ skip: 'QUOTE_DOES_NOT_STATE_THE_METRIC' });
+    expect(ledgerClaimToGuide({ ...live, sourceQuote: 'we will keep the EBITDA margin between 15% to 20% for the full year.' }, { currentFy: 'FY26' }))
+      .toMatchObject({ kind: 'EBITDA_MARGIN' });
   });
 
   it('firm company-wide growth claims feed the outlook; segment, volume and aspirational claims do not', () => {

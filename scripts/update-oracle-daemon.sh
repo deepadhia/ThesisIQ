@@ -76,7 +76,8 @@ pm2 start backend/scripts/scan-announcements-action.js \
 
 # 3b. Guidance history job (2-year guidance trajectory + management delivery; new shares are onboarded automatically).
 # Runs every 30 min ONLY in 00:00-07:30 IST so it never competes with the scanner's daytime AI quota; each run is bounded
-# (25 min, 40 AI documents, stops at the first rate-limit) and resumes from guidance_history_documents. Never sends Telegram.
+# (25 min, 12 AI documents = about 150 a night, stops at the first rate-limit) and resumes from guidance_history_documents.
+# The cap keeps Gemini's daily free quota (resets ~13:30 IST) for the morning scanner. Never sends Telegram.
 case "$SERVER_TZ" in
   # PM2's cron parser rejects a step mixed with a comma list ("*/30 19-23,0-1"): write every value out
   UTC|GMT) HISTORY_CRON="0,30 19,20,21,22,23,0,1 * * *" ;;   # 19:00-01:30 UTC = 00:30-07:00 IST
@@ -89,7 +90,7 @@ pm2 start backend/scripts/guidance-history-job.js \
   --node-args="--max-old-space-size=512" \
   --cron "$HISTORY_CRON" \
   --no-autorestart \
-  -- --apply --night --minutes=25 --max-llm-docs=40
+  -- --apply --night --minutes=25 --max-llm-docs=12
 
 # 4. Save PM2 state
 pm2 save

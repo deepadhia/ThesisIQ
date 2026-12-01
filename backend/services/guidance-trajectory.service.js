@@ -24,6 +24,7 @@ const fyOfDate = date => {
 };
 const fyOfPeriodEnd = periodEnd => fyOfDate(`${String(periodEnd).slice(0, 10)}T12:00:00Z`);
 const iso = date => new Date(date).toISOString().slice(0, 10);
+const fyEndDate = fy => (/^FY\d{2}$/.test(String(fy)) ? `20${String(fy).slice(2)}-03-31` : null);
 const mid = g => (g.lo + g.hi) / 2;
 const banded = g => g.hi > g.lo;
 
@@ -44,6 +45,65 @@ export function statementsByPeriod(documents = []) {
   return [...byKey.values()].sort((a, b) => String(a.fin.quarterEnded).localeCompare(String(b.fin.quarterEnded)));
 }
 
+// The figure each guide kind is judged on, and the names a LATER statement uses when it reprints that year as its prior year.
+const CHECK_FIELDS = {
+  REVENUE_GROWTH: [['fyRevenue', 'fyRevenuePrior', 'fyPriorRevenue']],
+  REVENUE_ABS: [['fyRevenue', 'fyRevenuePrior', 'fyPriorRevenue']],
+  EBITDA_MARGIN: [['fyEbitda', 'fyEbitdaPrior', 'fyPriorEbitda'], ['fyRevenue', 'fyRevenuePrior', 'fyPriorRevenue']],
+  EBITDA_GROWTH: [['fyEbitda', 'fyEbitdaPrior', 'fyPriorEbitda']],
+  PAT_GROWTH: [['fyPat', 'fyPatPrior', 'fyPriorPat']]
+};
+export const CORROBORATION_TOLERANCE_PCT = 2;
+
+/**
+ * Is a full-year statement's figure confirmed by a later filing? The next year's annual statement and its half-year / nine-month
+ * statements reprint this year as their prior-year column. Same accounting scope only. Any disagreement beyond the tolerance
+ * means one of the two reads is wrong (a misread column, a different basis): the year is not judged. A small restatement within
+ * the tolerance is accepted. No later statement read yet: SINGLE_STATEMENT (judged, but labelled).
+ */
+export function corroborateFullYear(kind, fyStatement, statements = []) {
+  const own = fyStatement.fin;
+  const fields = CHECK_FIELDS[kind] || [];
+  const later = statements.filter(s => s !== fyStatement && s.fin.statementScope === own.statementScope &&
+    String(s.fin.fyEnded || s.fin.quarterEnded) > String(own.fyEnded));
+  const checks = [];
+  const nextFy = `FY${String(Number(fyOfPeriodEnd(own.fyEnded).slice(2)) + 1).padStart(2, '0')}`;
+  for (const [field, ...priorNames] of fields) {
+    const value = Number(own[field]);
+    if (!(Math.abs(value) > 0)) continue;
+    for (const s of later) {
+      // only the statement whose prior year IS this year: the next fiscal year's annual or year-to-date statement
+      if (fyOfPeriodEnd(s.fin.fyEnded || s.fin.quarterEnded) !== nextFy) continue;
+      const other = priorNames.map(n => Number(s.fin[n])).find(v => Math.abs(v) > 0);
+      if (!Number.isFinite(other)) continue;
+      const diffPct = Math.abs(other - value) / Math.abs(value) * 100;
+      checks.push({ field, value, other, diffPct: Math.round(diffPct * 100) / 100, from: String(s.fin.fyEnded || s.fin.quarterEnded).slice(0, 10), url: s.url || null });
+    }
+  }
+  if (checks.some(c => c.diffPct > CORROBORATION_TOLERANCE_PCT)) return { status: 'CONFLICT', checks };
+  if (checks.length) return { status: 'CORROBORATED', checks };
+  return { status: 'SINGLE_STATEMENT', checks };
+}
+
+/** Last year's revenue for a target fiscal year, from any statement that prints it (the year before, or this year's prior columns). */
+function priorYearRevenue(statements, fy) {
+  const n = Number(fy.slice(2));
+  const label = k => `FY${String(k).padStart(2, '0')}`;
+  const prevFy = label(n - 1), nextFy = label(n + 1);
+  const fyOf = s => fyOfPeriodEnd(s.fin.fyEnded || s.fin.quarterEnded);
+  const pick = test => { for (const s of statements) { const v = test(s); if (v > 0) return v; } return null; };
+  // last year's revenue, best first: its own annual statement, then this year's prior-year columns
+  const exact = pick(s => (s.fin.fyEnded && fyOf(s) === prevFy ? Number(s.fin.fyRevenue) : 0)) ??
+    pick(s => (s.fin.fyEnded && fyOf(s) === fy ? Number(s.fin.fyRevenuePrior) : 0)) ??
+    pick(s => (!s.fin.fyEnded && fyOf(s) === fy ? Number(s.fin.fyPriorRevenue) : 0));
+  if (exact) return exact;
+  // the same order of magnitude is all the size check needs: this year's own revenue (reprinted by next year's filings), or a
+  // quarter of this or the adjacent years times four
+  return pick(s => (s.fin.fyEnded && fyOf(s) === fy ? Number(s.fin.fyRevenue) : 0)) ??
+    pick(s => (fyOf(s) === nextFy ? Number(s.fin.fyRevenuePrior || s.fin.fyPriorRevenue) : 0)) ??
+    pick(s => ([prevFy, fy, nextFy].includes(fyOf(s)) ? Number(s.fin.revenue) * 4 : 0));
+}
+
 /** Every paceable guide stated in the calls / decks, with the fiscal year it targets (relative wording = the filing's year). */
 export function guidesFromDocuments(documents = []) {
   const guides = [];
@@ -53,6 +113,8 @@ export function guidesFromDocuments(documents = []) {
     for (const claim of d.claims || []) {
       const g = ledgerClaimToGuide({ ...claim, tier: 'DISCOVERED_CANDIDATE', sourceUrl: claim.sourceUrl || d.source_url }, { currentFy: filingFy });
       if (g.skip) continue;
+      // said after its target year had ended: a description of the past, not a promise ("we had given guidance of ...")
+      if (fyEndDate(g.fy) && Date.parse(d.filing_date) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) continue;
       guides.push({ kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate: d.filing_date, docKind: d.doc_kind, quote: g.statement,
         url: claim.sourceUrl || d.source_url, flags: g.flags || [], readStatus: d.status });
     }
@@ -89,7 +151,11 @@ const band = (kind, lo, hi) => {
 
 /** The trajectory of every (metric, fiscal year) guide of one share. */
 export function buildShareTrajectory({ ticker, documents = [], asOf = new Date().toISOString() } = {}) {
-  const statements = statementsByPeriod(documents);
+  const allStatements = statementsByPeriod(documents);
+  // A company that files consolidated results guides on the consolidated business: a standalone statement would judge its
+  // promise on a different (often much smaller) entity. Standalone is used only by a company with no consolidated statement.
+  const filesConsolidated = allStatements.some(s => s.fin.statementScope === 'CONSOLIDATED');
+  const statements = filesConsolidated ? allStatements.filter(s => s.fin.statementScope === 'CONSOLIDATED') : allStatements;
   const guides = guidesFromDocuments(documents);
   const groups = new Map();
   for (const g of guides) (groups.get(`${g.kind}|${g.fy}`) || groups.set(`${g.kind}|${g.fy}`, []).get(`${g.kind}|${g.fy}`)).push(g);
@@ -97,10 +163,22 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
   const tracks = [];
   for (const [key, list] of groups) {
     const [kind, fy] = key.split('|');
+    // A rupee "revenue" far from the company's own revenue is an order, a segment or one product's contribution, not a
+    // company-wide guide (real: "INR 335-odd crore will come in FY26 P&L" from one order, against ~₹4,900 Cr company revenue).
+    if (kind === 'REVENUE_ABS') {
+      const ref = priorYearRevenue(statements, fy);
+      const plausible = g => !ref || (g.hi >= 0.5 * ref && g.lo <= 3 * ref);
+      list.splice(0, list.length, ...list.filter(plausible));
+      if (!list.length) continue;
+    }
     const versions = versionsOf(list);
     const original = versions[0], final = versions[versions.length - 1];
     const fyStatement = statements.find(s => s.fin.fyEnded && fyOfPeriodEnd(s.fin.fyEnded) === fy);
-    const judge = v => fyStatement ? paceStructuredGuide({ kind, lo: v.lo, hi: v.hi, fy, fin: fyStatement.fin }) : null;
+    const onlyStandaloneFy = !fyStatement && filesConsolidated &&
+      allStatements.some(s => s.fin.fyEnded && fyOfPeriodEnd(s.fin.fyEnded) === fy && s.fin.statementScope !== 'CONSOLIDATED');
+    // a full-year figure contradicted by the next year's filing is not trusted: no verdict rather than a wrong one
+    const corroboration = fyStatement ? corroborateFullYear(kind, fyStatement, statements) : null;
+    const judge = v => fyStatement && corroboration.status !== 'CONFLICT' ? paceStructuredGuide({ kind, lo: v.lo, hi: v.hi, fy, fin: fyStatement.fin }) : null;
     const originalOutcome = judge(original), finalOutcome = final === original ? originalOutcome : judge(final);
     const pacing = statements.filter(s => !s.fin.fyEnded && [6, 9].includes(s.fin.ytdMonths) && fyOfPeriodEnd(s.fin.quarterEnded) === fy)
       .map(s => ({ s, item: paceStructuredGuide({ kind, lo: final.lo, hi: final.hi, fy, fin: s.fin }) }))
@@ -109,7 +187,8 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
     const fyNum = Number(fy.slice(2)), curNum = Number(String(currentFy).slice(2));
     let state;
     if (originalOutcome) state = 'JUDGED';
-    else if (fyNum < curNum) state = fyStatement ? 'NOT_COMPARABLE' : 'FULL_YEAR_STATEMENT_NOT_READ';
+    else if (corroboration?.status === 'CONFLICT') state = 'STATEMENT_CONFLICT';
+    else if (fyNum < curNum) state = fyStatement ? 'NOT_COMPARABLE' : onlyStandaloneFy ? 'ONLY_STANDALONE_STATEMENT_READ' : 'FULL_YEAR_STATEMENT_NOT_READ';
     else if (fyNum === curNum) state = 'IN_PROGRESS';
     else state = 'FUTURE';
     tracks.push({ kind, fy, label: KIND_TEXT[kind] || kind, versions,
@@ -118,7 +197,8 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
       raised: versions.filter(v => v.change === 'RAISED').length, cut: versions.filter(v => v.change === 'CUT').length,
       state, outcomeOnOriginal: originalOutcome ? { status: originalOutcome.status, line: String(originalOutcome.line || '').replace(/\*/g, '') } : null,
       outcomeOnFinal: finalOutcome ? { status: finalOutcome.status, line: String(finalOutcome.line || '').replace(/\*/g, '') } : null,
-      pacing, fullYearStatementUrl: fyStatement?.url || null });
+      pacing, fullYearStatementUrl: fyStatement?.url || null,
+      evidence: corroboration ? { status: corroboration.status, checks: corroboration.checks, figuresFromOcr: Boolean(fyStatement.fin.figuresFromOcr) } : null });
   }
   tracks.sort((a, b) => a.fy.localeCompare(b.fy) || a.kind.localeCompare(b.kind));
   return { ticker, tracks, delivery: deliveryRecord(tracks), coverage: coverageOf(documents), statementsRead: statements.length };
@@ -126,7 +206,15 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
 
 /** Does management deliver the guides it gives? Judged on ORIGINAL full-year guides only. */
 export function deliveryRecord(tracks = []) {
-  const judged = tracks.filter(t => t.outcomeOnOriginal && ['MET', 'PARTIAL', 'MISSED'].includes(t.outcomeOnOriginal.status));
+  // One promise is counted once: "₹2,650 Cr" and "19% growth" for the same year are the same revenue promise in two forms.
+  // The earliest-stated form is the original promise; on the same day the growth form wins.
+  const family = t => (t.kind === 'REVENUE_ABS' || t.kind === 'REVENUE_GROWTH' ? 'REVENUE' : t.kind);
+  const byPromise = new Map();
+  for (const t of tracks.filter(t => t.outcomeOnOriginal && ['MET', 'PARTIAL', 'MISSED'].includes(t.outcomeOnOriginal.status))) {
+    const key = `${family(t)}|${t.fy}`, prev = byPromise.get(key);
+    if (!prev || t.original.date < prev.original.date || (t.original.date === prev.original.date && t.kind === 'REVENUE_GROWTH')) byPromise.set(key, t);
+  }
+  const judged = [...byPromise.values()];
   const met = judged.filter(t => t.outcomeOnOriginal.status === 'MET').length;
   const partial = judged.filter(t => t.outcomeOnOriginal.status === 'PARTIAL').length;
   const missed = judged.filter(t => t.outcomeOnOriginal.status === 'MISSED').length;
@@ -141,7 +229,9 @@ export function deliveryRecord(tracks = []) {
   } else if (judged.length === 1) label = `ONE_GUIDE_JUDGED_${judged[0].outcomeOnOriginal.status}`;
   else if (tracks.length) label = 'NO_FULL_YEAR_GUIDE_JUDGED_YET';
   else label = 'NO_NUMERIC_GUIDANCE_FOUND';
-  return { label, judged: judged.length, met, partial, missed, raises, cuts, inProgress: inProgress.length, aheadNow, behindNow };
+  const corroborated = judged.filter(t => t.evidence?.status === 'CORROBORATED').length;
+  const conflicts = tracks.filter(t => t.state === 'STATEMENT_CONFLICT').length;
+  return { label, judged: judged.length, corroborated, conflicts, met, partial, missed, raises, cuts, inProgress: inProgress.length, aheadNow, behindNow };
 }
 
 function coverageOf(documents) {
@@ -164,11 +254,11 @@ export function trajectoryMarkdown(shares = []) {
   if (!shares.length) return [];
   const lines = ['## Guidance trajectory and management delivery (2 years)', '',
     'Each full-year guide found in two years of calls and presentations: the original figure, later raises/cuts, in-year pacing, and the year-end outcome on the filed full-year statement. Delivery is judged on the ORIGINAL guide. Provisional: guides are unreviewed exact-quote extractions; outcomes use our parser (EBITDA excludes other income).', '',
-    '| Share | Delivery record | Original guides judged (met / partial / missed) | Raised / cut | Current year now | Documents read (calls / decks / results) |', '|---|---|---|---|---|---|'];
+    '| Share | Delivery record | Original guides judged (met / partial / missed) | Confirmed by a later filing | Raised / cut | Current year now | Documents read (calls / decks / results) |', '|---|---|---|---|---|---|---|'];
   for (const s of shares) {
     const d = s.delivery, c = s.coverage;
     const read = k => `${c[k].COMPLETE || 0}${c[k].INCOMPLETE ? `+${c[k].INCOMPLETE} partial` : ''}`;
-    lines.push(`| ${s.ticker} | ${d.label} | ${d.judged} (${d.met} / ${d.partial} / ${d.missed}) | ${d.raises} / ${d.cuts} | ${d.inProgress ? `${d.aheadNow} on track, ${d.behindNow} behind of ${d.inProgress}` : '—'} | ${read('CALL')} / ${read('DECK')} / ${read('RESULTS')}${s.job ? ` (job ${s.job.status})` : ''} |`);
+    lines.push(`| ${s.ticker} | ${d.label} | ${d.judged} (${d.met} / ${d.partial} / ${d.missed}) | ${d.corroborated} of ${d.judged}${d.conflicts ? `; ${d.conflicts} conflict(s) not judged` : ''} | ${d.raises} / ${d.cuts} | ${d.inProgress ? `${d.aheadNow} on track, ${d.behindNow} behind of ${d.inProgress}` : '—'} | ${read('CALL')} / ${read('DECK')} / ${read('RESULTS')}${s.job ? ` (job ${s.job.status})` : ''} |`);
   }
   lines.push('');
   for (const s of shares) {
@@ -176,8 +266,16 @@ export function trajectoryMarkdown(shares = []) {
     lines.push(`### ${s.ticker} guidance trajectory`, '');
     for (const t of s.tracks) {
       const chain = t.versions.map(v => `${v.date} ${band(t.kind, v.lo, v.hi)}${v.change === 'INITIAL' ? '' : ` (${v.change.toLowerCase()})`}`).join(' → ');
-      const outcome = t.outcomeOnOriginal ? `original guide **${t.outcomeOnOriginal.status}** (${t.outcomeOnOriginal.line})${t.outcomeOnFinal && t.outcomeOnFinal !== t.outcomeOnOriginal ? `; final guide ${t.outcomeOnFinal.status}` : ''}` :
-        t.pacing.length ? `in progress: ${t.pacing[t.pacing.length - 1].line}` : t.state.replace(/_/g, ' ').toLowerCase();
+      const ev = t.evidence;
+      const evText = !ev ? '' : ev.status === 'CORROBORATED' ? ` [full-year figure confirmed by the ${ev.checks[0].from} filing]`
+        : ev.status === 'SINGLE_STATEMENT' ? ' [single statement: no later filing read yet to confirm the figure]' : '';
+      const conflict = ev?.status === 'CONFLICT' ? `statement conflict, not judged: ${ev.checks.filter(c => c.diffPct > CORROBORATION_TOLERANCE_PCT)
+        .map(c => `${c.field} ${c.value} vs ${c.other} in the ${c.from} filing (${c.diffPct}% apart)`).join('; ')}` : null;
+      const outcome = t.outcomeOnOriginal ? `original guide **${t.outcomeOnOriginal.status}** (${t.outcomeOnOriginal.line})${t.outcomeOnFinal && t.outcomeOnFinal !== t.outcomeOnOriginal ? `; final guide ${t.outcomeOnFinal.status}` : ''}${evText}${ev?.figuresFromOcr ? ' [figures read by OCR]' : ''}` :
+        conflict || (t.pacing.length
+          ? (t.state === 'IN_PROGRESS' ? `in progress: ${t.pacing[t.pacing.length - 1].line}`
+            : `${t.state.replace(/_/g, ' ').toLowerCase()}; last in-year reading (${t.pacing[t.pacing.length - 1].ytd}): ${t.pacing[t.pacing.length - 1].line}`)
+          : t.state.replace(/_/g, ' ').toLowerCase());
       lines.push(`- **${t.fy} ${t.label}:** ${chain}. ${outcome}. Original: “${String(t.original.quote).slice(0, 220)}”${t.original.url ? ` ([source](${t.original.url}))` : ''}.`);
     }
     lines.push('');

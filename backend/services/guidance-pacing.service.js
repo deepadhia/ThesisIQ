@@ -224,6 +224,19 @@ export function paceStructuredGuide({ kind, lo, hi = lo, fy, fin, statement = ""
  */
 function paceEbitdaGrowth({ lo, hi = lo, fy, fin, statement = "" }) {
   const low = Number(lo), high = Number.isFinite(Number(hi)) && Number(hi) >= low ? Number(hi) : low;
+  // year end: judged on the full-year EBITDA columns, with the same consistency guard (a margin far from last year's is a misread)
+  if (fin?.fyEnded && fin.fyRevenue > 0) {
+    if (fiscalYearLabel(fin.fyEnded) !== fy || !(low > 0)) return null;
+    const { fyEbitda: e, fyEbitdaPrior: ep, fyRevenuePrior: rp } = fin;
+    if (![e, ep].every((v) => typeof v === "number") || !(ep > 0)) return null;
+    if (rp > 0 && Math.abs((e / fin.fyRevenue - ep / rp) * 100) > 15) return null;
+    const a = (e / ep - 1) * 100;
+    const status = a >= low ? "MET" : a >= low - PACING.partialGrowthPts ? "PARTIAL" : "MISSED";
+    const guidedText = `${band(low, high > low ? high : null)} growth`;
+    return { kind: "EBITDA_GROWTH", fy, final: true, ytdLabel: "FY", restLabel: "", statement: String(statement || "").slice(0, 200), key: `EBITDA_GROWTH|${fy}`,
+      guidedText, status, gapPts: n1(low - a), ytdGrowthPct: null, requiredLowPct: null, requiredHighPct: null, basis: "EBITDA_EXCL_OTHER_INCOME",
+      line: `${EMOJI[status]} *${status}* — EBITDA growth ${fy} guide ${guidedText}: delivered ${sgn(a)} (EBITDA excl. other income)` };
+  }
   if (!(low > 0) || !fin || !fin.quarterEnded || ![6, 9].includes(fin.ytdMonths) || fin.fyEnded) return null;
   if (fiscalYearLabel(fin.quarterEnded) !== fy) return null;
   const { ytdEbitda: ytd, ytdEbitdaPrior: ytdPy, fyPriorEbitda: fyPy } = fin;
