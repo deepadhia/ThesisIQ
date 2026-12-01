@@ -93,6 +93,14 @@ describe('which filings are read', () => {
     expect(wet).toMatchObject({ read: 1, stoppedBy: 'RATE_LIMITED' });
   });
 
+  it('the PM2 entry runs on load (under PM2 argv[1] is the container, so an "executed directly" check would never run)', () => {
+    const job = fs.readFileSync(path.resolve(process.cwd(), 'backend/scripts/guidance-history-job.js'), 'utf8');
+    const code = job.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(code).toMatch(/await main\(process\.argv\)/);
+    expect(code).not.toMatch(/import\.meta\.url|process\.argv\[1\]/);
+    expect(fs.readFileSync(path.resolve(process.cwd(), 'scripts/update-oracle-daemon.sh'), 'utf8')).toMatch(/pm2 start backend\/scripts\/guidance-history-job\.js/);
+  });
+
   it('the nightly job only runs 00:00-07:30 IST', () => {
     expect(insideNightWindowIst(new Date('2026-12-01T20:00:00Z'))).toBe(true);   // 01:30 IST
     expect(insideNightWindowIst(new Date('2026-12-01T03:00:00Z'))).toBe(false);  // 08:30 IST

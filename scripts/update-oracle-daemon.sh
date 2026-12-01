@@ -83,7 +83,8 @@ case "$SERVER_TZ" in
   IST)     HISTORY_CRON="0,30 0,1,2,3,4,5,6 * * *" ;;
 esac
 pm2 delete guidance-history || true
-pm2 start backend/scripts/guidance-history-backfill.js \
+# guidance-history-job.js, not guidance-history-backfill.js: under PM2 the latter's "executed directly" check never fires
+pm2 start backend/scripts/guidance-history-job.js \
   --name "guidance-history" \
   --node-args="--max-old-space-size=512" \
   --cron "$HISTORY_CRON" \

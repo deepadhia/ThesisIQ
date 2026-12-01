@@ -21,15 +21,18 @@ export function insideNightWindowIst(now = new Date(), { startMinutes = 0, endMi
   return minutes >= startMinutes && minutes < endMinutes;
 }
 
-const arg = name => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const apply = process.argv.includes('--apply');
+/**
+ * One run from command-line style arguments. Exported so the PM2 entry (guidance-history-job.js) can call it: under PM2,
+ * process.argv[1] is PM2's own container, so the "run when executed directly" check below never fires there.
+ */
+export async function main(argv = process.argv) {
+  const arg = name => argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const apply = argv.includes('--apply');
   const tickers = arg('ticker') ? arg('ticker').toUpperCase().split(',') : null;
   const maxLlmDocs = Number(arg('max-llm-docs') || 40);
   const minutes = Number(arg('minutes') || 25);
   try {
-    if (process.argv.includes('--night') && !insideNightWindowIst()) {
+    if (argv.includes('--night') && !insideNightWindowIst()) {
       console.log('[GUIDANCE HISTORY] outside the 00:00-07:30 IST window; nothing to do');
     } else {
       const created = apply ? await ensureBackfillJobs(pool) : 0;
@@ -43,3 +46,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } catch (err) { console.error(`[GUIDANCE HISTORY] ${err.message}`); process.exitCode = 1; }
   finally { await pool.end(); }
 }
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv);
