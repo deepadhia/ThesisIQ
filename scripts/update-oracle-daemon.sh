@@ -64,8 +64,9 @@ pm2 start backend/scripts/scan-announcements-action.js \
 # Runs every 30 min ONLY in 00:00-07:30 IST so it never competes with the scanner's daytime AI quota; each run is bounded
 # (25 min, 40 AI documents, stops at the first rate-limit) and resumes from guidance_history_documents. Never sends Telegram.
 case "$SERVER_TZ" in
-  UTC|GMT) HISTORY_CRON="*/30 19-23,0-1 * * *" ;;   # 19:00-01:30 UTC = 00:30-07:00 IST
-  IST)     HISTORY_CRON="*/30 0-6 * * *" ;;
+  # PM2's cron parser rejects a step mixed with a comma list ("*/30 19-23,0-1"): write every value out
+  UTC|GMT) HISTORY_CRON="0,30 19,20,21,22,23,0,1 * * *" ;;   # 19:00-01:30 UTC = 00:30-07:00 IST
+  IST)     HISTORY_CRON="0,30 0,1,2,3,4,5,6 * * *" ;;
 esac
 pm2 delete guidance-history || true
 pm2 start backend/scripts/guidance-history-backfill.js \
