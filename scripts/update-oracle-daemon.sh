@@ -10,6 +10,9 @@ echo "================================================================"
 echo "🔄 Updating Multibagger Live Daemon on Oracle Server..."
 echo "================================================================"
 
+# Absolute path of this script, taken before the cd below (needed to restart it after a pull)
+SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+
 # Navigate to project directory
 cd "$(dirname "$0")/.."
 
@@ -18,6 +21,17 @@ echo "Pulling latest code from origin main..."
 PREV_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo "initial")
 git pull origin main
 NEW_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo "updated")
+
+# 1a. If the pull changed THIS script, run the new version instead. bash keeps executing the copy it opened before the pull,
+# so without this a changed schedule or job only took effect on a second run (2026-12-01: the old cron line ran again).
+# UPDATER_RESTARTED stops a loop: the restarted run pulls nothing new and carries on.
+if [ -z "${UPDATER_RESTARTED:-}" ] && [ "$PREV_COMMIT" != "$NEW_COMMIT" ] && \
+   git diff --name-only "$PREV_COMMIT" "$NEW_COMMIT" 2>/dev/null | grep -qx 'scripts/update-oracle-daemon.sh'; then
+  echo "This update script changed in the pull; restarting with the new version..."
+  exec env UPDATER_RESTARTED=1 UPDATER_PREV_COMMIT="$PREV_COMMIT" bash "$SCRIPT_PATH" "$@"
+fi
+# the restarted run still needs the original starting commit, or a package.json change in the same pull would be missed
+if [ -n "${UPDATER_PREV_COMMIT:-}" ]; then PREV_COMMIT="$UPDATER_PREV_COMMIT"; fi
 
 # 1b. Ensure system dependencies (ffmpeg) are installed automatically
 if ! command -v ffmpeg &> /dev/null; then
