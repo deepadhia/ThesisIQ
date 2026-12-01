@@ -20,7 +20,22 @@ const keys = {
   openrouterKey: env.OPENROUTER_API_KEY || ""
 };
 
-const registryState = { registry: null, store: null, dirty: false, lastAttemptAt: 0, inFlight: null };
+const registryState = { registry: null, store: null, dirty: false, lastAttemptAt: 0, inFlight: null, billingCooldowns: {} };
+const BILLING_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const BILLING_KINDS = ["openrouter", "groq", "gemini", "nim"];
+const billingKey = (kind) => `llm_billing_cooldown_${kind}`;
+const providerKind = (provider) => {
+  const url = String(provider?.url || "");
+  if (url.includes("openrouter.ai")) return "openrouter";
+  if (url.includes("groq.com")) return "groq";
+  if (url.includes("generativelanguage.googleapis.com")) return "gemini";
+  if (url.includes("nvidia.com")) return "nim";
+  return null;
+};
+const activeKeys = () => Object.fromEntries(Object.entries(keys).map(([name, key]) => {
+  const kind = { nvidiaKey: "nim", groqKey: "groq", geminiKey: "gemini", openrouterKey: "openrouter" }[name];
+  return [name, kind && Number(registryState.billingCooldowns[kind]) > Date.now() ? "" : key];
+}));
 
 export function getModelRegistry() {
   return registryState.registry;
@@ -28,7 +43,7 @@ export function getModelRegistry() {
 
 /** Test helper: forget the cached registry and any in-flight refresh. */
 export function resetModelRegistryForTests() {
-  Object.assign(registryState, { registry: null, store: null, dirty: false, lastAttemptAt: 0, inFlight: null });
+  Object.assign(registryState, { registry: null, store: null, dirty: false, lastAttemptAt: 0, inFlight: null, billingCooldowns: {} });
 }
 
 function summarise(registry) {
@@ -54,7 +69,7 @@ function maybeRefresh(now = new Date()) {
     try { persistedAttempt = Number(await store.get(ATTEMPT_KEY)) || 0; } catch { /* unreadable: treat as "never attempted" */ }
     if (!needsRefresh(registryState.registry, { now, dirty: wasDirty, lastAttemptAt: persistedAttempt })) return;
     try { await store.set(ATTEMPT_KEY, now.getTime()); } catch { /* best effort */ }
-    const registry = await refreshModelRegistry({ keys, store, previous: registryState.registry, now });
+    const registry = await refreshModelRegistry({ keys: activeKeys(), store, previous: registryState.registry, now });
     if (Object.keys(registry.providers).length > 0) {
       registryState.registry = registry;
       console.log(`[MODELS] Registry refreshed: ${summarise(registry)}`);
@@ -75,8 +90,24 @@ export async function initModelRegistry({ store } = {}) {
   registryState.store = store || null;
   if (!registryState.store) return null;
   if (!registryState.registry) registryState.registry = await loadRegistry(registryState.store);
+  for (const kind of BILLING_KINDS) {
+    try {
+      const until = Date.parse(String(await registryState.store.get(billingKey(kind)) || ""));
+      if (Number.isFinite(until)) registryState.billingCooldowns[kind] = until;
+    } catch (err) {
+      console.warn(`[MODELS] Could not read ${kind} billing cooldown: ${err.message}`);
+    }
+  }
   maybeRefresh();
   return registryState.registry;
+}
+
+async function recordBillingFailure(provider) {
+  const kind = providerKind(provider);
+  if (!kind) return;
+  const until = Date.now() + BILLING_COOLDOWN_MS;
+  registryState.billingCooldowns[kind] = until;
+  if (registryState.store) await registryState.store.set(billingKey(kind), new Date(until).toISOString());
 }
 
 /** A model died at runtime (retired, key revoked): re-discover now instead of waiting for the timer (rate-limited). */
@@ -106,7 +137,7 @@ export function getGeminiModelNames() {
 }
 
 export function getConfiguredProviders() {
-  return buildProviders({ ...keys, registry: registryState.registry });
+  return buildProviders({ ...activeKeys(), registry: registryState.registry });
 }
 
 export function hasLlmProvider() {
@@ -123,6 +154,7 @@ export function runLlm(systemPrompt, userPrompt, { temperature = 0.05, maxTotalM
     temperature,
     providers: quality ? orderForQuality(chain) : chain,
     onPermanentFailure: () => markModelsDirty(),
+    onBillingFailure: recordBillingFailure,
     ...(maxTotalMs ? { maxTotalMs } : {})
   });
 }

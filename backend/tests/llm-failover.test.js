@@ -202,6 +202,14 @@ describe('runLlmPrompt', () => {
 });
 
 describe('circuit breaker', () => {
+  it('reports a billing refusal to the persistent cooldown hook while serving from fallback', async () => {
+    const onBillingFailure = vi.fn(async () => {});
+    const f = vi.fn(async url => isOpenRouter(url) ? http(402) : ok('fallback'));
+    const providers = [...buildProviders({ openrouterKey: 'or' }), ...buildProviders({ geminiKey: 'gm' })];
+    expect(await runLlmPrompt('s', 'u', { providers, fetchImpl: f, onBillingFailure })).toBe('fallback');
+    expect(onBillingFailure).toHaveBeenCalledTimes(1);
+    expect(onBillingFailure.mock.calls[0][0].url).toContain('openrouter.ai');
+  });
   it('stops repeatedly charging attempts to a provider that returns payment-required', async () => {
     const f = vi.fn(async url => isOpenRouter(url) ? http(402) : ok('fallback'));
     const providers = [...buildProviders({ openrouterKey: 'or' }), ...buildProviders({ geminiKey: 'gm' })];

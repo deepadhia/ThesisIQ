@@ -13,6 +13,22 @@ const prev = { action: "HOLD / MONITOR", conviction: 6, hurdleStatus: "PASS", as
 const cur = (o = {}) => ({ action: "HOLD / MONITOR", conviction: 6, hurdleStatus: "PASS", assessment: [], guidanceChanges: [], llmFailed: false, ...o });
 
 describe("classifyAllocationRelevance: what is worth a message", () => {
+  it("does not push a repeated call for speculative platform and proposed hub language alone", () => {
+    const r = classifyAllocationRelevance({
+      current: cur({
+        action: "BUY / ACCUMULATE", conviction: 8, stanceAuthoritative: false,
+        guidance: ["Digital platform: assuming that digital platform will be very active in the coming 5 to 10 years."],
+        growthInitiatives: ["Innovation hub: to be developed as a new innovation hub, becoming a core area maybe in the next 2 to 3 years."]
+      }),
+      previous: { ...prev, action: "BUY / ACCUMULATE", conviction: 9 }
+    });
+    expect(r.push).toBe(false);
+  });
+  it("still pushes firm quantified guidance and a launched product initiative", () => {
+    const prior = { ...prev, action: "BUY / ACCUMULATE", conviction: 8 };
+    expect(classifyAllocationRelevance({ current: cur({ stanceAuthoritative: false, guidance: ["Targeting 25% volume growth in the composites business in FY28."] }), previous: prior }).push).toBe(true);
+    expect(classifyAllocationRelevance({ current: cur({ stanceAuthoritative: false, growthInitiatives: ["Launched composite cylinders for commercial customers."] }), previous: prior }).push).toBe(true);
+  });
   it("an unchanged view is NOT pushed (HOLD 6/10 -> HOLD 6/10, nothing new)", () => {
     const r = classifyAllocationRelevance({ current: cur(), previous: prev, fin: { patYoYGrowthPct: 12, revenueYoYGrowthPct: 9, ebitdaMarginBpsDelta: 20 } });
     expect(r.push).toBe(false);
@@ -71,6 +87,32 @@ describe("classifyAllocationRelevance: what is worth a message", () => {
     expect(again.push).toBe(false);
     // "reaffirmed" is not a change
     expect(classifyAllocationRelevance({ current: cur({ guidanceChanges: ["Margin guide: 27-28% (reaffirmed)"] }), previous: prev }).push).toBe(false);
+  });
+
+  it("does not hide a new metric or fiscal year just because the guidance numbers repeat", () => {
+    const previous = { ...prev, guidanceChanges: ["FY27 consolidated revenue growth guide cut to 15% (cut)"] };
+    expect(classifyAllocationRelevance({ current: cur({ guidanceChanges: ["FY28 consolidated revenue growth guide cut to 15% (cut)"] }), previous }).push).toBe(true);
+    expect(classifyAllocationRelevance({ current: cur({ guidanceChanges: ["FY27 consolidated EBITDA margin guide cut to 15% (cut)"] }), previous }).push).toBe(true);
+  });
+
+  it("does not hide a changed business segment when the guidance number and year stay the same", () => {
+    const previous = { ...prev, guidanceChanges: ["FY28 composites volume growth guide raised to 25% (raised)"] };
+    expect(classifyAllocationRelevance({ current: cur({ guidanceChanges: ["FY28 PE pipes volume growth guide raised to 25% (raised)"] }), previous }).push).toBe(true);
+  });
+
+  it("does not hide a reversal from raised to cut at the same target", () => {
+    const previous = { ...prev, guidanceChanges: ["FY28 composites volume growth guide raised to 25% (raised)"] };
+    expect(classifyAllocationRelevance({ current: cur({ guidanceChanges: ["FY28 composites volume growth guide cut to 25% (cut)"] }), previous }).push).toBe(true);
+  });
+
+  it("does not push previously disclosed guidance, initiative or capacity again, but pushes a new target", () => {
+    const previous = { ...prev, guidance: ["Targeting 25% composite volume growth in FY28."],
+      growthInitiatives: ["Launched a new composite cylinder product."], operations: ["Commissioned the new plant with 65,000 cylinders of capacity."] };
+    const repeated = cur({ stanceAuthoritative: false, guidance: previous.guidance,
+      growthInitiatives: previous.growthInitiatives, operations: previous.operations });
+    expect(classifyAllocationRelevance({ current: repeated, previous }).push).toBe(false);
+    expect(classifyAllocationRelevance({ current: cur({ stanceAuthoritative: false, guidance: ["Targeting 25% composite volume growth in FY29."] }), previous }).push).toBe(true);
+    expect(classifyAllocationRelevance({ current: cur({ stanceAuthoritative: false, operations: ["Commissioned another plant with 90,000 cylinders of capacity."] }), previous }).push).toBe(true);
   });
 
   it("a DOWNSIDE results surprise is pushed even when the stance holds: profit down 15%+, revenue down 5%+, margin down 300+ bps", () => {

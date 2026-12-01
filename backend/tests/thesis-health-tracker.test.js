@@ -33,6 +33,22 @@ describe('generic thesis health tracker', () => {
     expect(a.attribution).toBe('UNDETERMINED');
   });
 
+  it('shows a source-matched legacy result score separately when older rows lack isVerified', () => {
+    const linked = result({ event_analysis: { institutional_verdict: {
+      final_action: 'ADD', conviction_score: 7,
+      source_filing: { announcement_id: 'f1' },
+      verified_financials: { isFinancialResult: true, statementScope: 'CONSOLIDATED', quarterEnded: '2026-09-30', revenue: 100 },
+      thesis_driver_assessment: []
+    } } });
+    const health = assessThesisHealth({ stock, snapshots: [snapshot], filings: [linked], reaction });
+    expect(health.fundamental.conviction).toBeNull();
+    expect(health.fundamental.resultLinkedConviction).toBe(7);
+    expect(health.fundamental.convictionEvidenceTier).toBe('SOURCE_MATCHED_LEGACY');
+    const wrong = { ...linked, event_analysis: { institutional_verdict: { ...linked.event_analysis.institutional_verdict,
+      source_filing: { announcement_id: 'another' } } } };
+    expect(assessThesisHealth({ stock, snapshots: [snapshot], filings: [wrong] }).fundamental.resultLinkedConviction).toBeNull();
+  });
+
   it('does not replace an earlier risk with a later no-evidence deck', () => {
     const later = result({ id: 'f2', filing_date: '2026-11-09T15:00:00Z', event_analysis: {
       institutional_verdict: { final_action: 'HOLD', conviction_score: 9,

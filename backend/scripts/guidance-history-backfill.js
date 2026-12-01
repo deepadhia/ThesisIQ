@@ -1,0 +1,45 @@
+/**
+ * Guidance history backfill (2 years), one bounded, resumable run. Dry-run unless --apply.
+ * Also the Oracle nightly job: a newly added share gets a job row, its 2-year exchange filings are synced (saved as already
+ * sent: no Telegram), and its calls / presentations / results are then read over the following runs.
+ *
+ *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js                 (dry run: what would be read)
+ *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --apply --max-llm-docs=40 --minutes=25
+ *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --apply --ticker=ELECON
+ *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --apply --night  (exits outside 00:00-07:30 IST)
+ */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { pool } from '../db/pool.js';
+import { runLlm } from '../services/llm.service.js';
+import { ensureBackfillJobs, ingestPendingShares, runGuidanceHistoryBackfill } from '../services/guidance-history.service.js';
+
+/** True inside the overnight window (IST) that leaves the live scanner's daytime AI quota alone. */
+export function insideNightWindowIst(now = new Date(), { startMinutes = 0, endMinutes = 7 * 60 + 30 } = {}) {
+  const ist = new Date(now.getTime() + 5.5 * 3600000);
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  return minutes >= startMinutes && minutes < endMinutes;
+}
+
+const arg = name => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const apply = process.argv.includes('--apply');
+  const tickers = arg('ticker') ? arg('ticker').toUpperCase().split(',') : null;
+  const maxLlmDocs = Number(arg('max-llm-docs') || 40);
+  const minutes = Number(arg('minutes') || 25);
+  try {
+    if (process.argv.includes('--night') && !insideNightWindowIst()) {
+      console.log('[GUIDANCE HISTORY] outside the 00:00-07:30 IST window; nothing to do');
+    } else {
+      const created = apply ? await ensureBackfillJobs(pool) : 0;
+      if (created) console.log(`[GUIDANCE HISTORY] ${created} new share job(s) created`);
+      const ingested = await ingestPendingShares(pool, { apply });
+      if (ingested.length) console.log(`[GUIDANCE HISTORY] ingestion: ${JSON.stringify(ingested)}`);
+      const summary = await runGuidanceHistoryBackfill({ database: pool, tickers, maxLlmDocs, apply, callLlm: runLlm,
+        deadline: Date.now() + minutes * 60000 });
+      console.log(`[GUIDANCE HISTORY] ${JSON.stringify(summary)}`);
+    }
+  } catch (err) { console.error(`[GUIDANCE HISTORY] ${err.message}`); process.exitCode = 1; }
+  finally { await pool.end(); }
+}

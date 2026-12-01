@@ -33,6 +33,13 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
     return vf?.isFinancialResult === true && vf?.isVerified === true &&
       finiteScore(row.event_analysis.institutional_verdict.conviction_score) !== null;
   });
+  const sourceMatchedResult = sourceRows.find(row => {
+    const verdict = row.event_analysis.institutional_verdict;
+    const vf = verdict.verified_financials;
+    return vf?.isFinancialResult === true && vf.statementScope === 'CONSOLIDATED' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(vf.quarterEnded || '') &&
+      verdict.source_filing?.announcement_id === row.id && finiteScore(verdict.conviction_score) !== null;
+  });
   const drivers = new Map();
   for (const row of sourceRows) {
     const assessments = row.event_analysis.institutional_verdict.thesis_driver_assessment;
@@ -99,6 +106,10 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
       statusBasis: !latestSnapshot ? 'NO_QUARTERLY_SNAPSHOT' :
         VALID_THESIS_STATES.has(recordedSnapshotStatus) ? 'SAVED_CANONICAL_SNAPSHOT' : 'SAVED_LEGACY_SNAPSHOT',
       conviction: verifiedResult ? finiteScore(verifiedResult.event_analysis.institutional_verdict.conviction_score) : null,
+      resultLinkedConviction: sourceMatchedResult ? finiteScore(sourceMatchedResult.event_analysis.institutional_verdict.conviction_score) : null,
+      convictionEvidenceTier: verifiedResult ? 'STRICT_VERIFIED' : sourceMatchedResult ? 'SOURCE_MATCHED_LEGACY' : 'UNAVAILABLE',
+      resultLinkedFilingId: sourceMatchedResult?.id || null,
+      resultLinkedSourceUrl: sourceMatchedResult?.attachment_url || null,
       recordedSnapshotConviction: finiteScore(latestSnapshot?.conviction_score),
       convictionFilingId: verifiedResult?.id || null,
       convictionSourceUrl: verifiedResult?.attachment_url || null,

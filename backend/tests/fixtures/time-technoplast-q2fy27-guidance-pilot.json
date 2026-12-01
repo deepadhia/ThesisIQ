@@ -1,0 +1,109 @@
+{
+  "sources": [
+    {
+      "stockId": "82b18c4d-afc6-49e8-9983-79e671bd5c9c",
+      "ticker": "TIMETECHNO",
+      "sourceAnnouncementId": "fd6f7b2f-023b-4f90-bf45-4ee509c160b6",
+      "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2026/11/q2-transcript-2026.pdf",
+      "claims": [
+        {
+          "sourceQuote": "Now, as far as business is concerned, I mentioned to you this year we are estimating business of around INR800 crores to INR900 crores of this testing.",
+          "speakerRole": "MANAGEMENT",
+          "metricKey": "CYLINDER_BUSINESS_REVENUE",
+          "businessScope": "MORAI_LINKED_ACTIVITY_SCOPE_UNRESOLVED",
+          "accountingScope": "UNRESOLVED",
+          "targetPeriod": "FY27",
+          "targetPeriodEnd": "2027-03-31",
+          "unit": "INR_CR",
+          "targetLow": 800,
+          "targetHigh": 900,
+          "comparison": "RANGE",
+          "modality": "ASPIRATIONAL"
+        },
+        {
+          "sourceQuote": "But if you ask me 3 years down the line, we are estimating business of INR2,500 crores.",
+          "speakerRole": "MANAGEMENT",
+          "metricKey": "COMPOSITES_REVENUE",
+          "businessScope": "COMPOSITES_SCOPE_UNRESOLVED",
+          "accountingScope": "UNRESOLVED",
+          "targetPeriod": "THREE_YEARS_FROM_FY27",
+          "unit": "INR_CR",
+          "targetLow": 2500,
+          "comparison": "AT_LEAST",
+          "modality": "ASPIRATIONAL"
+        },
+        {
+          "sourceQuote": "And if you ask me 5 years down the line, definitely INR4,000 crores for composite products.",
+          "speakerRole": "MANAGEMENT",
+          "metricKey": "COMPOSITES_REVENUE",
+          "businessScope": "COMPOSITE_PRODUCTS_WORDING_UNRESOLVED",
+          "accountingScope": "UNRESOLVED",
+          "targetPeriod": "FIVE_YEARS_FROM_FY27",
+          "unit": "INR_CR",
+          "targetLow": 4000,
+          "comparison": "AT_LEAST",
+          "modality": "ASPIRATIONAL"
+        },
+        {
+          "sourceQuote": "Composite products, which cover LPG, CNG, hydrogen, fire extinguisher, between 25% to 30%.",
+          "speakerRole": "MANAGEMENT",
+          "metricKey": "COMPOSITES_VOLUME_GROWTH",
+          "businessScope": "COMPOSITE_PRODUCTS",
+          "accountingScope": "SEGMENT",
+          "targetPeriod": "UNRESOLVED",
+          "unit": "PCT",
+          "targetLow": 25,
+          "targetHigh": 30,
+          "comparison": "RANGE",
+          "modality": "ASPIRATIONAL"
+        }
+      ]
+    },
+    {
+      "stockId": "82b18c4d-afc6-49e8-9983-79e671bd5c9c",
+      "ticker": "TIMETECHNO",
+      "sourceAnnouncementId": "28457c55-da6b-482d-b107-e6acf1fba9a0",
+      "sourceUrl": "https://nsearchives.nseindia.com/corporate/TIMETECHNO_05112026204403_Earnings05112026.pdf",
+      "claims": [
+        {
+          "sourceQuote": "Composite – LPG,CNG, Hydrogen, Fire Extinguishers, etc. 25-30%",
+          "speakerRole": "ISSUER",
+          "metricKey": "COMPOSITES_VOLUME_GROWTH",
+          "businessScope": "COMPOSITE_PRODUCTS",
+          "accountingScope": "SEGMENT",
+          "targetPeriod": "UNRESOLVED",
+          "unit": "PCT",
+          "targetLow": 25,
+          "targetHigh": 30,
+          "comparison": "RANGE",
+          "modality": "FIRM"
+        },
+        {
+          "sourceQuote": "PE Pipes 20-25%",
+          "speakerRole": "ISSUER",
+          "metricKey": "PE_PIPES_VOLUME_GROWTH",
+          "businessScope": "PE_PIPES",
+          "accountingScope": "SEGMENT",
+          "targetPeriod": "UNRESOLVED",
+          "unit": "PCT",
+          "targetLow": 20,
+          "targetHigh": 25,
+          "comparison": "RANGE",
+          "modality": "FIRM"
+        },
+        {
+          "sourceQuote": "Volume growth on a consolidated basis is targeted at 15% p.a.; Revenue growth might differ based on key input prices being polymer is a derivative of oil and gas",
+          "speakerRole": "ISSUER",
+          "metricKey": "CONSOLIDATED_VOLUME_GROWTH",
+          "businessScope": "GROUP",
+          "accountingScope": "CONSOLIDATED",
+          "targetPeriod": "RECURRING_ANNUAL_UNRESOLVED",
+          "unit": "PCT",
+          "targetLow": 15,
+          "comparison": "AT_LEAST",
+          "modality": "FIRM"
+        }
+      ]
+    }
+  ]
+}

@@ -2411,7 +2411,8 @@ export async function syncAnnouncementsForTicker(stockId, ticker, lookbackDays =
   
   if (scripCode) {
     try {
-      const bseAnnouncements = await fetchBseAnnouncements(scripCode);
+      // the dated, paginated BSE query honours the same look-back as NSE (a 2-year onboarding sync used to get only 7 days)
+      const bseAnnouncements = await fetchBseAnnouncements(scripCode, lookbackDays);
       results.bse = bseAnnouncements.length;
       for (const ann of bseAnnouncements) {
         const title = ann.NEWSSUB || "";

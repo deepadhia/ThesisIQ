@@ -51,6 +51,9 @@ function metricKind(c, cls) {
   if (cls.targetUnit === "PCT" && /(?:ebitda|operating)\s*margin|\bopm\b/.test(t) && /margin|\bopm\b/.test(said)) return "EBITDA_MARGIN";
   if (cls.targetUnit === "PCT" && /\b(?:pat|profit after tax|net profit)\b/.test(t) && growthWord && !/margin/.test(t)) return "PAT_GROWTH";
   if (/revenue|\bsales\b|topline|turnover/.test(t) && !/margin|ebitda|profit|\bpat\b/.test(t.replace(/revenue growth|sales growth/g, ""))) {
+    // A stored metric label cannot supply the missing business scope. A bare "annual growth" phrase may have been
+    // about a segment in the source call; only the issuer's own statement can authorize consolidated revenue pacing.
+    if (cls.targetUnit === "PCT" && !/\brevenue\b|\bsales\b|\btopline\b|\bturnover\b/.test(said)) return null;
     // a segment's or a brand's growth is not the company's revenue (CCL: "...Continental coffee brand scaling at >30% YoY")
     if (SEGMENT_WORDS.test(said) && !COMPANY_WORDS.test(said)) return null;
     if (cls.targetUnit === "PCT" && growthWord) return "REVENUE_GROWTH";
@@ -196,6 +199,60 @@ function buildItem({ kind, lo, hi, isRange, fin, fy, ytdLabel, restLabel, statem
       line: `${EMOJI[status]} *${status.replace("_", " ")}* — EBITDA margin ${fy} guide ${guidedText}: ${ytdLabel} ${n1(m).toFixed(1)}%${latest}${impliedText}` };
   }
   return null;
+}
+
+/**
+ * Pace ONE already-structured full-year guide (kind, band, fiscal year) against a statement, with the same arithmetic and
+ * plausibility guards as computeGuidancePacing. For callers whose guide comes from a source-linked ledger row rather than free text.
+ * Returns null when the statement is not of that fiscal year, has no year-to-date columns, or the guide fails a guard.
+ */
+export function paceStructuredGuide({ kind, lo, hi = lo, fy, fin, statement = "" } = {}) {
+  if (kind === "EBITDA_GROWTH") return paceEbitdaGrowth({ lo, hi, fy, fin, statement });
+  if (!KIND_LABEL[kind] || !(Number(lo) > 0) || !fin || !fin.quarterEnded) return null;
+  const low = Number(lo), high = Number.isFinite(Number(hi)) && Number(hi) >= low ? Number(hi) : low;
+  const finalMode = Boolean(fin.fyEnded && fin.fyRevenue > 0);
+  if (!finalMode && (![6, 9].includes(fin.ytdMonths) || !(fin.ytdRevenue > 0))) return null;
+  const statementFy = fiscalYearLabel(finalMode ? fin.fyEnded : fin.quarterEnded);
+  if (!statementFy || statementFy !== fy) return null;
+  const args = { kind, lo: low, hi: high, isRange: high > low, fin, fy, statement };
+  return finalMode ? buildFinalItem(args) : buildItem({ ...args, ytdLabel: fin.ytdMonths === 6 ? "H1" : "9M", restLabel: fin.ytdMonths === 6 ? "H2" : "Q4" });
+}
+
+/**
+ * EBITDA growth guide (structured callers only; the alert path does not pace it): the same base arithmetic as profit growth,
+ * on our EBITDA excluding other income. A company's own EBITDA definition may differ, so the line names the basis.
+ */
+function paceEbitdaGrowth({ lo, hi = lo, fy, fin, statement = "" }) {
+  const low = Number(lo), high = Number.isFinite(Number(hi)) && Number(hi) >= low ? Number(hi) : low;
+  if (!(low > 0) || !fin || !fin.quarterEnded || ![6, 9].includes(fin.ytdMonths) || fin.fyEnded) return null;
+  if (fiscalYearLabel(fin.quarterEnded) !== fy) return null;
+  const { ytdEbitda: ytd, ytdEbitdaPrior: ytdPy, fyPriorEbitda: fyPy } = fin;
+  if (![ytd, ytdPy].every((v) => typeof v === "number") || !(ytdPy > 0)) return null;
+  // Columns that contradict each other are a misread, not a result (real: CCL H1 FY26 EBITDA 946 Cr > the whole FY26's 733 Cr).
+  // Last year's half cannot exceed last year's full year, and its margin cannot sit far from that full year's margin.
+  if (typeof fyPy === "number" && fyPy > 0) {
+    if (ytdPy >= fyPy) return null;
+    const halfMargin = fin.ytdRevenuePrior > 0 ? (ytdPy / fin.ytdRevenuePrior) * 100 : null;
+    const yearMargin = fin.fyPriorRevenue > 0 ? (fyPy / fin.fyPriorRevenue) * 100 : null;
+    if (halfMargin !== null && yearMargin !== null && Math.abs(halfMargin - yearMargin) > 8) return null;
+  }
+  const ytdLabel = fin.ytdMonths === 6 ? "H1" : "9M", restLabel = fin.ytdMonths === 6 ? "H2" : "Q4";
+  const ytdGrowth = (ytd / ytdPy - 1) * 100;
+  const guidedText = `${band(low, high > low ? high : null)} growth`;
+  const base = { kind: "EBITDA_GROWTH", fy, ytdLabel, restLabel, statement: String(statement || "").slice(0, 200), key: `EBITDA_GROWTH|${fy}`, guidedText, basis: "EBITDA_EXCL_OTHER_INCOME" };
+  if (typeof fyPy !== "number" || !(fyPy > ytdPy)) {
+    const status = ytdGrowth >= high ? "AHEAD" : ytdGrowth >= low + PACING.runRateOnTrackPts ? "ON_TRACK" : ytdGrowth >= low + PACING.runRateStretchPts ? "STRETCH" : "BEHIND";
+    return { ...base, status, ytdGrowthPct: ytdGrowth, requiredLowPct: null, requiredHighPct: null, gapPts: n1(low - ytdGrowth),
+      line: `${EMOJI[status]} *${status.replace("_", " ")}* — EBITDA growth ${fy} guide ${guidedText}: ${ytdLabel} ${sgn(ytdGrowth)} (run-rate; EBITDA excl. other income)` };
+  }
+  const needLo = fyPy * (1 + low / 100) - ytd;
+  if (needLo <= 0) return { ...base, status: "AHEAD", ytdGrowthPct: ytdGrowth, requiredLowPct: null, requiredHighPct: null, gapPts: null,
+    line: `${EMOJI.AHEAD} *AHEAD* — EBITDA growth ${fy} guide ${guidedText}: target already exceeded by ${ytdLabel} (EBITDA excl. other income)` };
+  const reqLo = (needLo / (fyPy - ytdPy) - 1) * 100;
+  const gap = reqLo - ytdGrowth;
+  const status = ytdGrowth >= high ? "AHEAD" : statusFromGap(gap);
+  return { ...base, status, ytdGrowthPct: ytdGrowth, requiredLowPct: reqLo, requiredHighPct: reqLo, gapPts: gap,
+    line: `${EMOJI[status]} *${status.replace("_", " ")}* — EBITDA growth ${fy} guide ${guidedText}: ${ytdLabel} ${sgn(ytdGrowth)}; ${restLabel} needs ${sgn(reqLo)} YoY (EBITDA excl. other income)` };
 }
 
 /** The pacing block of an alert: worst first, at most four lines. */

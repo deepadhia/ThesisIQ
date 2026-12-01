@@ -7,6 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { fingerprintCallEvidence } from '../services/concall-source-revisions.service.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shaktiText = fs.readFileSync(path.resolve(here, 'fixtures/shaktipump-q2fy27-results.txt'), 'utf8');
@@ -32,7 +33,9 @@ const state = vi.hoisted(() => {
   audioTwin: false,
   recentResultsAlert: false,
   priorVerifiedResults: [],
+  carriedFinancials: null,
   earlierRecordingItems: [],
+  priorWrittenItems: [],
   marketSnapshot: null,
   nimBodies: [],
   ocrText: '',
@@ -99,6 +102,7 @@ vi.mock('../db/pool.js', () => ({
       if (text.includes("event_analysis->>'pipeline_error' = $3")) return { rows: state.twinFailure ? [{}] : [] };
       if (text.includes("filing_category = 'QUARTERLY_EARNINGS' AND sent_to_telegram = true")) return { rows: state.recentResultsAlert ? [{}] : [] };
       if (text.includes("'unchanged_results_resubmission_prior' AS tag")) return { rows: state.priorVerifiedResults };
+      if (text.includes("AS vf") && text.includes("verified_financials")) return { rows: state.carriedFinancials ? [state.carriedFinancials] : [] };
       if (text.includes("event_analysis->>'digest_pending' = 'true'")) return { rows: [...state.digestStore.values()].filter(r => !r.sent) };
       // guidance tracking tables: the verified track record read, and the upserts (no rows back)
       if (text.includes("'guidance_outcomes_read' AS tag")) return { rows: state.outcomeRows };
@@ -119,6 +123,7 @@ vi.mock('../db/pool.js', () => ({
       // a batch folded into the record instead of sent (press release restating results / transcript repeating a recording write-up)
       if (text.includes("'digest_folded'")) { for (const id of params[1]) { const r = state.digestStore.get(id); if (r) { r.sent = true; r.folded = params[0]; } } return { rows: [] }; }
       if (text.includes('earlier_recording_writeup')) return { rows: state.earlierRecordingItems.map(di => ({ di })) };
+      if (text.includes('earlier_written_call_evidence')) return { rows: state.priorWrittenItems.map(di => ({ di })) };
       if (text.includes("event_analysis->'audio_analysis' IS NOT NULL")) return {rows:state.prevAudio};
       if (text.includes('FROM market_data_snapshots') && text.includes('digest_price_line')) return { rows: state.marketSnapshot ? [state.marketSnapshot] : [] };
       if (text.includes('FROM xbrl_metrics_quarterly')) return { rows: state.xbrlRows };
@@ -286,7 +291,9 @@ describe('quarterly deep-dive worker', () => {
     state.audioTwin = false;
     state.recentResultsAlert = false;
     state.priorVerifiedResults = [];
+    state.carriedFinancials = null;
     state.earlierRecordingItems = [];
+    state.priorWrittenItems = [];
     state.marketSnapshot = null;
     state.previousRows = [];
     state.guidanceRows = [];
@@ -1002,6 +1009,20 @@ describe('quarterly deep-dive worker', () => {
         expect(state.boardRows.has('d1')).toBe(true);
       });
 
+      it('loads earlier ordinary guidance so a repeated deck target goes to the board, while a new fiscal year pushes', async () => {
+        state.item = baseItem();
+        state.previousRows = [prevRow({ judged_at: daysAgo(1), annual_guidance: ['Targeting 25% composite volume growth in FY28.'] })];
+        mk('d1', 'DECK', { guidance: ['Targeting 25% composite volume growth in FY28.'] });
+        expect(await flushThesisDigests()).toBe(0);
+        expect(state.boardRows.has('d1')).toBe(true);
+        state.digestStore.clear();
+        state.boardRows.clear();
+        mk('d2', 'DECK', { guidance: ['Targeting 25% composite volume growth in FY29.'] });
+        expect(await flushThesisDigests()).toBe(1);
+        expect(state.sends).toHaveLength(1);
+        expect(state.sends[0]).toContain('FY29');
+      });
+
       it('a deck cannot flip the stance by itself (same-day flip-flop damper): a REASSESS read from a deck stays on the board', async () => {
         state.item = baseItem();
         state.previousRows = [prevRow({ action: 'HOLD / MONITOR' })];
@@ -1367,6 +1388,35 @@ describe('quarterly deep-dive worker', () => {
       expect(queued?.highlights?.guidance_changes).toHaveLength(1);
       expect(queued?.guidanceCuts).toHaveLength(1);
       expect(String(queued.action)).not.toMatch(/BUY|ADD/);
+    });
+
+    it('a call discussing a future owner EPS reduction cannot carry forward a BUY verdict', async () => {
+      state.item = { ...baseItem(), ticker: 'MOREPENLAB', title: 'Earnings Call Transcript', deep_dive_status: 'pending_stage2' };
+      state.carriedFinancials = { vf: { quarterEnded: '2026-09-30', revenue: 746.5, revenueYoYGrowthPct: 81.38, patYoYGrowthPct: 116.58, ebitdaMarginPct: 16.49, ebitdaMarginBpsDelta: 903 }, action: 'BUY / ACCUMULATE', conviction: '9', filing_date: '2026-10-27T08:00:00Z' };
+      state.docText = 'Management: When the business is transferred to a 51% owned subsidiary, we are expecting between 10% to 11% drop in the EPS. Consolidated revenue remains fully recognised.\nAnalyst: What does this mean for shareholders?\nManagement: The approval remains pending. ' + 'The call discussed operating performance and the pending transfer approval. '.repeat(38);
+      state.highlightsJson = JSON.stringify({ key_challenges: ['Expected 10% to 11% drop in EPS after the transfer'] });
+      await runOne();
+      const queued = [...state.digestStore.values()][0]?.digest_item;
+      expect(queued).toBeTruthy();
+      expect(String(queued.action)).not.toMatch(/BUY|ADD/);
+    });
+
+    it('a revised call flags a changed source number and retains an EPS risk omitted by the highlight model', async () => {
+      state.item = { ...baseItem(), ticker: 'MOREPENLAB', title: 'Earnings Call Transcript', deep_dive_status: 'pending_stage2' };
+      const shared = Array.from({ length: 12 }, (_, i) => `Management described a milestone of INR${i + 120} crores for quarter ${i + 1}.`).join(' ');
+      const eps = 'So we are expecting between 10% to 11% drop in the EPS in the medical device business will be shifted to the subsidiary.';
+      const opening = 'Moderator: Welcome to the quarterly earnings call. Management: We will discuss the operating results. Analyst: Please explain the API export mix and the subsidiary transaction. Management: ';
+      const closing = '\nManagement: The call discussed operating performance and the pending transfer approval. '.repeat(38);
+      const before = `${opening}${shared} Within the traditional API, approximately 7% of the revenue comes from exports. ${eps}${closing}`;
+      state.docText = `${opening}${shared} Within the traditional API, approximately 76% of the revenue comes from exports. ${eps}${closing}`;
+      state.priorWrittenItems = [{ kind: 'CONCALL', source: null, url: 'https://example.test/original.pdf', sourceEvidence: fingerprintCallEvidence(before) }];
+      state.highlightsJson = JSON.stringify({ key_positives: ['Revenue growth was strong in the quarter.'], key_challenges: [] });
+      await runOne();
+      const queued = [...state.digestStore.values()][0]?.digest_item;
+      expect(queued?.sourceRevision?.changed).toEqual(expect.arrayContaining([expect.stringMatching(/76% of the revenue comes from exports/i)]));
+      expect(queued?.highlights?.key_challenges?.join(' ')).toMatch(/10% to 11% drop in the EPS/i);
+      expect(String(queued?.action)).not.toMatch(/BUY|ADD/);
+      expect(state.sends[0]).toMatch(/REVISED CALL SOURCE/);
     });
 
     it('a presentation arriving near the worker deadline remains queued for complete highlight extraction next cycle', async () => {

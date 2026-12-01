@@ -228,6 +228,11 @@ describe("the verified track record shown in an alert (management credibility)",
 describe("statements that are NOT a full-year company guide are not paced (found by running on the real database, each statement verbatim)", () => {
   const run = (statement, metric, tv, f = fin) => computeGuidancePacing({ commitments: [g(statement, metric, tv)], fin: f }).items;
 
+  it("does not promote a scope-less annual growth phrase into consolidated revenue guidance", () => {
+    expect(run("Targeting annual growth between 15% to 20% on the present run-rate", "Annual Revenue Growth", "15% to 20%")).toEqual([]);
+    expect(run("Targeting annual growth between 15% to 20%", "Annual Revenue Growth", "15% to 20%")).toEqual([]);
+  });
+
   it("a multi-year guide is not a FY27 guide (ANANTRAJ: 'Revenue growth of 20% YoY for the next two years')", () => {
     expect(run("We expect to achieve Revenue growth of 20% YoY for the next two years.", "Revenue growth FY27", "20%")).toEqual([]);
     expect(run("Revenue CAGR of 20% over the next three years in FY27.", "Revenue growth", "20%")).toEqual([]);

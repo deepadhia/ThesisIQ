@@ -260,7 +260,7 @@ export function buildDigestItem({ kind, title, url = null, filedAt, queuedAt = n
       : (Array.isArray(verdict.commitments) ? verdict.commitments : [])
           .filter((c) => c && c.statement && !/delayed|missed/i.test(String(c.status || "")))
           .map((c) => c.target_value ? `${c.metric || 'Target'}: ${c.target_value}${c.timeline ? ` by ${c.timeline}` : ''} (${c.statement})` : c.statement)
-    ).slice(0, 4),
+    ),
     growthInitiatives: (asList(ch.growth_initiatives).length ? asList(ch.growth_initiatives) : asList(verdict.key_positives)).slice(0, 4),
     operations: (asList(ch.operational_highlights).length ? asList(ch.operational_highlights) : asList(verdict.thesis_operational_kpis)).slice(0, 4),
     businessExecution: asList(ch.business_performance || ch.segment_highlights).slice(0, 4),
@@ -299,7 +299,8 @@ export function compactHighlights(ch = {}) {
   const out = {};
   let any = false;
   for (const k of HIGHLIGHT_KEYS) {
-    const list = dedupeNearDuplicates(asList(ch[k])).slice(0, 8);
+    const limit = ['guidance_changes', 'quarterly_guidance', 'annual_guidance', 'multi_year_targets'].includes(k) ? 16 : 8;
+    const list = dedupeNearDuplicates(asList(ch[k])).slice(0, limit);
     out[k] = list;
     if (list.length) any = true;
   }
@@ -362,9 +363,19 @@ const pctText = (v) => (v === null || v === undefined || Number.isNaN(Number(v))
 
 // Words that carry no meaning when deciding whether two bullets say the same thing ("Rs. 73 Cr" / "₹73 Cr").
 export const STOP_WORDS = new Set(["the", "a", "an", "of", "to", "in", "for", "and", "by", "at", "on", "rs", "inr", "cr", "crore", "crores", "was", "were", "is", "are", "its", "from", "with"]);
-export const tokenSet = (s) => new Set(norm(s).split(" ").filter((t) => t && !STOP_WORDS.has(t)));
+export const tokenSet = (s) => {
+  const tokens = new Set(norm(s).split(" ").filter((t) => t && !STOP_WORDS.has(t)));
+  // Preserve the full digit sequence: punctuation errors in a range can still be duplicates,
+  // while a different target value must survive even if all surrounding words match.
+  const digits = String(s || '').replace(/\D/g, '');
+  if (digits) tokens.add(`__digits_${digits}`);
+  return tokens;
+};
 /** Two bullets are the same statement when one's meaningful words are (almost) all in the other. Short bullets are never merged. */
 export function nearDuplicate(a, b) {
+  const signature = set => [...set].find(token => token.startsWith('__digits_')) || '';
+  // A different target amount or year is decision-relevant even when every other word matches.
+  if (signature(a) !== signature(b)) return false;
   const small = a.size <= b.size ? a : b;
   const large = small === a ? b : a;
   if (small.size < 4) return false;
@@ -545,10 +556,19 @@ export function formatConcallHighlightsBlock(item = {}, link = "", fresh = (l) =
   const sections = [];
   const add = (title, lines) => { if (lines.length) sections.push(`${title}\n\n${lines.join("\n\n")}`); };
 
-  const changes = take(h.guidance_changes, 2).map((t) => `${changeMarker(t)} ${clip(t)}`);
-  const structuredGuidance = [...(h.annual_guidance || []), ...(h.quarterly_guidance || []), ...(h.multi_year_targets || [])];
-  const rest = take(structuredGuidance.length ? structuredGuidance : item.guidance, 3 - Math.min(changes.length, 2)).map((t) => `• ${clip(t)}`);
-  add("*GUIDANCE & OUTLOOK*", [...changes, ...rest]);
+  const changes = take(h.guidance_changes, 8).map((t) => `${changeMarker(t)} ${clip(t)}`);
+  const annual = [...(h.quarterly_guidance || []), ...(h.annual_guidance || [])];
+  const multi = h.multi_year_targets || [];
+  const revenueMilestones = multi.filter(t => /\brevenue\b/i.test(t) &&
+    /\b\d[\d,.]*\s*(?:crores?|cr\b|millions?|billions?)\b/i.test(t) &&
+    /\b(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+years?|next\s+years?|by\s+FY|in\s+FY)\b/i.test(t));
+  const annualRevenue = annual.filter(t => /\brevenue\b/i.test(t) && /\b\d[\d,.]*\s*(?:crores?|cr\b|millions?|billions?)\b/i.test(t));
+  const guidanceCandidates = [annual[0], ...annualRevenue.slice(-1), ...revenueMilestones.slice(-2),
+    ...annual, ...multi, ...(item.guidance || [])].filter(Boolean);
+  const rest = take(guidanceCandidates, 6).map((t) => `• ${clip(t)}`);
+  const furtherTargets = Math.max(0, dedupeNearDuplicates(guidanceCandidates).length - rest.length);
+  add("*GUIDANCE & OUTLOOK*", [...changes, ...rest,
+    ...(furtherTargets ? [`• ${furtherTargets} more management targets in the linked filing; review the source for their scope and timing.`] : [])]);
   if (!hideOwnNumbers) add("*QUARTERLY NUMBERS*", take(h.financial_performance, 3).map((t) => `• ${clip(t)}`));
   add("*BUSINESS & SEGMENTS*", takeUpdates(h.business_performance, 3).map((t) => `• ${clip(t)}`));
   add("*CAPACITY & CAPEX*", takeUpdates(h.operational_highlights, 3).map((t) => `• ${clip(t)}`));
@@ -627,6 +647,13 @@ export function formatThesisDigestMessage({ ticker, companyName, items = [], boa
   signalLines.push(`🧭 *THESIS STATUS:* ${status.emoji} ${status.label}${tally ? `\n   _(${tally})_` : ""}`);
 
   let msg = `${headerLines.join("\n")}\n${divider}\n${signalLines.join("\n\n")}\n${divider}`;
+  const revisions = items.filter(i => i?.sourceRevision?.changedCount !== undefined);
+  for (const revision of revisions) {
+    const changed = (revision.sourceRevision.changed || []).slice(0, 3).map(line => `• ${plain(line)}`);
+    const earlier = revision.sourceRevision.previousUrl ? ` [Earlier filing](${revision.sourceRevision.previousUrl})` : "";
+    msg += `\n\n⚠️ *REVISED CALL SOURCE*${earlier}\n${changed.length ? `Changed quantified or risk passage(s) in the filed source:\n${changed.join("\n")}` : "No changed quantified or risk passages detected in the extracted text; review the filing for other edits."}`;
+    if (revision.sourceRevision.changedCount > changed.length) msg += `\n• ${revision.sourceRevision.changedCount - changed.length} further changed passage(s) in the linked filing`;
+  }
   if (items.some(i => i.highlightExtractionIncomplete)) {
     msg += "\n\n⚠️ *Highlight extraction incomplete:* part of a call or presentation could not be read by the AI. Review the linked filing for missing guidance and forward points.";
   }

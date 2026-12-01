@@ -45,18 +45,57 @@ const outOfTen = (v) => {
 
 const SEVERITY = { BROKEN: 4, AT_RISK: 3, CONFIRMED: 2, ON_TRACK: 1, NO_EVIDENCE: 0 };
 const numbersOf = (t) => new Set([...String(t || "").matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, "")).filter((n) => n.length >= 2 || n.includes(".")));
+const metricOf = (t) => {
+  const s = String(t || "").toLowerCase();
+  if (/\bebitda\b.*\bmargin\b|\bmargin\b.*\bebitda\b/.test(s)) return "EBITDA_MARGIN";
+  if (/\bebitda\b/.test(s)) return "EBITDA";
+  if (/\b(?:pat|net profit|profit after tax|eps)\b/.test(s)) return "PROFIT";
+  if (/\b(?:revenue|sales|turnover)\b/.test(s)) return "REVENUE";
+  if (/\bvolume\b/.test(s)) return "VOLUME";
+  return null;
+};
+const fiscalYearsOf = (t) => new Set([...String(t || "").matchAll(/\bFY\s*['’]?\s*(\d{2,4})\b/gi)].map(m => m[1]));
+const sameSet = (a, b) => a.size === b.size && [...a].every(value => b.has(value));
+const disclosureTokens = (t) => new Set(norm(t).split(" ").filter(word => word.length > 2));
+const GUIDANCE_WORDS = new Set(["fy", "fiscal", "year", "annual", "quarter", "quarterly", "consolidated", "standalone", "guidance", "guide", "guided", "outlook", "target", "targeting", "expect", "expects", "expected", "growth", "raised", "raise", "increased", "increase", "cut", "lowered", "lower", "reduced", "reduce", "revenue", "sales", "turnover", "ebitda", "margin", "profit", "pat", "eps", "volume", "from", "with", "the", "for", "and", "to"]);
+const guidanceSubjects = (t) => new Set([...disclosureTokens(t)]
+  .filter(word => !GUIDANCE_WORDS.has(word) && !/^(?:\d|fy\d)/.test(word))
+  .map(word => word.length > 4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word));
+const guidanceDirection = (t) => {
+  const explicit = String(t || "").match(/\(\s*(cut|reduc\w*|lower\w*|rais\w*|increas\w*|upgrad\w*)\s*\)/i)?.[1] || "";
+  if (/^(?:cut|reduc|lower)/i.test(explicit)) return "DOWN";
+  if (/^(?:rais|increas|upgrad)/i.test(explicit)) return "UP";
+  return null;
+};
+const alreadyDisclosed = (bullet, earlier = []) => earlier.some(previous => {
+  if (norm(bullet) === norm(previous)) return true;
+  if (!sameSet(numbersOf(bullet), numbersOf(previous))) return false;
+  const nowMetric = metricOf(bullet), oldMetric = metricOf(previous);
+  if (nowMetric && oldMetric && nowMetric !== oldMetric) return false;
+  const now = disclosureTokens(bullet), old = disclosureTokens(previous);
+  const shared = [...now].filter(word => old.has(word)).length;
+  return Math.min(now.size, old.size) >= 4 && shared / Math.max(now.size, old.size) >= 0.85;
+});
 const isReaffirm = (t) => /\(\s*reaffirm\w*/i.test(t) || (/\breaffirm\w*\b/i.test(t) && !/\((?:raised|cut|increas|reduc|lower)/i.test(t));
+// A speculative possibility is useful context for the board, not by itself a reason to interrupt the investor.
+// This applies only to free-form guidance/initiative bullets; explicit revisions, deteriorating drivers and hard
+// operating milestones retain their independent push reasons above and below.
+const isSpeculativeForwardText = (t) => /\b(?:assuming|maybe|might|could|potentially|possibly)\b|\bto be developed\b/i.test(String(t || ""));
 
 /** True when a guidance-change bullet says something the earlier bullets did not (every figure already stated before = a repeat). */
 function isNewGuidanceChange(bullet, earlier = []) {
   const nums = numbersOf(bullet);
-  const known = numbersOf(earlier.join(" "));
-  if (nums.size > 0) return ![...nums].every((n) => known.has(n));
-  const a = new Set(norm(bullet).split(" ").filter((w) => w.length > 2));
   return !earlier.some((e) => {
-    const b = new Set(norm(e).split(" ").filter((w) => w.length > 2));
-    let shared = 0; for (const w of a) if (b.has(w)) shared++;
-    return a.size >= 4 && shared / a.size >= 0.8;
+    const nowFY = fiscalYearsOf(bullet), oldFY = fiscalYearsOf(e);
+    if (nowFY.size && oldFY.size && !sameSet(nowFY, oldFY)) return false;
+    const nowMetric = metricOf(bullet), oldMetric = metricOf(e);
+    if (nowMetric && oldMetric && nowMetric !== oldMetric) return false;
+    const nowDirection = guidanceDirection(bullet), oldDirection = guidanceDirection(e);
+    if (nowDirection && oldDirection && nowDirection !== oldDirection) return false;
+    const nowSubjects = guidanceSubjects(bullet), oldSubjects = guidanceSubjects(e);
+    if (nowSubjects.size && oldSubjects.size && ![...nowSubjects].some(subject => oldSubjects.has(subject))) return false;
+    if (nums.size) return sameSet(nums, numbersOf(e));
+    return alreadyDisclosed(bullet, [e]);
   });
 }
 
@@ -132,19 +171,19 @@ export function classifyAllocationRelevance({ current = {}, previous = null, fin
     reasons.push(`commitment ${f.status || "delayed"}: ${clip(f.statement, 60)}`);
   }
 
-  const hasGuidance = (current.guidance || []).some((g) => typeof g === "string" && g.trim());
-  if (hasGuidance && !reasons.some((r) => r.startsWith("guidance"))) {
-    reasons.push(`forward guidance: ${clip(current.guidance[0], 80)}`);
+  const newGuidance = (current.guidance || []).find((g) => typeof g === "string" && g.trim() && !isSpeculativeForwardText(g) && !alreadyDisclosed(g, previous?.guidance));
+  if (newGuidance && !reasons.some((r) => r.startsWith("guidance"))) {
+    reasons.push(`forward guidance: ${clip(newGuidance, 80)}`);
   }
 
-  const hasGrowth = (current.growthInitiatives || []).some((g) => typeof g === "string" && g.trim());
-  if (hasGrowth && !reasons.some((r) => r.includes("growth") || r.includes("expansion"))) {
-    reasons.push(`growth initiative: ${clip(current.growthInitiatives[0], 80)}`);
+  const newGrowth = (current.growthInitiatives || []).find((g) => typeof g === "string" && g.trim() && !isSpeculativeForwardText(g) && !alreadyDisclosed(g, previous?.growthInitiatives));
+  if (newGrowth && !reasons.some((r) => r.includes("growth") || r.includes("expansion"))) {
+    reasons.push(`growth initiative: ${clip(newGrowth, 80)}`);
   }
 
-  const hasOps = (current.operations || []).some((o) => typeof o === "string" && o.trim());
-  if (hasOps && !reasons.some((r) => r.includes("capacity") || r.includes("operational"))) {
-    reasons.push(`capacity/operational milestone: ${clip(current.operations[0], 80)}`);
+  const newOps = (current.operations || []).find((o) => typeof o === "string" && o.trim() && !alreadyDisclosed(o, previous?.operations));
+  if (newOps && !reasons.some((r) => r.includes("capacity") || r.includes("operational"))) {
+    reasons.push(`capacity/operational milestone: ${clip(newOps, 80)}`);
   }
 
   if (fin) {

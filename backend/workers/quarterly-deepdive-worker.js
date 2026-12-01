@@ -12,6 +12,8 @@ import { pool } from "../db/pool.js";
 import { compareFiscalQuartersDesc, parseFiscalQuarter } from "../utils/fiscal-quarter.js";
 import { reconcileGuidanceVsActual, classifyGuidanceScope } from "../utils/guidance-scope.js";
 import { extractPdfTextDetailed, documentContentHash, transcriptPdfLinkFromCover, presentationPdfLinkFromCover, isSubstantiveConcallTranscript } from "../services/announcement.service.js";
+import { findForwardOwnerEarningsRisk } from "../services/owner-earnings-risk.service.js";
+import { fingerprintCallEvidence, compareCallEvidenceRevision } from "../services/concall-source-revisions.service.js";
 import { claimFilingExecution, releaseFilingExecution, assertFilingExecution } from "../services/filing-execution.service.js";
 import { loadEarningsReaction, formatReactionContext } from "../services/earnings-reaction.service.js";
 import { currentSyntheses } from "../services/synthesis-freshness.service.js";
@@ -931,6 +933,11 @@ async function loadPreviousView(ticker, excludeIds = []) {
               event_analysis->'institutional_verdict'->'thesis_gate_result'->'thesisGate'->>'status' AS hurdle,
               event_analysis->'institutional_verdict'->'thesis_driver_assessment' AS assessment,
               event_analysis->'institutional_verdict'->'concall_highlights'->'guidance_changes' AS guidance,
+              event_analysis->'institutional_verdict'->'concall_highlights'->'quarterly_guidance' AS quarterly_guidance,
+              event_analysis->'institutional_verdict'->'concall_highlights'->'annual_guidance' AS annual_guidance,
+              event_analysis->'institutional_verdict'->'concall_highlights'->'multi_year_targets' AS multi_year_targets,
+              event_analysis->'institutional_verdict'->'concall_highlights'->'growth_initiatives' AS growth_initiatives,
+              event_analysis->'institutional_verdict'->'concall_highlights'->'operational_highlights' AS operational_highlights,
               event_analysis->'institutional_verdict'->'guidance_pacing' AS pacing,
               COALESCE(filing_date, created_at) AS judged_at,
               (event_analysis->'institutional_verdict'->'verified_financials') IS NOT NULL AS has_fin,
@@ -970,6 +977,12 @@ async function loadPreviousView(ticker, excludeIds = []) {
       hurdleStatus: last.hurdle || null,
       assessment: [...seen.values()],
       guidanceChanges,
+      guidance: rows.filter(r => Date.now() - new Date(r.judged_at).getTime() < 21 * 86400000)
+        .flatMap(r => [r.quarterly_guidance, r.annual_guidance, r.multi_year_targets].flatMap(list => Array.isArray(list) ? list : [])),
+      growthInitiatives: rows.filter(r => Date.now() - new Date(r.judged_at).getTime() < 21 * 86400000)
+        .flatMap(r => Array.isArray(r.growth_initiatives) ? r.growth_initiatives : []),
+      operations: rows.filter(r => Date.now() - new Date(r.judged_at).getTime() < 21 * 86400000)
+        .flatMap(r => Array.isArray(r.operational_highlights) ? r.operational_highlights : []),
       // the newest pacing reading on file (a filing without one does not erase an earlier reading)
       pacing: (rows.find((r) => Array.isArray(r.pacing) && r.pacing.length)?.pacing) || [],
       ageHours: (Date.now() - new Date(last.judged_at).getTime()) / 3600000,
@@ -1373,6 +1386,29 @@ async function loadEarlierRecordingWriteups(ticker) {
   } catch (err) {
     console.warn(`[WORKER DIGEST] Could not load earlier recording write-ups for ${ticker}:`, err.message);
     return []; // unknown: the transcript is sent
+  }
+}
+
+/** Compact source evidence from earlier sent written calls; uncertain lookup never suppresses a new filing. */
+async function loadEarlierWrittenCallEvidence(ticker, filingDate, excludeId) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT event_analysis->'digest_item' AS di, 'earlier_written_call_evidence' AS tag
+       FROM corporate_announcements
+       WHERE ticker = $1 AND id <> $3
+         AND event_analysis->'digest_item'->>'kind' = 'CONCALL'
+         AND COALESCE(event_analysis->'digest_item'->>'source', '') <> 'audio'
+         AND event_analysis->'digest_item'->'sourceEvidence' IS NOT NULL
+         AND sent_to_telegram = true
+         AND COALESCE(filing_date, created_at) < $2::timestamptz
+         AND COALESCE(filing_date, created_at) >= $2::timestamptz - INTERVAL '7 days'
+       ORDER BY COALESCE(filing_date, created_at) DESC LIMIT 3`,
+      [ticker, filingDate, excludeId]
+    );
+    return rows.map(row => row.di).filter(di => di && typeof di === "object");
+  } catch (err) {
+    console.warn(`[WORKER DIGEST] Could not compare earlier written call sources for ${ticker}: ${err.message}`);
+    return [];
   }
 }
 
@@ -2772,6 +2808,25 @@ async function processOneDeepDive(item, ctx) {
         }
       }
     }
+    const ownerEarningsRisk = findForwardOwnerEarningsRisk(docText);
+    if (ownerEarningsRisk) {
+      verdict.owner_earnings_risk = ownerEarningsRisk;
+      // Keep the exact source sentence visible even if the model's highlight pass missed this Q&A answer.
+      const challenges = verdict.concall_highlights?.key_challenges || [];
+      if (!challenges.some((text) => String(text).includes(ownerEarningsRisk.quote))) {
+        verdict.concall_highlights = { ...(verdict.concall_highlights || {}), key_challenges: [ownerEarningsRisk.quote, ...challenges].slice(0, 8) };
+      }
+      if (/BUY|ADD/i.test(String(verdict.final_action || verdict.action_signal || ""))) {
+        verdict.final_action = "HOLD / REVIEW";
+        verdict.action_signal = "HOLD / REVIEW";
+        verdict.conviction_score = Math.min(Number(verdict.conviction_score) || 5, 5);
+        verdict.verdict_summary = dropContradictingStance(verdict.verdict_summary, "HOLD / REVIEW");
+        if (verdict.thesis_gate_result) {
+          verdict.thesis_gate_result = { ...verdict.thesis_gate_result,
+            decisionExplanation: `The source discusses a future reduction in owners' EPS; review its scope and transaction status before a buy. ${verdict.thesis_gate_result.decisionExplanation || ""}`.trim() };
+        }
+      }
+    }
     if (verdict.highlight_extraction.status === "INCOMPLETE") {
       // An unexamined page, turn or model part can contain a guidance cut or contrary explanation.
       // Keep the sourced partial highlights visible, but do not present the filing as a decisive buy.
@@ -2893,6 +2948,16 @@ async function processOneDeepDive(item, ctx) {
       source: audioTranscriptDoc ? "audio" : null,
       analysed: isTranscriptDoc
     });
+    if (isTranscriptDoc && !audioTranscriptDoc && docText) {
+      digestItem.sourceEvidence = fingerprintCallEvidence(docText);
+      const earlier = await loadEarlierWrittenCallEvidence(item.ticker, item.filing_date || new Date().toISOString(), item.id);
+      for (const prior of earlier) {
+        const revision = compareCallEvidenceRevision(docText, prior.sourceEvidence);
+        if (!revision.sameCall) continue;
+        digestItem.sourceRevision = { previousUrl: prior.url || null, changed: revision.changed, changedCount: revision.changedCount };
+        break;
+      }
+    }
     if (isContentFreeDigestItem(digestItem)) {
       // e.g. a call-recording intimation: nothing to judge, so no "No driver evidence yet" message
       console.log(`[WORKER DIGEST] ${item.ticker}: "${item.title}" has no content to report; completed without a digest.`);

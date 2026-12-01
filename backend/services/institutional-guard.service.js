@@ -834,6 +834,14 @@ function scopeAmountMatchesPairedTables(bullet, source) {
  * Grounds the structured concall highlight block against the transcript text: unfilled template items, and any
  * figure or name the call never states, are dropped (AGENTS.md rule 6). Empty sections stay empty rather than invented.
  */
+function isExternalOrUncommittedTarget(item) {
+  const text = String(item || '');
+  // Industry TAM is context, not an issuer commitment. A possible transaction is an initiative until management commits to it.
+  return /\b(?:global|industry|addressable|total)\s+market\b.{0,100}\b(?:estimated|forecast|projected|expected)\s+to\s+(?:reach|grow)/i.test(text)
+    || /\bmarket(?:\s+size)?\s*:\s*(?:Rs\.?|INR|₹|\$)\s*[\d,.]+\s*(?:crores?|cr\b|billions?|bn\b|millions?)/i.test(text)
+    || /\b(?:potential|possible|may|might)\b.{0,50}\b(?:future\s+)?acquisition\b/i.test(text);
+}
+
 export function sanitizeConcallHighlights(highlights, rawDocText, financialData = null) {
   if (!highlights || typeof highlights !== "object") return highlights;
   const numbersGrounded = buildGroundingCheck(rawDocText);
@@ -854,10 +862,10 @@ export function sanitizeConcallHighlights(highlights, rawDocText, financialData 
   // A grounded number alone does not make a time-bound guide. The horizon must be in the bullet itself;
   // otherwise a capacity or revenue opportunity elsewhere in the call can be mislabelled as annual guidance.
   if (Array.isArray(out.annual_guidance)) {
-    out.annual_guidance = out.annual_guidance.filter(item => /\b(?:FY\s?\d{2,4}|(?:current|this|next|coming|full)[ -]?(?:(?:financial|fiscal)[ -]?)?year|annual|year[ -]?end(?:ing)?|financial year|fiscal year|calendar year)\b/i.test(item));
+    out.annual_guidance = out.annual_guidance.filter(item => /\b(?:FY\s*['’]?\s*\d{2,4}|(?:current|this|next|coming|full)[ -]?(?:(?:financial|fiscal)[ -]?)?year|annual|year[ -]?end(?:ing)?|financial year|fiscal year|calendar year)\b/i.test(item) && !isExternalOrUncommittedTarget(item));
   }
   if (Array.isArray(out.multi_year_targets)) {
-    out.multi_year_targets = out.multi_year_targets.filter(item => /\b(?:FY\s?\d{2,4}|20\d{2}|\d+(?:\s*(?:to|[-–])\s*\d+)?\s*(?:months?|years?)|next year or two)\b/i.test(item));
+    out.multi_year_targets = out.multi_year_targets.filter(item => /\b(?:FY\s*['’]?\s*\d{2,4}|20\d{2}|(?:\d+|one|two|three|four|five)(?:\s*(?:to|[-–])\s*(?:\d+|one|two|three|four|five))?\s*(?:months?|years?)|next year or two)\b/i.test(item) && !isExternalOrUncommittedTarget(item));
   }
   if (typeof out.management_tone === "string" && (isPlaceholderText(out.management_tone) || out.management_tone.trim().length < 3)) {
     out.management_tone = null;

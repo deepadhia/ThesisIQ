@@ -275,7 +275,8 @@ export async function runLlmPrompt(systemPrompt, userPrompt, {
   sleepImpl = defaultSleep,
   now = Date.now,
   maxTotalMs = CALL_BUDGET_MS,
-  onPermanentFailure = null
+  onPermanentFailure = null,
+  onBillingFailure = null
 } = {}) {
   if (!providers || providers.length === 0) {
     throw new Error("No LLM provider configured (set GROQ_API_KEY, GEMINI_API_KEY and/or NVIDIA_API_KEY).");
@@ -314,6 +315,9 @@ export async function runLlmPrompt(systemPrompt, userPrompt, {
           lastErr = err;
           attemptErrors.push(err);
           recordFailure(p.name, err, Date.now());
+          if (err.status === 402 && onBillingFailure) {
+            try { await onBillingFailure(p, err); } catch (hookErr) { console.warn(`[LLM] Could not persist billing cooldown for ${p.name}: ${hookErr.message}`); }
+          }
           // A retired model or revoked key: tell the owner so the model list can be re-discovered right away
           if (PERMANENT_STATUSES.has(err.status) && onPermanentFailure) {
             try { onPermanentFailure(p, err); } catch { /* a hook must never break a call */ }

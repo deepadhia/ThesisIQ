@@ -203,6 +203,28 @@ describe("the same highlight report for an investor presentation / press release
 
 import { sanitizeConcallHighlights } from "../services/institutional-guard.service.js";
 
+describe("issuer guidance versus external opportunities", () => {
+  it("retains a sourced next-fiscal-year target when the transcript writes FY with an apostrophe", () => {
+    const source = "With regards to next year, we have given a public guidance that we intend to grow at least around 50%, 5-0. 5-0, 50% for FY '28? Yes, that's where the plan comes in.";
+    const target = "Growth target at least around 50% for FY '28";
+    expect(sanitizeConcallHighlights({ annual_guidance: [target] }, source).annual_guidance).toEqual([target]);
+  });
+  it("does not treat a market forecast or an uncommitted acquisition idea as management targets", () => {
+    const market = "Global market for industrial packaging estimated to reach $123.2 Bn by 2032, at a CAGR of over 5.9%";
+    const marketSize = "Display market: Rs. 5,000 crore- Rs. 7,000 crore market by 2031";
+    const possibility = "Management expects to use QIP proceeds for a potential future acquisition in the next year or two.";
+    const issuer = "Management targets composite business revenue of 2,500 crores three years from now.";
+    const out = sanitizeConcallHighlights({ multi_year_targets: [market, marketSize, possibility, issuer] }, `${market}. ${marketSize}. ${possibility} ${issuer}`);
+    expect(out.multi_year_targets).toEqual([issuer]);
+  });
+  it("asks the model to extract every company and segment target, including next-year answers in Q&A", () => {
+    const { user } = buildHighlightPrompts({ ticker: 'ABC', companyName: 'Abc Ltd', text: 'Call text' });
+    expect(user).toMatch(/every explicit management target/i);
+    expect(user).toMatch(/Q&A/i);
+    expect(user).toMatch(/market-size forecasts/i);
+  });
+});
+
 describe("highlight list caps (a call write-up listed up to 18 bullets in one section)", () => {
   it("mergeConcallHighlights keeps each list short: changes first, at most 8 changes / 10 of the others / 6 positives", () => {
     const many = (p, n) => Array.from({ length: n }, (_, i) => `${p} item number ${i} with its own distinct wording alpha${i} beta${i * 7}`);

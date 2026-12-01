@@ -58,6 +58,13 @@ describe('Evidence Ledger & Sentence-Level Grounding (borrowed from earnings-ana
     expect(sanitized.multi_year_targets).toHaveLength(1);
     expect(sanitized.multi_year_targets[0]).toContain("2035");
   });
+
+  it('rejects a revised percentage from an earlier transcript that only printed the shorter number', () => {
+    const firstSource = 'Management: Within the traditional API, approximately 7% of the revenue comes from exports. Quarterly PAT grew 177% and EBITDA grew 273%.';
+    const firstBullet = 'Within the traditional API, approximately 7% of the revenue comes from exports.';
+    const revisedBullet = 'Within the traditional API, approximately 76% of the revenue comes from exports.';
+    expect(sanitizeConcallHighlights({ business_performance: [firstBullet, revisedBullet] }, firstSource).business_performance).toEqual([firstBullet]);
+  });
 });
 
 describe('XBRL Document Scope Resolution (borrowed from india-xbrl-filings)', () => {

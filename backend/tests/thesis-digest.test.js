@@ -33,6 +33,67 @@ describe('routeAlert', () => {
   });
 });
 
+describe('long-horizon call guidance', () => {
+  it('does not merge two numeric targets with the same scope and horizon', async () => {
+    const { dedupeNearDuplicates } = await import('../services/thesis-digest.service.js');
+    expect(dedupeNearDuplicates([
+      'Segment revenue: 2500 crore in three years',
+      'Segment revenue: 4000 crore in three years'
+    ])).toHaveLength(2);
+  });
+
+  it('retains all grounded guidance in the digest record and makes any display overflow explicit', async () => {
+    const { formatConcallHighlightsBlock } = await import('../services/thesis-digest.service.js');
+    const annual = ['Group volume: 15% this year', 'Segment revenue: 800 crore this year',
+      'Export mix: 20% this year', 'Margin: 18% this year', 'Order execution: 300 crore this year',
+      'Plant output: 400 units this year', 'Cash generation: 500 crore this year',
+      'Working capital: 60 days this year', 'Solar saving: 11 crore this year'];
+    const item = buildDigestItem({ kind: 'CONCALL', title: 'Call', filedAt: '2026-11-30', verdict: {
+      concall_highlights: { annual_guidance: annual,
+        guidance_changes: ['Volume guide raised (raised)', 'Margin guide cut (cut)', 'Capex plan raised (raised)'] }
+    } });
+    expect(item.guidance).toHaveLength(9);
+    const message = formatConcallHighlightsBlock(item);
+    expect(message).toContain('Capex plan raised');
+    expect(message).toMatch(/more .*target/i);
+  });
+
+  it('stores later annual segment targets in the compact digest item', () => {
+    const annual = ['Volume growth: 15% this year', 'EBITDA growth: 20% this year',
+      'PAT growth: 25% this year', 'Gross capex: 375 crore this year',
+      'Solar saving: 11 crore this year', 'Packaging growth: 12% this year',
+      'Composite growth: 30% this year', 'Pipes growth: 25% this year',
+      'Other products growth: 10% this year'];
+    annual.push('Segment revenue: 800 to 900 crores this year');
+    const item = buildDigestItem({ kind: 'CONCALL', title: 'Call', filedAt: '2026-11-30', verdict: {
+      concall_highlights: { annual_guidance: annual }
+    } });
+    expect(item.highlights.annual_guidance.length).toBeGreaterThan(8);
+    expect(item.highlights.annual_guidance.at(-1)).toContain('800 to 900');
+  });
+
+  it('keeps later segment revenue milestones visible beside annual outlook', async () => {
+    const { formatConcallHighlightsBlock } = await import('../services/thesis-digest.service.js');
+    const item = { kind: 'CONCALL', highlights: {
+      guidance_changes: [], quarterly_guidance: [],
+      annual_guidance: ['Group volume growth: 15% this year', 'Segment revenue: 800 crore this year'],
+      multi_year_targets: [
+        'Group volume growth: 15% for three years',
+        'Annual return target: 2 percentage points',
+        'Capex ceiling: 250 crore per year',
+        'Cost savings: 20 crore next year',
+        'Other business revenue: 100 crore in three years',
+        'Segment revenue: 2500 crore in three years',
+        'Segment revenue: 4000 crore in five years'
+      ]
+    } };
+    const out = formatConcallHighlightsBlock(item);
+    expect(out).toContain('800 crore this year');
+    expect(out).toContain('2500 crore in three years');
+    expect(out).toContain('4000 crore in five years');
+  });
+});
+
 describe('buildThesisStatusBoard', () => {
   const entries = [
     { filedAt: '2026-10-28T10:00:00Z', source: 'Concall', assessment: [a('Order execution', 'CONFIRMED', 'Order book at 1,450 Cr, up 30% YoY'), NO('Working capital discipline'), NO('Capacity ramp-up')] },
@@ -327,6 +388,19 @@ describe('investor presentations get the call write-up structure; verified numbe
     const out = formatThesisDigestMessage({ ticker: 'EXAMPLE', items: [item], board: [], overall: overallThesisStatus([]) });
     expect(out).toContain('Revenue growth target of 15% for FY28');
     expect(out).toContain('Secured a new order');
+  });
+
+  it('leads a revised-call alert with the changed source passage and earlier filing link', () => {
+    const item = { kind: 'CONCALL', title: 'Revised earnings call transcript', url: 'https://example.test/revised.pdf',
+      filedAt: '2026-11-30T14:12:37Z', action: 'HOLD / REVIEW', conviction: 5,
+      sourceRevision: { previousUrl: 'https://example.test/first.pdf', changedCount: 1,
+        changed: ['Within the traditional API, approximately 76% of the revenue comes from exports.'] },
+      highlights: { key_challenges: ['Expected 10% to 11% drop in EPS after a subsidiary transfer.'] } };
+    const out = formatThesisDigestMessage({ ticker: 'EXAMPLE', items: [item], board: [], overall: overallThesisStatus([]), fin: null });
+    expect(out).toMatch(/REVISED CALL SOURCE/);
+    expect(out).toContain('76% of the revenue comes from exports');
+    expect(out).toContain('https://example.test/first.pdf');
+    expect(out.indexOf('REVISED CALL SOURCE')).toBeLessThan(out.indexOf('🎙️ Concall transcript'));
   });
 
   it('a deck paired with a call contributes distinct guidance without a company-profile block', () => {
