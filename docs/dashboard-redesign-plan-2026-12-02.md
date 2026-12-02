@@ -1,6 +1,6 @@
 # Admin dashboard redesign: plan and acceptance criteria (2 December 2026)
 
-**Status:** plan approved in direction by the user ("display all these important things… redesign everything… robust and proper… too many unnecessary things"). Stage 0 (security lockdown) is DONE; stages 1–6 are open. Read with `docs/handoff-2026-12-01-credibility-and-alerts.md`.
+**Status:** stages 0 (lockdown) DONE and 1-4 BUILT locally, uncommitted (2 Dec); stage 5 partly (frontend legacy removed; backend legacy routes and the final grant revoke remain); stage 6 local browser check done, production deploy pending.
 
 ## Why
 

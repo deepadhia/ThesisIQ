@@ -1,4 +1,3 @@
-import { resetInsightsForStock, resetAllJsonOutputs } from "../services/stocks.service.js";
 import { fetchAndStorePrice } from "../services/price.service.js";
 import { fetchAndStoreFinancials } from "../services/financials.service.js";
 import { pool } from "../db/pool.js";
@@ -39,38 +38,6 @@ export async function refreshScreenerDataHandler(req, res) {
   } catch (err) {
     console.error("refresh-screener-data error:", err);
     return res.status(500).json({
-      ok: false,
-      error: err instanceof Error ? err.message : "Unknown error",
-    });
-  }
-}
-
-export async function resetInsightsHandler(req, res) {
-  const { id } = req.params;
-  if (!id) {
-    return res.status(400).json({ ok: false, error: "Missing stock id" });
-  }
-
-  try {
-    await resetInsightsForStock(id);
-    res.json({ ok: true });
-  } catch (err) {
-    console.error("reset-insights error:", err);
-    res.status(500).json({
-      ok: false,
-      error: err instanceof Error ? err.message : "Unknown error",
-    });
-  }
-}
-
-/** POST /api/stocks/reset-all-json - wipe quarterly AI outputs + promise ledger for all stocks. */
-export async function resetAllJsonOutputsHandler(_req, res) {
-  try {
-    await resetAllJsonOutputs();
-    res.json({ ok: true });
-  } catch (err) {
-    console.error("reset-all-json error:", err);
-    res.status(500).json({
       ok: false,
       error: err instanceof Error ? err.message : "Unknown error",
     });
@@ -304,40 +271,6 @@ export async function getSynthesesHandler(req, res) {
     });
   } catch (err) {
     console.error("Get syntheses error:", err);
-    return res.status(500).json({ ok: false, error: err.message });
-  }
-}
-
-/**
- * POST /api/stocks/:id/generate-syntheses
- * Triggers full multi-quarter synthesis generation using NVIDIA NIM LLM.
- */
-export async function generateSynthesesHandler(req, res) {
-  try {
-    const { id } = req.params;
-
-    const stockRes = await pool.query("SELECT ticker FROM stocks WHERE id = $1", [id]);
-    if (stockRes.rows.length === 0) {
-      return res.status(404).json({ ok: false, error: "Stock not found" });
-    }
-    const { ticker } = stockRes.rows[0];
-
-    const { generateInstitutionalSyntheses } = await import("../workers/quarterly-deepdive-worker.js");
-    await generateInstitutionalSyntheses(ticker);
-
-    const { rows: syntheses } = await pool.query(
-      `SELECT prompt_name, prompt_title, report_content, updated_at 
-       FROM stock_syntheses WHERE stock_id = $1 ORDER BY prompt_name`,
-      [id]
-    );
-
-    return res.json({
-      ok: true,
-      message: `Synthesis complete for ${ticker}`,
-      syntheses
-    });
-  } catch (err) {
-    console.error("Generate syntheses error:", err);
     return res.status(500).json({ ok: false, error: err.message });
   }
 }

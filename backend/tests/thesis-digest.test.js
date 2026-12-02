@@ -413,6 +413,19 @@ describe('investor presentations get the call write-up structure; verified numbe
     expect(out).not.toContain('Has four established factories');
   });
 
+  it('keeps a distinct commissioning milestone from the deck alongside the call', () => {
+    const repeated = 'Commissioned a packaging line with capacity of 10,000 units.';
+    const milestone = 'Commissioned an automated cylinder plant with capacity of 65,000 units.';
+    const call = { kind: 'CONCALL', title: 'Concall', highlights: { operational_highlights: [repeated] } };
+    const deck = { kind: 'DECK', title: 'Presentation', url: 'https://example.test/deck.pdf',
+      highlights: { operational_highlights: [repeated, milestone, 'Has four established factories.'] } };
+    const out = formatThesisDigestMessage({ ticker: 'EXAMPLE', items: [call, deck] });
+    expect(out.split(repeated)).toHaveLength(2);
+    expect(out).toContain(milestone);
+    expect(out).toContain('https://example.test/deck.pdf');
+    expect(out).not.toContain('Has four established factories');
+  });
+
   it('a deck with highlights is rendered in numbered sections with its own label, guidance first', async () => {
     const { formatConcallHighlightsBlock } = await import('../services/thesis-digest.service.js');
     const out = formatConcallHighlightsBlock(deck, 'Deck link');

@@ -34,6 +34,36 @@ function parseClaims(raw) {
   return parsed.claims;
 }
 
+async function readPassage(callLlm, passage, label) {
+  const deadline = Date.now() + 60000;
+  const ask = (text, heading) => callLlm(SYSTEM_PROMPT,
+    heading + '. Extract all forward commitments. Keep each exact quote as short as the evidence allows.\n\n' + text,
+    { maxTotalMs: Math.max(1, deadline - Date.now()) });
+  const raw = await ask(passage, label);
+  try {
+    return parseClaims(raw);
+  } catch (error) {
+    if (passage.length < 1000 || Date.now() >= deadline) throw error;
+    // A dense response can exceed a provider's output limit. Retry once as two overlapping passages.
+    const midpoint = Math.floor(passage.length / 2);
+    const parts = [passage.slice(0, midpoint + OVERLAP_CHARS), passage.slice(midpoint - OVERLAP_CHARS)];
+    const claims = [];
+    for (const part of parts) {
+      if (Date.now() >= deadline) throw error;
+      claims.push(...parseClaims(await ask(part, label + ' (shorter retry)')));
+    }
+    return claims;
+  }
+}
+
+// An empty model response is only credible when the source itself has no obvious numeric target.
+// This is a coverage alarm, not an extracted claim: it cannot enter the ledger or an alert.
+function hasUncoveredNumericTarget(text) {
+  const lines = text.split(/\r?\n/);
+  return lines.some(line => /\b(?:target(?:ed|ing)?|guidance|intend(?:s|ed)?|expect(?:s|ed|ing)?|anticipate(?:s|d)?)\b.{0,110}\b\d+(?:\.\d+)?\s*%/i.test(line) ||
+    /\b(?:target(?:ed|ing)?|guidance|intend(?:s|ed)?|expect(?:s|ed|ing)?|anticipate(?:s|d)?)\b.{0,110}\b(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(line));
+}
+
 /** Numeric segment rows under a stated volume-growth heading are easy for a model to skip. Keep them as unreviewed leads. */
 function deckVolumeRows(sourceText) {
   const lines = sourceText.split(/\r?\n/).map(line => line.trim());
@@ -68,6 +98,12 @@ export async function discoverManagementGuidanceCandidates({ source, sourceText,
   const accept = proposal => {
     try {
       const claim = prepareManagementGuidanceClaim({ ...source, ...proposal, sourceText });
+      if (source.documentKind === 'CONCALL') {
+        const tail = sourceText.slice(claim.sourceOffset);
+        const quotedQuestion = claim.sourceQuote.endsWith('?') ||
+          (tail.startsWith(claim.sourceQuote) && /^\s*\?/.test(tail.slice(claim.sourceQuote.length)));
+        if (quotedQuestion) throw new Error('A question is not evidence of a management commitment');
+      }
       if (seen.has(claim.claimIdentitySha256)) return;
       seen.add(claim.claimIdentitySha256);
       accepted.push(proposal);
@@ -80,11 +116,13 @@ export async function discoverManagementGuidanceCandidates({ source, sourceText,
   for (let i = 0; i < chunks.length; i++) {
     let proposals;
     try {
-      const raw = await callLlm(SYSTEM_PROMPT, `Passage ${i + 1} of ${chunks.length}. Extract all forward commitments in this passage.\n\n${chunks[i]}`, { maxTotalMs: 60000 });
-      proposals = parseClaims(raw);
+      proposals = await readPassage(callLlm, chunks[i], `Passage ${i + 1} of ${chunks.length}`);
     } catch (err) { error = err.message; rateLimited = Boolean(err.rateLimited); break; }
     processedChunks++;
     proposals.forEach(accept);
+  }
+  if (!error && accepted.length === 0 && hasUncoveredNumericTarget(sourceText)) {
+    error = 'Possible forward target in source, but no grounded claim was extracted; review required';
   }
   return { status: error ? 'INCOMPLETE' : 'COMPLETE', error, rateLimited, processedChunks, totalChunks: chunks.length,
     accepted: accepted.length, rejected: rejections.length, rejections,

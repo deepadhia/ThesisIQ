@@ -1,28 +1,31 @@
-import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { DriveOAuthCallback } from "@/components/DriveOAuthCallback";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
-import Index from "./pages/Index";
-import StocksPage from "./pages/StocksPage";
-import StockDetailPage from "./pages/StockDetailPage";
-import TranscriptsPage from "./pages/TranscriptsPage";
-import SignalsPage from "./pages/SignalsPage";
-import CalendarPage from "./pages/CalendarPage";
-import NotFound from "./pages/NotFound";
+import { DashboardLayout } from "@/components/DashboardLayout";
+import { ApiError } from "@/api/dashboard";
+import { lazy } from "react";
 import LoginPage from "./pages/LoginPage";
+
+// Each page is its own chunk: the first visit downloads the layout and the page it opens, not all six.
+const PortfolioPage = lazy(() => import("./pages/PortfolioPage"));
+const SharePage = lazy(() => import("./pages/SharePage"));
+const AlertsPage = lazy(() => import("./pages/AlertsPage"));
+const SystemPage = lazy(() => import("./pages/SystemPage"));
+const UniversePage = lazy(() => import("./pages/UniversePage"));
+const CalendarPage = lazy(() => import("./pages/CalendarPage"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes cache
-      gcTime: 1000 * 60 * 30, // 30 minutes memory cache
-      refetchOnWindowFocus: false, // Stop refetching on tab/window focus
-      refetchOnMount: false, // Use cached data on navigation
-      retry: 1,
+      staleTime: 60_000,
+      gcTime: 30 * 60_000,
+      refetchOnWindowFocus: false,
+      // never retry a 4xx (bad request, session expired, not tracked); retry a transient server error once
+      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1,
     },
   },
 });
@@ -30,21 +33,21 @@ const queryClient = new QueryClient({
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <Toaster />
       <Sonner />
       <BrowserRouter>
         <AuthProvider>
-          <DriveOAuthCallback />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route element={<ProtectedRoute />}>
-              <Route path="/" element={<Index />} />
-              <Route path="/stocks" element={<StocksPage />} />
-              <Route path="/stocks/:id" element={<StockDetailPage />} />
-              <Route path="/calendar" element={<CalendarPage />} />
-              <Route path="/transcripts" element={<TranscriptsPage />} />
-              <Route path="/signals" element={<SignalsPage />} />
-              <Route path="*" element={<NotFound />} />
+              <Route element={<DashboardLayout />}>
+                <Route path="/" element={<PortfolioPage />} />
+                <Route path="/stocks" element={<UniversePage />} />
+                <Route path="/stocks/:ticker" element={<SharePage />} />
+                <Route path="/alerts" element={<AlertsPage />} />
+                <Route path="/calendar" element={<CalendarPage />} />
+                <Route path="/system" element={<SystemPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
             </Route>
           </Routes>
         </AuthProvider>

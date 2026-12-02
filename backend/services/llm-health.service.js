@@ -30,7 +30,7 @@ export function evaluateLlmHealth(stats, configuredCount) {
   if (configuredCount === 0) {
     issues.push({
       id: "llm:no-provider", severity: "critical", cooldownHours: DOWN_COOLDOWN_HOURS,
-      text: "No LLM provider is configured (GROQ_API_KEY / GEMINI_API_KEY / NVIDIA_API_KEY missing). New filings cannot be analysed."
+      text: "No LLM provider is configured (GROQ / GEMINI / CEREBRAS / MISTRAL / OPENROUTER / NVIDIA API keys all missing). New filings cannot be analysed."
     });
     return issues;
   }

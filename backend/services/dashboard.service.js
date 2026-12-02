@@ -1,0 +1,211 @@
+/**
+ * Read model for the admin dashboard. Everything the browser shows comes from here, behind requireAuth; the browser never
+ * reads the database directly. Read-only: no writes, no raw filing text, no secrets.
+ *
+ * The outlook board takes ~20 s to assemble (it reads every tracked share's filings, statements and history), so it is cached
+ * in-process and refreshed in the background (stale-while-revalidate). Small queries (alerts, filings, system) run live.
+ */
+import { assembleOutlookBoard } from './outlook-board-data.service.js';
+import { evaluatePipelineHealth, gatherHealthSnapshot } from './pipeline-health.service.js';
+
+export const BOARD_TTL_MS = 5 * 60 * 1000;
+const cache = { value: null, at: 0, inFlight: null, error: null };
+
+/** The assembled board, cached. A stale copy is served at once while a fresh one is built in the background. */
+export async function getBoard(database, { now = Date.now(), assemble = assembleOutlookBoard } = {}) {
+  const refresh = () => {
+    if (!cache.inFlight) {
+      cache.inFlight = assemble(database, { log: () => {} })
+        .then((value) => { cache.value = value; cache.at = Date.now(); cache.error = null; return value; })
+        .catch((err) => { cache.error = err.message; throw err; })
+        .finally(() => { cache.inFlight = null; });
+    }
+    return cache.inFlight;
+  };
+  if (cache.value) {
+    if (now - cache.at > BOARD_TTL_MS) refresh().catch(() => {});
+    return { ...cache.value, cachedAt: new Date(cache.at).toISOString(), refreshing: Boolean(cache.inFlight) };
+  }
+  const value = await refresh();
+  return { ...value, cachedAt: new Date(cache.at).toISOString(), refreshing: false };
+}
+export function resetBoardCache() { Object.assign(cache, { value: null, at: 0, inFlight: null, error: null }); }
+
+const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const pickFulfilment = (f) => !f ? null : ({
+  verdict: f.verdict, verdictText: f.verdictText, fulfilment: f.fulfilment, outlook: f.outlook, fiscalYear: f.fiscalYear, statement: f.statement,
+  items: (f.items || []).map((i) => ({ kind: i.kind, fy: i.fy, status: i.status, guidedText: i.guidedText, ytdLabel: i.ytdLabel,
+    ytdGrowthPct: num(i.ytdGrowthPct), requiredLowPct: num(i.requiredLowPct), gapPts: num(i.gapPts), basis: i.basis, line: i.line, quote: i.quote,
+    source: { tier: i.source?.tier || null, url: i.source?.url || null }, flags: i.flags || [] })),
+  growthGuides: (f.growthGuides || []).map((g) => ({ fy: g.fy, lo: g.lo, hi: g.hi, subject: g.subject, text: g.text, url: g.source?.url || null })),
+  revisions: (f.revisions || []).map((r) => ({ direction: r.direction, text: r.text, url: r.source?.url || null })),
+  legacy: (f.legacy || []).map((l) => ({ kind: l.kind, status: l.status, guidedText: l.guidedText, flags: l.flags, usableAsLead: Boolean(l.usableAsLead) })),
+  caveat: f.caveat
+});
+const pickDelivery = (t) => !t ? null : ({ ...t.delivery, coverage: t.coverage, statementsRead: t.statementsRead,
+  job: t.job ? { status: t.job.status, documentsTotal: t.job.documents_total, documentsDone: t.job.documents_done, lastRunAt: t.job.last_run_at, lastError: t.job.last_error } : null });
+
+/** One compact row per tracked share for the Portfolio page. */
+export function portfolioRows(boardBundle, stocks = []) {
+  const { board, health } = boardBundle;
+  const meta = new Map(stocks.map((s) => [s.ticker, s]));
+  const traj = new Map((board.trajectory || []).map((t) => [t.ticker, t]));
+  const healthBy = new Map((health?.stocks || []).map((h) => [h.ticker, h]));
+  return board.stocks.map((row) => {
+    const h = healthBy.get(row.ticker)?.fundamental || {};
+    return {
+      ticker: row.ticker, companyName: row.companyName, category: meta.get(row.ticker)?.category || null, stockId: meta.get(row.ticker)?.id || null,
+      nextResultsDate: meta.get(row.ticker)?.next_results_date || null,
+      attention: row.attention, thesisStatus: row.thesisStatus, thesisStatusQuarter: h.statusQuarter || null, currentness: h.currentness || null,
+      result: row.result ? { periodEnd: row.result.periodEnd, revenueCr: num(row.result.revenueCr), revenueYoYPct: num(row.result.revenueYoYPct),
+        patCr: num(row.result.patCr), patYoYPct: num(row.result.patYoYPct), url: row.result.url || null, filingId: row.result.filingId || null } : null,
+      resultScore: { strict: row.verifiedConviction, sourceMatched: row.resultLinkedConviction, snapshot: row.recordedSnapshotConviction,
+        tier: row.fundamentalEvidenceTier, strongScreen: row.highFundamentalScreen },
+      guidanceMovement: row.latestGuidanceMovement,
+      fulfilment: pickFulfilment(row.guidanceFulfilment),
+      delivery: pickDelivery(traj.get(row.ticker)),
+      market: row.market
+    };
+  });
+}
+
+/** Everything about one share for the Share page (null when the ticker is not tracked). */
+export function shareDetail(boardBundle, ticker, stocks = []) {
+  const { board, evidence, health } = boardBundle;
+  const row = board.stocks.find((s) => s.ticker === ticker);
+  if (!row) return null;
+  const ev = evidence.stocks.find((s) => s.ticker === ticker) || {};
+  const h = health.stocks.find((s) => s.ticker === ticker) || {};
+  const traj = (board.trajectory || []).find((t) => t.ticker === ticker) || null;
+  const stock = stocks.find((s) => s.ticker === ticker) || {};
+  return {
+    ...portfolioRows(boardBundle, stocks).find((r) => r.ticker === ticker),
+    investmentThesis: stock.investment_thesis || null, codes: { nse: stock.nse_symbol || null, bse: stock.bse_scrip_code || null },
+    thesis: { status: h.fundamental?.status || null, basis: h.fundamental?.statusBasis || null, drivers: h.fundamental?.drivers || [],
+      reviewReasons: h.fundamental?.reviewReasons || [], quarterlyHistory: h.fundamental?.quarterlyHistory || [] },
+    results: { latest: ev.result || null, history: ev.resultHistory || [], standalone: ev.standaloneResult || null },
+    guidance: { targets: row.targets, changes: row.guidanceChanges, ledgerClaims: row.ledgerClaims, trajectory: traj ? traj.tracks : [],
+      reviewedDelivery: ev.guidance?.pastPromises || [], reviewedContext: ev.guidance?.reviewedContext || [] },
+    commentary: { challenges: row.challenges, initiatives: row.initiatives, management: ev.management || null },
+    ownership: ev.ownership || null,
+    market: { ...row.market, attribution: h.attribution || null }
+  };
+}
+
+/** Where a filing's alert stands, from its own row. One value, most specific first. */
+export function alertState(r) {
+  if (r.foreign === 'true') return 'FOREIGN_SET_ASIDE';
+  if (r.alert_pending === 'true') return 'PARKED_RETRYING';
+  if (r.board_pending === 'true') return 'ON_EVENING_BOARD';
+  if (r.digest_pending === 'true') return 'WAITING_FOR_DIGEST';
+  if (r.digest_folded === 'true') return 'FOLDED_INTO_DIGEST';
+  if (['pending_stage1', 'pending_stage2', 'pending_audio'].includes(r.deep_dive_status)) return 'PROCESSING';
+  if (r.deep_dive_status === 'needs_review') return 'NEEDS_REVIEW';
+  if (r.deep_dive_status === 'failed' || r.status === 'failed') return 'FAILED_RETRYING';
+  if (r.sent_to_telegram) return 'SENT';
+  return 'NO_ALERT';
+}
+
+const FILING_COLUMNS = `ca.id, ca.ticker, ca.title, ca.filing_date, ca.attachment_url, ca.status, ca.deep_dive_status, ca.sent_to_telegram,
+  ca.filing_category, ca.priority, ca.summary,
+  ca.event_analysis->>'alert_pending' AS alert_pending, ca.event_analysis->>'board_pending' AS board_pending,
+  ca.event_analysis->>'digest_pending' AS digest_pending, ca.event_analysis->>'digest_folded' AS digest_folded,
+  ca.event_analysis->>'foreign_filing' AS foreign, ca.event_analysis->>'alert_sent_at' AS alert_sent_at,
+  ca.event_analysis->>'pipeline_error' AS pipeline_error, ca.event_analysis->>'deep_dive_attempts' AS attempts,
+  ca.event_analysis->'digest_item'->>'kind' AS digest_kind,
+  ca.event_analysis->'institutional_verdict'->>'final_action' AS final_action,
+  ca.event_analysis->'institutional_verdict'->>'conviction_score' AS conviction,
+  ca.event_analysis->'institutional_verdict'->>'verdict_summary' AS verdict_summary,
+  ca.event_analysis->'board_item'->>'reason' AS board_reason`;
+
+const shapeFiling = (r) => ({ id: r.id, ticker: r.ticker, title: r.title, filedAt: r.filing_date, url: r.attachment_url, category: r.filing_category,
+  priority: r.priority, summary: r.summary ? String(r.summary).slice(0, 600) : null, alertState: alertState(r), alertSentAt: r.alert_sent_at || null,
+  pipelineStatus: r.deep_dive_status, attempts: num(r.attempts), error: r.pipeline_error ? String(r.pipeline_error).slice(0, 300) : null,
+  documentKind: r.digest_kind || null, stance: r.final_action || null, conviction: num(r.conviction),
+  verdictSummary: r.verdict_summary ? String(r.verdict_summary).slice(0, 800) : null, boardReason: r.board_reason || null });
+
+/** Filings of one share, newest first, keyset-paginated by filing date. */
+export async function listFilings(database, { ticker, before = null, limit = 30 }) {
+  const lim = Math.max(1, Math.min(100, Number(limit) || 30));
+  const { rows } = await database.query(`SELECT ${FILING_COLUMNS} FROM corporate_announcements ca
+    WHERE ca.ticker = $1 AND ($2::timestamptz IS NULL OR ca.filing_date < $2::timestamptz)
+    ORDER BY ca.filing_date DESC NULLS LAST LIMIT $3`, [ticker, before, lim + 1]);
+  const page = rows.slice(0, lim).map(shapeFiling);
+  return { filings: page, nextBefore: rows.length > lim ? page[page.length - 1].filedAt : null };
+}
+
+/** Recent filings that produced (or should have produced) an alert, across tracked shares. */
+export async function listAlerts(database, { days = 14, state = null, limit = 200 } = {}) {
+  const d = Math.max(1, Math.min(90, Number(days) || 14));
+  const { rows } = await database.query(`SELECT ${FILING_COLUMNS} FROM corporate_announcements ca
+    JOIN stocks s ON s.ticker = ca.ticker AND s.category IN ('Core','Watchlist')
+    WHERE ca.filing_date >= now() - ($1::int * interval '1 day')
+      AND (ca.sent_to_telegram OR ca.deep_dive_status IN ('completed','pending_stage1','pending_stage2','pending_audio','needs_review','failed')
+        OR ca.event_analysis ? 'alert_pending' OR ca.event_analysis ? 'board_pending')
+    ORDER BY ca.filing_date DESC NULLS LAST LIMIT $2`, [d, Math.max(1, Math.min(500, Number(limit) || 200))]);
+  const all = rows.map(shapeFiling);
+  const counts = all.reduce((acc, f) => ({ ...acc, [f.alertState]: (acc[f.alertState] || 0) + 1 }), {});
+  return { days: d, counts, alerts: state ? all.filter((f) => f.alertState === state) : all };
+}
+
+const SETTINGS_KEYS = ['scan_lease', 'llm_quota_pause', 'llm_model_registry'];
+/** Pipeline health for the System page. Never returns keys or secrets: only timestamps, counts and model names. */
+export async function systemStatus(database, { now = Date.now() } = {}) {
+  const snapshot = await gatherHealthSnapshot(database, { now });
+  const findings = evaluatePipelineHealth(snapshot);
+  const settings = (await database.query(`SELECT key, value, updated_at FROM system_settings WHERE key = ANY($1) OR key LIKE 'llm_billing_cooldown_%'`,
+    [SETTINGS_KEYS])).rows;
+  const byKey = new Map(settings.map((s) => [s.key, s]));
+  const registry = byKey.get('llm_model_registry')?.value;
+  const reg = typeof registry === 'string' ? (() => { try { return JSON.parse(registry); } catch { return null; } })() : registry;
+  const providers = reg?.providers ? Object.fromEntries(Object.entries(reg.providers).map(([kind, list]) => [kind, (list || []).map((m) => m.model)])) : {};
+  const cooldowns = settings.filter((s) => s.key.startsWith('llm_billing_cooldown_'))
+    .map((s) => ({ provider: s.key.replace('llm_billing_cooldown_', ''), until: String(s.value).replace(/"/g, '') }))
+    .filter((c) => Date.parse(c.until) > now);
+  const jobs = (await database.query(`SELECT to_regclass('public.guidance_backfill_jobs') AS t`)).rows[0]?.t
+    ? (await database.query(`SELECT j.ticker, j.status, j.documents_total, j.documents_done, j.filings_ingested_at, j.last_run_at, j.last_error,
+        (SELECT count(*) FROM guidance_history_documents d WHERE d.ticker = j.ticker AND d.status IN ('INCOMPLETE','FAILED'))::int AS retrying
+        FROM guidance_backfill_jobs j ORDER BY j.ticker`)).rows : [];
+  const counts = (await database.query(`SELECT deep_dive_status AS status, count(*)::int AS n FROM corporate_announcements
+    WHERE filing_date >= now() - interval '30 days' AND deep_dive_status IN ('pending_stage1','pending_stage2','pending_audio','needs_review','failed')
+    GROUP BY 1`)).rows;
+  return {
+    checkedAt: new Date(now).toISOString(),
+    findings,
+    pipeline: { open: Object.fromEntries(counts.map((c) => [c.status, c.n])), parkedAlerts: snapshot.parkedAlerts?.length || 0,
+      stuck: snapshot.stuck?.length || 0, boardBacklog: snapshot.boardBacklog?.length || 0, gateEnabled: snapshot.gateEnabled !== false },
+    scanner: { lease: byKey.get('scan_lease') ? { updatedAt: byKey.get('scan_lease').updated_at } : null },
+    ai: { registryRefreshedAt: reg?.fetchedAt || byKey.get('llm_model_registry')?.updated_at || null, providers, billingCooldowns: cooldowns,
+      quotaPause: byKey.get('llm_quota_pause') ? { value: byKey.get('llm_quota_pause').value, updatedAt: byKey.get('llm_quota_pause').updated_at } : null },
+    guidanceBackfill: jobs.map((j) => ({ ticker: j.ticker, status: j.status, documentsTotal: j.documents_total, documentsDone: j.documents_done,
+      retrying: j.retrying, filingsIngestedAt: j.filings_ingested_at, lastRunAt: j.last_run_at, lastError: j.last_error }))
+  };
+}
+
+/** Parsed results statements of one share from the 2-year history (deterministic parser; OCR noted). Newest period first. */
+export async function listStatements(database, { ticker }) {
+  const exists = (await database.query(`SELECT to_regclass('public.guidance_history_documents') AS t`)).rows[0]?.t;
+  if (!exists) return { statements: [] };
+  const { rows } = await database.query(`SELECT filing_date, source_url, statement FROM guidance_history_documents
+    WHERE ticker = $1 AND doc_kind = 'RESULTS' AND status = 'COMPLETE' AND statement IS NOT NULL ORDER BY filing_date DESC`, [ticker]);
+  const seen = new Set();
+  const statements = [];
+  for (const r of rows) {
+    const s = r.statement || {};
+    const key = `${s.quarterEnded || r.filing_date}|${s.statementScope || ''}`;
+    if (seen.has(key)) continue;   // a later filing of the same period and scope (a revision) wins: rows are newest first
+    seen.add(key);
+    statements.push({ periodEnd: s.quarterEnded || null, fyEnded: s.fyEnded || null, ytdMonths: num(s.ytdMonths), scope: s.statementScope || null,
+      revenueCr: num(s.revenue), revenueYoYPct: num(s.revenueYoYGrowthPct), ebitdaMarginPct: num(s.ebitdaMarginPct),
+      patCr: num(s.patAttributable ?? s.patConsolidated ?? s.pat), patYoYPct: num(s.patYoYGrowthPct),
+      ytdRevenueCr: num(s.ytdRevenue), ytdRevenueYoYPct: num(s.ytdRevenueYoYGrowthPct), fyRevenueCr: num(s.fyRevenue), fyRevenueYoYPct: num(s.fyRevenueYoYGrowthPct),
+      figuresFromOcr: Boolean(s.figuresFromOcr), filedAt: r.filing_date, url: r.source_url });
+  }
+  statements.sort((a, b) => String(b.periodEnd).localeCompare(String(a.periodEnd)) || String(a.scope).localeCompare(String(b.scope)));
+  return { statements };
+}
+
+export async function trackedStocks(database) {
+  return (await database.query(`SELECT id, ticker, company_name, category, nse_symbol, bse_scrip_code, next_results_date, investment_thesis
+    FROM stocks WHERE category IN ('Core','Watchlist') ORDER BY ticker`)).rows;
+}

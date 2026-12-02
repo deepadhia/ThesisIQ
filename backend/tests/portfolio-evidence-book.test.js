@@ -82,17 +82,21 @@ describe('source-linked portfolio evidence book', () => {
       metric_key: claims.find(item => item.id === claimId)?.metric_key, business_scope: 'GROUP', accounting_scope: 'CONSOLIDATED',
       target_period: 'FY26', unit: 'PCT',
       created_at: '2026-05-01', ...extra });
-    const claims = [claim('a1', 'AAA', 'REVENUE_GROWTH'), claim('a2', 'AAA', 'EBITDA_MARGIN'),
+    const claims = [claim('a1', 'AAA', 'REVENUE_GROWTH', { source_filing_date: '2025-05-01' }), claim('a2', 'AAA', 'EBITDA_MARGIN'),
       claim('b1', 'BBB', 'REVENUE_GROWTH'), claim('b2', 'BBB', 'EBITDA_MARGIN'),
-      claim('b3', 'BBB', 'PAT_GROWTH', { supersedes_claim_id: 'b1' }), claim('c1', 'CCC', 'REVENUE_GROWTH')];
+      claim('b3', 'BBB', 'PAT_GROWTH', { supersedes_claim_id: 'b1' }), claim('c1', 'CCC', 'REVENUE_GROWTH'),
+      claim('a3', 'AAA', 'VOLUME_GROWTH', { modality: 'CONDITIONAL' }),
+      claim('a4', 'AAA', 'REVENUE_GROWTH', { source_filing_date: '2025-10-01', created_at: '2025-01-01' })];
     const evaluations = [evaluation('a1', 'MET'), evaluation('a2', 'MISSED'), evaluation('b1', 'MET'), evaluation('b2', 'MET'),
-      evaluation('b3', 'MET'), evaluation('c1', 'PENDING'), evaluation('a2', 'MET', { review_status: 'CANDIDATE', created_at: '2026-06-01' })];
+      evaluation('b3', 'MET'), evaluation('c1', 'PENDING'), evaluation('a2', 'MET', { review_status: 'CANDIDATE', created_at: '2026-06-01' }),
+      evaluation('a3', 'NOT_SCOREABLE'), evaluation('a4', 'MISSED')];
     const report = buildPortfolioEvidenceBook({ stocks, claims, evaluations });
     expect(report.stocks[1].guidance.deliveryRank).toMatchObject({ rank: 1, met: 2, judged: 2 });
     expect(report.stocks[0].guidance.deliveryRank).toMatchObject({ rank: 2, met: 1, judged: 2 });
     expect(report.stocks[2].guidance.deliveryRank).toBeNull();
     expect(report.stocks[1].guidance.ledgerClaims.find(item => item.id === 'b3').supersedesClaimId).toBe('b1');
     expect(report.stocks[0].guidance.pastPromises[0].resultSource).toBe('https://exchange.example/out-a1.pdf');
+    expect(report.stocks[0].guidance.reviewedContext).toEqual([expect.objectContaining({ claimId: 'a3', modality: 'CONDITIONAL', status: 'NOT_SCOREABLE' })]);
   });
 
   it('rejects an alert row whose stored source points to another filing and a standalone-only result', () => {

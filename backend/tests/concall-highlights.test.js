@@ -212,10 +212,19 @@ describe("issuer guidance versus external opportunities", () => {
   it("does not treat a market forecast or an uncommitted acquisition idea as management targets", () => {
     const market = "Global market for industrial packaging estimated to reach $123.2 Bn by 2032, at a CAGR of over 5.9%";
     const marketSize = "Display market: Rs. 5,000 crore- Rs. 7,000 crore market by 2031";
+    const marketOpportunity = "Mobile refuelling: Estimated market of INR330 crores per year over 4 years.";
     const possibility = "Management expects to use QIP proceeds for a potential future acquisition in the next year or two.";
     const issuer = "Management targets composite business revenue of 2,500 crores three years from now.";
-    const out = sanitizeConcallHighlights({ multi_year_targets: [market, marketSize, possibility, issuer] }, `${market}. ${marketSize}. ${possibility} ${issuer}`);
+    const out = sanitizeConcallHighlights({ multi_year_targets: [market, marketSize, marketOpportunity, possibility, issuer] },
+      `${market}. ${marketSize}. ${marketOpportunity} ${possibility} ${issuer}`);
     expect(out.multi_year_targets).toEqual([issuer]);
+  });
+  it('does not turn expected growth in a customer mix table into company guidance', () => {
+    const forecast = 'Food distribution segment: Expected growth of 12% - 13% in FY27';
+    const target = 'Packaging products: Target growth of 16% - 18% in FY27';
+    const source = 'Customer Segments — Business Mix\nSegment % Business Expected Growth in FY27\n' +
+      'Food distribution 31% 12% - 13%\n-- 1 of 2 --\n' + target;
+    expect(sanitizeConcallHighlights({ annual_guidance: [forecast, target] }, source).annual_guidance).toEqual([target]);
   });
   it("asks the model to extract every company and segment target, including next-year answers in Q&A", () => {
     const { user } = buildHighlightPrompts({ ticker: 'ABC', companyName: 'Abc Ltd', text: 'Call text' });
@@ -226,6 +235,16 @@ describe("issuer guidance versus external opportunities", () => {
 });
 
 describe("highlight list caps (a call write-up listed up to 18 bullets in one section)", () => {
+  it('keeps guidance from later Q&A available through grounding and the digest', () => {
+    const initial = Array.from({ length: 10 }, (_, i) => 'Separate product volume target ' + (20 + i) + '% for this year.');
+    const estimate = 'Specialty products: Business of INR420 crores to INR480 crores for this year.';
+    const parts = [{ annual_guidance: initial }, { annual_guidance: [estimate] }];
+    const source = initial.join(' ') + ' ' + estimate;
+    const highlights = sanitizeConcallHighlights(mergeConcallHighlights(parts), source);
+    const item = buildDigestItem({ kind: 'CONCALL', title: 'Earnings call', verdict: { concall_highlights: highlights } });
+    expect(formatConcallHighlightsBlock(item)).toContain(estimate);
+  });
+
   it("mergeConcallHighlights keeps each list short: changes first, at most 8 changes / 10 of the others / 6 positives", () => {
     const many = (p, n) => Array.from({ length: n }, (_, i) => `${p} item number ${i} with its own distinct wording alpha${i} beta${i * 7}`);
     const merged = mergeConcallHighlights([{ guidance_changes: many("g", 14), financial_performance: many("f", 18), key_positives: many("p", 12) }]);

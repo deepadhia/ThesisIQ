@@ -90,6 +90,17 @@ describe('bounded and shared market history provider', () => {
     const c = chart(); c.chart.result[0].indicators.adjclose = [];
     expect(() => parseReactionChart(c, 'AAA.NS')).toThrow(/adjust/i);
   });
+  it('drops only a trailing unfinished session (null close, live shape after midnight IST); a gap inside the history still fails', () => {
+    const c = chart();
+    const r0 = c.chart.result[0];
+    r0.timestamp = [1793936700, 1794023100, 1794109500];
+    r0.indicators.quote = [{ open: [100, 101, 102], close: [101, 102, null], volume: [10, 11, 12] }];
+    r0.indicators.adjclose = [{ adjclose: [101, 102, null] }];
+    expect(parseReactionChart(c, 'AAA.NS').bars.map((b) => b.close)).toEqual([101, 102]);
+    r0.indicators.quote[0].close = [101, null, 103];
+    r0.indicators.adjclose = [{ adjclose: [101, null, 103] }];
+    expect(() => parseReactionChart(c, 'AAA.NS')).toThrow(/Invalid, unadjusted or duplicate/);
+  });
   it('coalesces identical requests and caches them across filings', async () => {
     const fetcher = vi.fn(async () => ({ ok: true, json: async () => chart() }));
     const client = createReactionHistoryClient({ fetcher });

@@ -31,7 +31,7 @@ const PROBE_TIMEOUT_MS = 15000;
 /** A model that answers, but slower than this, is dropped: it would hold up every call for its whole timeout. */
 const SLOW_PROBE_MS = 10000;
 const PROBE_CONCURRENCY = 4;
-const KEEP = { groq: 3, gemini: 4, openrouter: 3, nim: 3 };
+const KEEP = { groq: 3, gemini: 4, openrouter: 3, cerebras: 3, mistral: 2, nim: 3 };
 const MIN_PARAMS_B = 15;
 
 /** Names that are never text-chat models for this pipeline (speech, image, embedding, safety, vision, code, multimodal). */
@@ -58,7 +58,8 @@ export function parseModelList(kind, body) {
     .map((m) => (typeof m === "string" ? { id: m } : m))
     .filter((m) => m && typeof (m.id || m.name) === "string")
     .map((m) => ({ ...m, id: String(m.id || m.name).replace(/^models\//, "") }))
-    .filter((m) => m.active !== false);
+    .filter((m) => m.active !== false)
+    .filter((m) => m.capabilities?.completion_chat !== false);   // Mistral states it per model (embed / OCR models say false)
 }
 
 export function isChatCandidate(kind, id) {
@@ -67,6 +68,11 @@ export function isChatCandidate(kind, id) {
   if (kind === "gemini") return GEMINI_FLASH.test(name) || GEMINI_ALIAS.test(name);
   // Grok "fast" / "mini" models only: the flagship is too slow for a pipeline whose daemon restarts every 5 minutes.
   if (kind === "openrouter") return /llama-3\.3-70b|qwen.*72b|deepseek-chat|x-ai\/grok-[\w.-]*(?:fast|mini)/i.test(name);
+  // Mistral lists every model twice (dated id + "-latest" alias). The alias is Mistral's own pointer to the current version
+  // of a family, so only those are tried; magistral (reasoning: slow, verbose), codestral, pixtral, ministral (small) are not.
+  if (kind === "mistral") return /^mistral-(?:small|medium|large)-latest$/i.test(name);
+  // Cerebras: "thinking" variants spend the token budget before answering; the general size floor below still applies.
+  if (kind === "cerebras" && /thinking|reason/i.test(name)) return false;
   const size = paramsB(name);
   if (size !== null && size < MIN_PARAMS_B) return false;
   return true;
@@ -92,6 +98,10 @@ function openrouterRankKey(id) {
   return [3];
 }
 
+function mistralRankKey(id) {
+  return [/small/i.test(id) ? 0 : /medium/i.test(id) ? 1 : 2];   // small is the fast one; large is the slowest
+}
+
 function compareKeys(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) - (b[i] ?? 0);
@@ -101,7 +111,8 @@ function compareKeys(a, b) {
 
 /** Orders candidate ids best-first for the provider kind (fast, capable, current). Stable for equal scores. */
 export function rankCandidates(kind, ids) {
-  const key = kind === "gemini" ? geminiRankKey : kind === "nim" ? nimRankKey : kind === "openrouter" ? openrouterRankKey : (id) => [-(paramsB(id) ?? 0)];
+  const key = kind === "gemini" ? geminiRankKey : kind === "nim" ? nimRankKey : kind === "openrouter" ? openrouterRankKey
+    : kind === "mistral" ? mistralRankKey : (id) => [-(paramsB(id) ?? 0)];
   return ids.map((id, i) => ({ id, i, k: key(id) })).sort((a, b) => compareKeys(a.k, b.k) || a.i - b.i).map((x) => x.id);
 }
 
@@ -226,7 +237,7 @@ export async function loadRegistry(store) {
  * @param {{keys: {groqKey?: string, geminiKey?: string, nvidiaKey?: string}, fetchImpl?: Function, callImpl?: Function, store?: object, previous?: object|null, now?: Date, sleepImpl?: Function}} deps
  */
 export async function refreshModelRegistry({ keys, fetchImpl = globalThis.fetch, callImpl = callProvider, store, previous = null, now = new Date(), sleepImpl, probeTimeoutMs } = {}) {
-  const keyFor = { groq: keys?.groqKey, gemini: keys?.geminiKey, openrouter: keys?.openrouterKey, nim: keys?.nvidiaKey };
+  const keyFor = { groq: keys?.groqKey, gemini: keys?.geminiKey, openrouter: keys?.openrouterKey, cerebras: keys?.cerebrasKey, mistral: keys?.mistralKey, nim: keys?.nvidiaKey };
   const providers = {};
   const report = {};
   const snapshot = () => ({ version: 1, fetchedAt: now.toISOString(), providers: { ...providers }, report: { ...report } });

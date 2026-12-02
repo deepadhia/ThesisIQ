@@ -1,0 +1,160 @@
+/**
+ * Admin dashboard API: login required, response shapes, alert states, edit validation and the stale-while-revalidate board
+ * cache. Synthetic data only; no database access.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { alertState, getBoard, portfolioRows, resetBoardCache, shareDetail, BOARD_TTL_MS } from '../services/dashboard.service.js';
+import { validatePatch } from '../routes/dashboard.routes.js';
+import { listIssuerTranscripts, saveIssuerTranscript } from '../services/issuer-history-evidence.service.js';
+
+const bundle = {
+  board: { generatedAt: '2026-12-02T00:00:00Z', note: 'n', stocks: [{
+    ticker: 'AAA', companyName: 'Aaa Ltd', attention: 'TRACK_RECORDED_TARGETS', thesisStatus: 'THESIS_CONFIRMED_BEAT', verifiedConviction: null,
+    resultLinkedConviction: 8, recordedSnapshotConviction: 8, fundamentalEvidenceTier: 'SOURCE_MATCHED_LEGACY', highFundamentalScreen: true,
+    latestGuidanceMovement: 'RAISED', market: { latestReturnPct: 12 },
+    result: { periodEnd: '2026-09-30', revenueCr: '1555.51', revenueYoYPct: 33.7, patCr: 105.51, patYoYPct: 20, url: 'https://x/r.pdf', filingId: 'f1', rawText: 'SHOULD NOT LEAK' },
+    targets: [], guidanceChanges: [], ledgerClaims: [], challenges: [], initiatives: [],
+    guidanceFulfilment: { verdict: 'FULFILLING_AND_PROMISING', verdictText: 'v', fulfilment: 'AHEAD', outlook: 'RAISED', fiscalYear: 'FY27', statement: null,
+      items: [{ kind: 'REVENUE_GROWTH', fy: 'FY27', status: 'AHEAD', guidedText: '20–25% growth', ytdLabel: 'H1', ytdGrowthPct: 33.7, line: 'l', quote: 'q',
+        source: { tier: 'FILING_HIGHLIGHT', url: 'https://x/c.pdf', filingDate: 'secret-ish internal' }, flags: [] }],
+      growthGuides: [], revisions: [], legacy: [], caveat: 'c' } }],
+    trajectory: [{ ticker: 'AAA', tracks: [{ kind: 'REVENUE_GROWTH', fy: 'FY26' }], delivery: { label: 'ONE_GUIDE_JUDGED_MET', judged: 1, met: 1, corroborated: 1 },
+      coverage: { CALL: {}, DECK: {}, RESULTS: {} }, statementsRead: 3, job: { status: 'READING', documents_total: 10, documents_done: 4, last_run_at: null, last_error: null } }] },
+  evidence: { stocks: [{ ticker: 'AAA', result: { periodEnd: '2026-09-30' }, resultHistory: [], ownership: { status: 'CURRENT' }, management: null }] },
+  health: { stocks: [{ ticker: 'AAA', fundamental: { status: 'THESIS_CONFIRMED_BEAT', drivers: [{ name: 'd' }], statusQuarter: 'Q2_FY27' }, attribution: null }] }
+};
+const stocks = [{ id: '11111111-1111-4111-8111-111111111111', ticker: 'AAA', category: 'Core', next_results_date: null, investment_thesis: 'T', nse_symbol: 'AAA', bse_scrip_code: '500001' }];
+
+describe('dashboard read model', () => {
+  it('keeps issuer evidence separate and queries by first verified time, not the call date', async () => {
+    const asOf = new Date('2026-06-01T00:00:00Z');
+    const row = { callDate: '2026-05-29', firstVerifiedAt: '2026-12-02T10:12:43Z', firstPublishedAt: null };
+    const database = { query: vi.fn().mockResolvedValueOnce({ rows: [{ t: 'issuer_history_transcripts' }] })
+      .mockImplementationOnce(async (sql, params) => {
+        expect(sql).toContain('a.first_verified_at <= $2');
+        expect(params).toEqual(['AAA', asOf]);
+        return { rows: Date.parse(row.firstVerifiedAt) <= +params[1] ? [row] : [] };
+      }) };
+    expect(await listIssuerTranscripts(database, { ticker: 'AAA', asOf })).toEqual({ transcripts: [] });
+  });
+
+  it('persists verified issuer evidence without overwriting the first verification on repeat', async () => {
+    const database = { query: vi.fn().mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 0 }) };
+    const evidence = { sourceKind: 'ISSUER_ARCHIVE', status: 'SOURCE_VERIFIED', period: { endYear: 2026, quarter: 4 },
+      callDate: '2026-05-29', archiveUrl: 'https://example.test/archive', sourceUrl: 'https://example.test/call.pdf',
+      pdfSha256: 'a'.repeat(64), textHash: 'b'.repeat(64), pages: 18, retrievedAt: '2026-12-02T10:12:43Z' };
+    expect(await saveIssuerTranscript(database, stocks[0].id, evidence)).toBe(true);
+    expect(await saveIssuerTranscript(database, stocks[0].id, evidence)).toBe(false);
+    const [sql, args] = database.query.mock.calls[0];
+    expect(sql).toContain('ON CONFLICT (stock_id, fiscal_year, fiscal_quarter, pdf_sha256) DO NOTHING');
+    expect(args).toContain(evidence.retrievedAt);
+    await expect(saveIssuerTranscript(database, stocks[0].id, { ...evidence, status: 'UNREADABLE' })).rejects.toThrow(/verified/);
+    expect(database.query).toHaveBeenCalledTimes(2);
+  });
+
+  it('portfolio rows carry separate axes with sources, and never pass raw text through', () => {
+    const [row] = portfolioRows(bundle, stocks);
+    expect(row).toMatchObject({ ticker: 'AAA', category: 'Core', thesisStatus: 'THESIS_CONFIRMED_BEAT', guidanceMovement: 'RAISED',
+      result: { revenueCr: 1555.51, url: 'https://x/r.pdf' }, fulfilment: { verdict: 'FULFILLING_AND_PROMISING' },
+      delivery: { label: 'ONE_GUIDE_JUDGED_MET', corroborated: 1, job: { documentsDone: 4 } } });
+    expect(row.fulfilment.items[0].source).toEqual({ tier: 'FILING_HIGHLIGHT', url: 'https://x/c.pdf' });
+    expect(JSON.stringify(row)).not.toContain('SHOULD NOT LEAK');
+  });
+
+  it('share detail adds thesis, guidance trajectory, ownership; unknown ticker is null', () => {
+    const d = shareDetail(bundle, 'AAA', stocks);
+    expect(d).toMatchObject({ ticker: 'AAA', investmentThesis: 'T', codes: { nse: 'AAA', bse: '500001' }, thesis: { drivers: [{ name: 'd' }] },
+      guidance: { trajectory: [{ kind: 'REVENUE_GROWTH' }] }, ownership: { status: 'CURRENT' } });
+    expect(shareDetail(bundle, 'ZZZ', stocks)).toBeNull();
+  });
+
+  it('shows reviewed delivery as its own source-linked record alongside automated trajectories', () => {
+    const pastPromises = [{ claimId: 'claim-1', fiscalYear: 'FY26', kind: 'ROCE', status: 'MISSED',
+      originalGuide: 'ROCE target was 20%', statement: 'ROCE reached 18.9%', sourceUrl: 'https://x/g.pdf', resultSource: 'https://x/r.pdf' }];
+    const input = { ...bundle, evidence: { stocks: [{ ticker: 'AAA', guidance: { pastPromises } }] } };
+    expect(shareDetail(input, 'AAA', stocks).guidance).toMatchObject({ reviewedDelivery: pastPromises, trajectory: [{ kind: 'REVENUE_GROWTH' }] });
+  });
+
+  it('alert state is the most specific fact on the row', () => {
+    expect(alertState({ foreign: 'true', sent_to_telegram: true })).toBe('FOREIGN_SET_ASIDE');
+    expect(alertState({ alert_pending: 'true', sent_to_telegram: false })).toBe('PARKED_RETRYING');
+    expect(alertState({ board_pending: 'true' })).toBe('ON_EVENING_BOARD');
+    expect(alertState({ deep_dive_status: 'pending_stage1' })).toBe('PROCESSING');
+    expect(alertState({ deep_dive_status: 'needs_review' })).toBe('NEEDS_REVIEW');
+    expect(alertState({ deep_dive_status: 'completed', sent_to_telegram: true })).toBe('SENT');
+    expect(alertState({ deep_dive_status: 'not_required', sent_to_telegram: false })).toBe('NO_ALERT');
+  });
+
+  it('serves a stale board at once and refreshes it in the background', async () => {
+    resetBoardCache();
+    let n = 0;
+    const assemble = vi.fn(async () => ({ board: { n: ++n } }));
+    const first = await getBoard({}, { assemble, now: Date.now() });
+    expect(first.board.n).toBe(1);
+    const cached = await getBoard({}, { assemble, now: Date.now() });
+    expect(cached.board.n).toBe(1);
+    expect(assemble).toHaveBeenCalledTimes(1);
+    const stale = await getBoard({}, { assemble, now: Date.now() + BOARD_TTL_MS + 1000 });
+    expect(stale.board.n).toBe(1);                 // stale copy served immediately
+    await new Promise((r) => setTimeout(r, 0));
+    expect(assemble).toHaveBeenCalledTimes(2);     // refreshed in the background
+    resetBoardCache();
+  });
+});
+
+describe('stock edits', () => {
+  it('accepts only whitelisted, valid fields', () => {
+    expect(validatePatch({ bse_scrip_code: '500001', next_results_date: '2027-01-20', category: 'Watchlist', investment_thesis: 'x' }).errors).toEqual([]);
+    expect(validatePatch({ nse_symbol: 'abc' }).fields).toEqual({ nse_symbol: 'ABC' });
+    expect(validatePatch({ ticker: 'X' }).errors).toEqual(['ticker is not editable']);
+    expect(validatePatch({ 'category; DROP TABLE stocks': 'Core' }).errors[0]).toMatch(/not editable/);
+    expect(validatePatch({ bse_scrip_code: '1234' }).errors).toEqual(['bse_scrip_code is invalid']);
+    expect(validatePatch({ category: 'Archived' }).errors).toEqual(['category is invalid']);
+    expect(validatePatch({ next_results_date: "2027-01-20'; --" }).errors).toEqual(['next_results_date is invalid']);
+  });
+});
+
+describe('login is required', () => {
+  let server, base;
+  beforeAll(async () => {
+    const { app } = await import('../app.js');
+    server = app.listen(0);
+    await new Promise((r) => server.once('listening', r));
+    base = `http://127.0.0.1:${server.address().port}`;
+  }, 60000);   // importing the whole app (PDF, AI and DB modules) can take >5 s on a cold run
+  afterAll(() => new Promise((r) => server.close(r)));
+
+  it.each(['/api/dashboard/portfolio', '/api/dashboard/stocks/AAA', '/api/dashboard/stocks/AAA/filings', '/api/dashboard/stocks/AAA/statements', '/api/dashboard/stocks/AAA/issuer-transcripts', '/api/dashboard/alerts',
+    '/api/dashboard/system', '/api/dashboard/calendar'])('GET %s without a session is 401', async (route) => {
+    const res = await fetch(`${base}${route}`);
+    expect(res.status).toBe(401);
+  });
+
+  it('only the configured frontend (and, if set, this project\'s own Vercel previews) may call with the session cookie', async () => {
+    const { isAllowedOrigin } = await import('../app.js');
+    const allowed = ['https://thesisiq.example.app'];
+    expect(isAllowedOrigin('https://thesisiq.example.app', { allowed })).toBe(true);
+    expect(isAllowedOrigin(undefined, { allowed })).toBe(true);                                   // no browser origin (curl, server)
+    expect(isAllowedOrigin('https://evil-site.vercel.app', { allowed })).toBe(false);              // was allowed before: anyone can host there
+    expect(isAllowedOrigin('https://thesisiq-git-main-me.vercel.app', { allowed, previewPrefix: 'thesisiq-' })).toBe(true);
+    expect(isAllowedOrigin('https://evil-thesisiq-x.vercel.app', { allowed, previewPrefix: 'thesisiq-' })).toBe(false);
+    expect(isAllowedOrigin('https://thesisiq-x.vercel.app.evil.com', { allowed, previewPrefix: 'thesisiq-' })).toBe(false);
+    expect(isAllowedOrigin('http://thesisiq-x.vercel.app', { allowed, previewPrefix: 'thesisiq-' })).toBe(false);
+    expect(isAllowedOrigin('https://a.vercel.app', { allowed, previewPrefix: '-' })).toBe(false);  // a too-short / odd prefix allows nothing
+  });
+
+  it('legacy endpoints are gone: the public Google Drive callback no longer answers, and no reset / AI-import route is mounted', async () => {
+    const res = await fetch(`${base}/api/auth/drive/callback?code=x`, { redirect: 'manual' });
+    expect(res.status).toBe(401);   // falls through to the login wall; it used to redirect and write a token file
+    const { stocksRouter } = await import('../routes/stocks.routes.js');
+    const paths = stocksRouter.stack.map((l) => l.route?.path).filter(Boolean);
+    expect(paths).not.toEqual(expect.arrayContaining(['/api/stocks/:id/reset-insights']));
+    expect(paths.some((p) => /reset|generate-syntheses/.test(p))).toBe(false);
+    expect(paths).toEqual(expect.arrayContaining(['/api/stocks', '/api/stocks/scan-announcements']));
+  });
+
+  it('PATCH /api/stocks/:id without a session is 401', async () => {
+    const res = await fetch(`${base}/api/stocks/11111111-1111-4111-8111-111111111111`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"category":"Core"}' });
+    expect(res.status).toBe(401);
+  });
+});

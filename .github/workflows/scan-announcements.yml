@@ -57,6 +57,8 @@ jobs:
           GROQ_API_KEY:        ${{ secrets.GROQ_API_KEY }}     # fastest LLM in the failover chain (Groq -> Gemini -> NIM)
           GEMINI_API_KEY:      ${{ secrets.GEMINI_API_KEY }}   # LLM failover + scanned-PDF OCR + concall audio
           OPENROUTER_API_KEY:  ${{ secrets.OPENROUTER_API_KEY }}  # Grok / larger models tried first for the thesis verdict
+          CEREBRAS_API_KEY:    ${{ secrets.CEREBRAS_API_KEY }}    # optional free capacity (empty = not used)
+          MISTRAL_API_KEY:     ${{ secrets.MISTRAL_API_KEY }}     # optional free capacity, long context (empty = not used)
           TELEGRAM_BOT_TOKEN:  ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID:    ${{ secrets.TELEGRAM_CHAT_ID }}
           # Pass through Actions context for richer Telegram messages

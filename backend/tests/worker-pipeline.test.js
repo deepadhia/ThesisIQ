@@ -48,6 +48,8 @@ const state = vi.hoisted(() => {
   previousRows: [],
   guidanceRows: [],
   outcomeRows: [],
+  historyDocs: [],
+  historyError: null,
   healthStuck: [],
   boardRows: new Map(),
   prevAudio: []
@@ -65,7 +67,7 @@ vi.mock('../config/env.js', () => ({
   TELEGRAM_BOT_TOKEN: 'tok',
   TELEGRAM_CHAT_ID: '1',
   GEMINI_API_KEY: '',
-  OPENROUTER_API_KEY: '',
+  OPENROUTER_API_KEY: '', CEREBRAS_API_KEY: '', MISTRAL_API_KEY: '',
   DATABASE_URL: 'postgres://test'
 }));
 
@@ -111,6 +113,8 @@ vi.mock('../db/pool.js', () => ({
       if (text.includes('SELECT title, attachment_url, event_analysis') && text.includes('FROM corporate_announcements')) return { rows: state.latestCommitmentAnnouncement ? [state.latestCommitmentAnnouncement] : [] };
       // guidance pacing: the stock's stored guidance statements
       if (text.includes("'pacing_commitments' AS tag")) return { rows: state.guidanceRows };
+      // 2-year guidance history (RESULTS_GUIDANCE_RECORD): source-linked guides and statements of the stock
+      if (text.includes('FROM guidance_history_documents')) { if (state.historyError) throw new Error(state.historyError); return { rows: state.historyDocs }; }
       // self-audit: both guidance tracking tables exist
       if (text.includes('information_schema.tables') && text.includes('guidance_outcomes')) return { rows: [{ table_name: 'guidance_pacing_history' }, { table_name: 'guidance_outcomes' }] };
       // self-audit: the stuck-filings check (every other health query falls through to the empty default)
@@ -297,6 +301,8 @@ describe('quarterly deep-dive worker', () => {
     state.marketSnapshot = null;
     state.previousRows = [];
     state.guidanceRows = [];
+    state.historyDocs = [];
+    state.historyError = null;
     state.pendingCommitments = [];
     state.latestCommitmentAnnouncement = null;
     state.outcomeRows = [];
@@ -1096,6 +1102,43 @@ describe('quarterly deep-dive worker', () => {
     it('no guidance on file, no pacing block (and nothing breaks)', async () => {
       await run();
       expect(state.sends[0]).not.toContain('GUIDANCE PACING');
+    });
+
+    describe('RESULTS_GUIDANCE_RECORD=on: source-linked guidance and delivery record replace the legacy lines (display only)', () => {
+      beforeEach(() => { process.env.RESULTS_GUIDANCE_RECORD = 'on'; });
+      afterEach(() => { delete process.env.RESULTS_GUIDANCE_RECORD; });
+      const call = (date, low, high, quote) => ({ ticker: 'SHAKTIPUMP', doc_kind: 'CALL', status: 'COMPLETE', filing_date: date, source_url: `https://nse.test/call-${date.slice(0, 10)}.pdf`,
+        claims: [{ sourceQuote: quote, speakerRole: 'MANAGEMENT', metricKey: 'revenueGrowth', businessScope: 'overall', accountingScope: 'UNRESOLVED',
+          targetPeriod: 'FY27', unit: 'percent', targetLow: low, targetHigh: high, comparison: 'RANGE', modality: 'FIRM' }] });
+
+      it('paces the source-linked guide on THIS filing\'s half year, with its source; the legacy block is not shown; the verdict pacing is unchanged', async () => {
+        state.guidanceRows = [guide('Full year FY27 revenue growth guidance of 35-40%.', 'Revenue growth FY27', '35-40%')];
+        state.historyDocs = [call('2026-05-15T10:00:00Z', 35, 40, 'we expect revenue growth of 35% to 40% in FY27')];
+        await run();
+        const msg = state.sends[0];
+        expect(msg).toContain('GUIDANCE & DELIVERY');
+        expect(msg).toContain('FY27 Revenue growth guide 35–40% (guided 2026-05-15)');
+        expect(msg).toContain('H2 needs +44.6%');
+        expect(msg).toContain('[source](https://nse.test/call-2026-05-15.pdf)');
+        expect(msg).not.toContain('GUIDANCE PACING');
+        const upd = state.calls.find(c => String(c.params?.[1] || '').includes('"guidance_pacing"'));
+        expect(JSON.parse(upd.params[1]).institutional_verdict.guidance_pacing[0]).toMatchObject({ kind: 'REVENUE_GROWTH', status: 'BEHIND' });
+      });
+
+      it('a failed history lookup keeps the legacy pacing block (the alert is never worse off)', async () => {
+        state.guidanceRows = [guide('Full year FY27 revenue growth guidance of 35-40%.', 'Revenue growth FY27', '35-40%')];
+        state.historyError = 'history table offline';
+        await run();
+        expect(state.sends[0]).toContain('GUIDANCE PACING (FY27, H1 done)');
+        expect(state.sends[0]).not.toContain('GUIDANCE & DELIVERY');
+      });
+
+      it('with no source-linked guide yet, a clean legacy reading is kept and labelled as not yet linked to a source quote', async () => {
+        state.guidanceRows = [guide('Full year FY27 revenue growth guidance of 35-40%.', 'Revenue growth FY27', '35-40%')];
+        await run();
+        expect(state.sends[0]).toContain('GUIDANCE & DELIVERY');
+        expect(state.sends[0]).toMatch(/BEHIND — Revenue growth FY27 guide 35–40% growth: H1 \+24\.5%.*not yet linked to a source quote/);
+      });
     });
 
     it('with the gate on, a pacing that is BEHIND on first reading is a reason to push', async () => {

@@ -9,15 +9,21 @@
  * at the first rate-limit exhaustion and the document is retried on a later run.
  */
 import { pool as defaultPool } from '../db/pool.js';
-import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, isSubstantiveConcallTranscript, presentationPdfLinkFromCover,
+import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, isEarningsConcallInvite, isSubstantiveConcallTranscript, presentationPdfLinkFromCover,
   syncAnnouncementsForTicker, transcriptPdfLinkFromCover } from './announcement.service.js';
 import { detectDocumentUnit, extractDeterministicFinancials, quarterEndBefore } from './financial-validator.service.js';
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
 import { discoverManagementGuidanceCandidates } from './management-guidance-discovery.service.js';
+import { archiveTranscriptPageFromCover, resolveIssuerTranscriptArchive } from './issuer-transcript-archive.service.js';
 
 // .2: full-year (March-quarter) results re-read with page OCR when the text layer fails; only those rows are re-read (see `due`)
-export const EXTRACTOR_VERSION = 'guidance-history-2026-12-02.2';
-export const HISTORY = { windowDays: 730, minDeckChars: 3000, maxAttempts: 5, retryMinutes: 45 };
+// .3: every quarter's results statement may be OCR'd (bounded per run), and the parser builds cumulative EBITDA on PBT before
+//     exceptional items and never with a misread cost cell as zero: every older results row is re-read once (no AI unless OCR)
+// .4: exclude a re-read result's own saved hash from duplicate detection; retry old DUPLICATE results affected by that bug
+// .6: accept abbreviated owners' profit rows, including punctuation, under the profit attribution heading
+export const EXTRACTOR_VERSION = 'guidance-history-2026-12-02.6';
+const RESULTS_REREAD_BEFORE = new Set(['NO_STATEMENT', 'UNREADABLE', 'COMPLETE', 'DUPLICATE']);
+export const HISTORY = { minDeckChars: 3000, maxAttempts: 5, retryMinutes: 45 };   // window: historyWindowStart()
 const FINAL = new Set(['COMPLETE', 'SKIPPED', 'UNREADABLE', 'DUPLICATE', 'NO_STATEMENT']);
 
 /** What a filing is, from its exchange title. XBRL attachments and recordings are not read here. */
@@ -43,19 +49,36 @@ export function compactStatement(fin) {
 
 /** Read one filing. Pure apart from the injected extract / callLlm. */
 export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl, extractDetailed = extractPdfTextDetailed, ocrFullYear = true,
-  callLlm, knownHashes = new Set() } = {}) {
+  ocrQuarters = false, ocrUnreadableCall = false, callLlm, knownHashes = new Set(), resolveArchiveTranscript = resolveIssuerTranscriptArchive } = {}) {
   const base = { stockId: doc.stock_id, ticker: doc.ticker, announcementId: doc.id, docKind: doc.doc_kind, filingDate: doc.filing_date,
     title: doc.title, sourceUrl: doc.attachment_url, extractorVersion: EXTRACTOR_VERSION };
   let text = await extract(doc.attachment_url, { allowOcr: false });
-  // an image-only full-year results PDF still goes to the OCR step below; anything else without text is unreadable here
+  if (ocrUnreadableCall && doc.doc_kind === 'CALL' && !text?.trim()) {
+    const ocr = await extractDetailed(doc.attachment_url, { allowOcr: true });
+    base.ocrUsed = true;
+    if (/^OCR_/.test(ocr.reason || '')) {
+      return { ...base, status: 'INCOMPLETE', lastError: 'call cover OCR deferred: ' + ocr.reason, ocrDeferred: true };
+    }
+    text = ocr.text;
+  }
+  // an image-only results PDF still goes to the OCR step below (full year always; other quarters while the run's OCR cap allows);
+  // anything else without text is unreadable here
   const fullYearResults = doc.doc_kind === 'RESULTS' && String(quarterEndBefore(doc.filing_date)).endsWith('-03-31');
-  if ((!text || !text.trim()) && !(fullYearResults && ocrFullYear && classifyHistoryFiling(doc) === 'RESULTS')) return { ...base, status: 'UNREADABLE', skipReason: 'NO_TEXT_LAYER' };
+  const ocrThis = ocrFullYear && (fullYearResults || ocrQuarters);
+  const resultsFiling = doc.doc_kind === 'RESULTS' && classifyHistoryFiling(doc) === 'RESULTS';
+  if ((!text || !text.trim()) && resultsFiling && !ocrThis) return { ...base, status: 'UNREADABLE', skipReason: 'NO_TEXT_LAYER', ocrWanted: true };
+  if ((!text || !text.trim()) && !(ocrThis && resultsFiling)) return { ...base, status: 'UNREADABLE', skipReason: 'NO_TEXT_LAYER' };
   text = text || '';
   if (doc.doc_kind !== 'RESULTS') {
-    const child = transcriptPdfLinkFromCover(text) || presentationPdfLinkFromCover(text);
+    let child = transcriptPdfLinkFromCover(text) || presentationPdfLinkFromCover(text);
+    if (!child && doc.doc_kind === 'CALL' && archiveTranscriptPageFromCover(text)) {
+      try { child = await resolveArchiveTranscript(text); }
+      catch (err) { return { ...base, status: 'INCOMPLETE', lastError: `issuer transcript archive: ${err.message}` }; }
+      if (!child) return { ...base, status: 'INCOMPLETE', lastError: 'issuer transcript archive did not identify a unique PDF' };
+    }
     if (child) {
       const childText = await extract(child, { allowOcr: false });
-      if (!childText || !childText.trim()) return { ...base, sourceUrl: child, status: 'UNREADABLE', skipReason: 'LINKED_PDF_UNREADABLE' };
+      if (!childText || !childText.trim()) return { ...base, sourceUrl: child, status: 'INCOMPLETE', lastError: 'Linked PDF unreadable' };
       text = childText;
       base.sourceUrl = child;
     }
@@ -69,18 +92,28 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     let fin = parse(text);
     const hasConsolidated = /consolidated\s+(?:un-?audited\s+|audited\s+)?financial\s+results|statement\s+of\s+(?:un-?audited\s+|audited\s+)?consolidated/i.test(text);
     const usable = f => Number(f?.revenue) > 0 && (!hasConsolidated || f.statementScope === 'CONSOLIDATED');
-    // The full-year (March-quarter) statement is what a guide is judged on. When its embedded text layer is scanned noise, it is
-    // re-read with the same page OCR the live worker uses (shared OCR budget/quota/cache). Other quarters are not OCR'd here.
-    if (!usable(fin) && fullYearResults && ocrFullYear && (!text.trim() || isResultsOutcomeFiling({ title: doc.title, text }))) {
+    // When the embedded text layer is scanned noise, the statement is re-read with the same page OCR the live worker uses (shared
+    // OCR quota lease and cache); the OCR text is accepted only if the deterministic parser (income identity included) reads it.
+    // The full-year (March-quarter) statement, which a guide is judged on, always qualifies; other quarters (in-year pacing,
+    // corroboration) only while the run's OCR cap allows. Only filings that look like a results outcome are OCR'd.
+    let ocrUsed = false;
+    const needsOcr = !usable(fin) && (!text.trim() || isResultsOutcomeFiling({ title: doc.title, text }));
+    // OCR would be tried but this run may not (cap reached, quota deferred): the caller leaves the filing due instead of storing a
+    // final "no statement" that would never be retried
+    if (needsOcr && !ocrThis && !(Number(fin?.revenue) > 0)) return { ...common, status: 'NO_STATEMENT', skipReason: 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
+    if (needsOcr && ocrThis) {
+      ocrUsed = true;
       const ocr = await extractDetailed(doc.attachment_url, { forceOcr: true, acceptOcr: t => usable(parse(t)) });
-      if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `full-year statement OCR deferred: ${ocr.reason}`, ocrDeferred: true };
+      if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `results statement OCR deferred: ${ocr.reason}`, ocrDeferred: true, ocrUsed };
       const ocrFin = ocr.text ? parse(ocr.text) : null;
       if (usable(ocrFin) || (!fin && Number(ocrFin?.revenue) > 0)) fin = { ...ocrFin, figuresFromOcr: true };
     }
-    if (!fin || !(Number(fin.revenue) > 0)) return { ...common, status: 'NO_STATEMENT', skipReason: 'NO_PARSEABLE_STATEMENT' };
-    return { ...common, status: 'COMPLETE', statement: compactStatement(fin) };
+    if (!fin || !(Number(fin.revenue) > 0)) return { ...common, status: 'NO_STATEMENT', skipReason: 'NO_PARSEABLE_STATEMENT', ocrUsed };
+    return { ...common, status: 'COMPLETE', statement: compactStatement(fin), ocrUsed };
   }
-  if (doc.doc_kind === 'CALL' && !isSubstantiveConcallTranscript(text)) return { ...common, status: 'SKIPPED', skipReason: 'NOT_A_TRANSCRIPT' };
+  if (doc.doc_kind === 'CALL' && (isEarningsConcallInvite(doc.title, text) || !isSubstantiveConcallTranscript(text))) {
+    return { ...common, status: 'SKIPPED', skipReason: 'NOT_A_TRANSCRIPT' };
+  }
   if (doc.doc_kind === 'DECK' && text.length < HISTORY.minDeckChars) return { ...common, status: 'SKIPPED', skipReason: 'NOT_A_PRESENTATION' };
   const found = await discoverManagementGuidanceCandidates({
     source: { stockId: doc.stock_id, ticker: doc.ticker, sourceAnnouncementId: doc.id, sourceUrl: base.sourceUrl, documentKind: doc.doc_kind === 'DECK' ? 'DECK' : 'CONCALL' },
@@ -90,13 +123,26 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     rejectedCount: found.rejected || 0, lastError: found.error || null, rateLimited: Boolean(found.rateLimited), usedLlm: true };
 }
 
-/** Classified 2-year filings of the given shares, oldest first (original guides before their revisions). */
-export async function listHistoryFilings(database, { tickers, windowDays = HISTORY.windowDays }) {
+/**
+ * Start of the history window: 1 April two fiscal years before the current one (IST). In FY27 (Apr 2026 - Mar 2027) that is
+ * 1 Apr 2024, so the last two COMPLETED fiscal years (FY25, FY26) are covered from their start: the ORIGINAL guide of a year is
+ * given around its first quarter (or in the previous year's last call), and judging management on a later, mid-year version
+ * would flatter it. The window rolls forward every April.
+ */
+export function historyWindowStart(now = new Date()) {
+  const ist = new Date(now.getTime() + 5.5 * 3600000);
+  const fyStartYear = ist.getUTCMonth() + 1 >= 4 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
+  return new Date(`${fyStartYear - 2}-04-01T00:00:00+05:30`);
+}
+export const requiredWindowDays = (now = new Date()) => Math.ceil((now.getTime() - historyWindowStart(now).getTime()) / 86400000) + 7;
+
+/** Classified filings in the history window, oldest first (original guides before their revisions). */
+export async function listHistoryFilings(database, { tickers, since = historyWindowStart() }) {
   const { rows } = await database.query(`SELECT ca.id, ca.stock_id, ca.ticker, ca.title, ca.filing_date, ca.attachment_url
     FROM corporate_announcements ca JOIN stocks s ON s.ticker = ca.ticker
-    WHERE ca.ticker = ANY($1::text[]) AND ca.filing_date >= now() - ($2::int * interval '1 day')
+    WHERE ca.ticker = ANY($1::text[]) AND ca.filing_date >= $2::timestamptz
       AND ca.attachment_url IS NOT NULL AND COALESCE(ca.event_analysis->>'foreign_filing','false') <> 'true'
-    ORDER BY ca.filing_date ASC`, [tickers, windowDays]);
+    ORDER BY ca.filing_date ASC`, [tickers, since.toISOString()]);
   return rows.map(row => ({ ...row, doc_kind: classifyHistoryFiling(row) })).filter(row => row.doc_kind);
 }
 
@@ -117,41 +163,50 @@ export async function upsertHistoryDocument(database, r) {
 }
 
 /** Every tracked share has a job row; a share added later gets one automatically (status PENDING, filings not yet ingested). */
-export async function ensureBackfillJobs(database) {
+export async function ensureBackfillJobs(database, { tickers = null } = {}) {
   const { rowCount } = await database.query(`INSERT INTO guidance_backfill_jobs (stock_id, ticker)
-    SELECT id, ticker FROM stocks WHERE category IN ('Core','Watchlist') ON CONFLICT (stock_id) DO NOTHING`);
+    SELECT id, ticker FROM stocks WHERE category IN ('Core','Watchlist')
+      AND ($1::text[] IS NULL OR ticker = ANY($1::text[])) ON CONFLICT (stock_id) DO NOTHING`, [tickers]);
   return rowCount;
 }
 
 /**
- * A share whose job has never ingested filings gets its 2-year exchange history synced first (saved as already-sent, so no
- * Telegram). Shares tracked before this job existed already hold their history and are marked ingested without a fetch when
- * they have at least a year of stored filings.
+ * Makes sure each share's stored exchange filings reach back to the history window start. A new share, or one whose stored
+ * filings begin after the window start (the window grew from 730 days to "two full fiscal years"), gets an exchange sync with
+ * that look-back (rows saved as already-sent: no Telegram). A job remembers the look-back it was synced for (window_days), so a
+ * company with no older filings at the exchange is not re-fetched every night. At most maxSyncs network syncs per run.
  */
-export async function ingestPendingShares(database, { sync = syncAnnouncementsForTicker, log = console.log, apply = true, maxSyncs = 1, syncTimeoutMs = 10 * 60000 } = {}) {
-  const { rows } = await database.query(`SELECT j.stock_id, j.ticker, j.window_days,
+export async function ingestPendingShares(database, { sync = syncAnnouncementsForTicker, log = console.log, apply = true, maxSyncs = 2,
+  syncTimeoutMs = 10 * 60000, now = new Date(), tickers = null } = {}) {
+  const start = historyWindowStart(now);
+  const needDays = requiredWindowDays(now);
+  const { rows } = await database.query(`SELECT j.stock_id, j.ticker, j.window_days, j.filings_ingested_at,
       (SELECT min(filing_date) FROM corporate_announcements ca WHERE ca.ticker = j.ticker) AS first_filing
-    FROM guidance_backfill_jobs j WHERE j.filings_ingested_at IS NULL ORDER BY j.created_at`);
+    FROM guidance_backfill_jobs j WHERE (j.filings_ingested_at IS NULL OR j.window_days < $1)
+      AND ($2::text[] IS NULL OR j.ticker = ANY($2::text[])) ORDER BY j.created_at`, [needDays, tickers]);
   const out = [];
   let syncs = 0;
   for (const job of rows) {
-    const haveYear = job.first_filing && Date.parse(job.first_filing) <= Date.now() - 365 * 86400000;
-    if (!apply) { out.push({ ticker: job.ticker, action: haveYear ? 'MARK_INGESTED' : 'SYNC_2Y' }); continue; }
-    // a network sync is slow: at most maxSyncs per run, so one new share never delays reading the others
-    if (!haveYear && syncs >= maxSyncs) { out.push({ ticker: job.ticker, action: 'SYNC_NEXT_RUN' }); continue; }
-    if (!haveYear) syncs++;
+    if (tickers && !tickers.includes(job.ticker)) continue;
+    // stored filings already reach the window start (20 days' grace: a company files nothing some weeks)
+    const covered = job.first_filing && Date.parse(job.first_filing) <= start.getTime() + 20 * 86400000;
+    if (!apply) { out.push({ ticker: job.ticker, action: covered ? 'COVERED' : 'SYNC_TO_WINDOW_START' }); continue; }
+    // a network sync is slow: at most maxSyncs per run, so one share never delays reading the others
+    if (!covered && syncs >= maxSyncs) { out.push({ ticker: job.ticker, action: 'SYNC_NEXT_RUN' }); continue; }
+    if (!covered) syncs++;
     try {
-      if (!haveYear) {
+      if (!covered) {
         await database.query("UPDATE guidance_backfill_jobs SET status='INGESTING', last_run_at=now() WHERE stock_id=$1", [job.stock_id]);
-        // the exchange fetch has no timeout of its own; never let it hold the run (the job stays un-ingested and retries next run)
+        // the exchange fetch has no timeout of its own; never let it hold the run (the job keeps its old look-back and retries)
         let timer;
-        const result = await Promise.race([sync(job.stock_id, job.ticker, job.window_days),
+        const result = await Promise.race([sync(job.stock_id, job.ticker, needDays),
           new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`filing sync exceeded ${syncTimeoutMs / 60000} min`)), syncTimeoutMs); })])
           .finally(() => clearTimeout(timer));
-        log(`[GUIDANCE HISTORY] ${job.ticker}: synced ${result?.saved ?? 0} filings (${job.window_days} days)`);
+        log(`[GUIDANCE HISTORY] ${job.ticker}: synced ${result?.saved ?? 0} filings (${needDays} days, from ${start.toISOString().slice(0, 10)})`);
       }
-      await database.query("UPDATE guidance_backfill_jobs SET status='READING', filings_ingested_at=now(), last_error=NULL WHERE stock_id=$1", [job.stock_id]);
-      out.push({ ticker: job.ticker, action: haveYear ? 'MARK_INGESTED' : 'SYNC_2Y' });
+      await database.query(`UPDATE guidance_backfill_jobs SET status='READING', window_days=$2, last_error=NULL,
+        filings_ingested_at=COALESCE(filings_ingested_at, now()) WHERE stock_id=$1`, [job.stock_id, needDays]);
+      out.push({ ticker: job.ticker, action: covered ? 'COVERED' : 'SYNC_TO_WINDOW_START' });
     } catch (err) {
       await database.query('UPDATE guidance_backfill_jobs SET last_error=$2, last_run_at=now() WHERE stock_id=$1', [job.stock_id, String(err.message).slice(0, 500)]);
       out.push({ ticker: job.ticker, action: 'SYNC_FAILED', error: err.message });
@@ -164,56 +219,89 @@ export async function ingestPendingShares(database, { sync = syncAnnouncementsFo
  * One bounded run. Results statements first (no AI), then calls/decks oldest first. Stops at the deadline, after maxLlmDocs AI
  * documents, or at the first rate-limit exhaustion (that document is retried on a later run).
  */
-export async function runGuidanceHistoryBackfill({ database = defaultPool, tickers = null, maxLlmDocs = 40, deadline = null, apply = false,
+export async function runGuidanceHistoryBackfill({ database = defaultPool, tickers = null, maxLlmDocs = 40, maxOcrDocs = 3, deadline = null, apply = false,
+  revisitSkipped = false, revisitEmpty = false, revisitUnreadable = false, allowOcr = true,
   extract = extractTextFromPdfUrl, extractDetailed = extractPdfTextDetailed, callLlm, log = console.log } = {}) {
   if (typeof callLlm !== 'function') throw new Error('callLlm is required');
   const list = tickers?.length ? tickers : (await database.query(`SELECT j.ticker FROM guidance_backfill_jobs j JOIN stocks s ON s.id = j.stock_id
       WHERE s.category IN ('Core','Watchlist') AND j.filings_ingested_at IS NOT NULL ORDER BY j.ticker`)).rows.map(r => r.ticker);
   const filings = await listHistoryFilings(database, { tickers: list });
-  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, extractor_version, attempts, next_attempt_at, text_sha256, ticker
+  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count
     FROM guidance_history_documents WHERE ticker = ANY($1::text[])`, [list]);
   const state = new Map(done.map(r => [`${r.announcement_id}|${r.doc_kind}`, r]));
-  const hashes = new Map();
-  for (const r of done) if (r.text_sha256 && FINAL.has(r.status) && r.status !== 'DUPLICATE') (hashes.get(r.ticker) || hashes.set(r.ticker, new Set()).get(r.ticker)).add(`${r.doc_kind}|${r.text_sha256}`);
   const due = filings.filter(f => {
     const s = state.get(`${f.id}|${f.doc_kind}`);
     if (!s) return true;
-    if (FINAL.has(s.status) && s.extractor_version === EXTRACTOR_VERSION) return false;
-    // an older version's final row is re-read only where the new version can do better: an unparsed full-year results filing
-    if (FINAL.has(s.status) && !(f.doc_kind === 'RESULTS' && ['NO_STATEMENT', 'UNREADABLE'].includes(s.status) &&
-      String(quarterEndBefore(f.filing_date)).endsWith('-03-31'))) return false;
+    const emptyRead = revisitEmpty && f.doc_kind !== 'RESULTS' && s.status === 'COMPLETE' && Number(s.accepted_count) === 0;
+    const unreadableCall = revisitUnreadable && f.doc_kind === 'CALL' && s.status === 'UNREADABLE';
+    if (FINAL.has(s.status) && s.extractor_version === EXTRACTOR_VERSION && !emptyRead && !unreadableCall) return false;
+    const skippedCallCover = revisitSkipped && f.doc_kind === 'CALL' && s.status === 'SKIPPED' && s.skip_reason === 'NOT_A_TRANSCRIPT';
+    // an older version's final row is re-read only where the new version can do better: results statements (OCR for every
+    // quarter, corrected cumulative EBITDA). Calls and decks are never re-read for a parser change (they cost AI reads).
+    if (FINAL.has(s.status) && !(f.doc_kind === 'RESULTS' && RESULTS_REREAD_BEFORE.has(s.status)) && !skippedCallCover && !emptyRead && !unreadableCall) return false;
     if (s.attempts >= HISTORY.maxAttempts) return false;
     return !s.next_attempt_at || Date.parse(s.next_attempt_at) <= Date.now();
   });
-  const ordered = [...due.filter(f => f.doc_kind === 'RESULTS'), ...due.filter(f => f.doc_kind !== 'RESULTS')];
-  const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, byStatus: {}, stoppedBy: null };
+  // A prior COMPLETE result can be due for a new extractor version. Its saved hash must not make the same
+  // announcement appear to be a duplicate of itself; another completed announcement may still deduplicate it.
+  const dueKeys = new Set(due.map(f => `${f.id}|${f.doc_kind}`));
+  const hashes = new Map();
+  for (const r of done) if (r.text_sha256 && FINAL.has(r.status) && r.status !== 'DUPLICATE' &&
+      !dueKeys.has(`${r.announcement_id}|${r.doc_kind}`)) {
+    (hashes.get(r.ticker) || hashes.set(r.ticker, new Set()).get(r.ticker)).add(`${r.doc_kind}|${r.text_sha256}`);
+  }
+  // results first (no AI), full-year (March-quarter) statements before other quarters so they get the run's OCR first
+  const isFullYear = f => f.doc_kind === 'RESULTS' && String(quarterEndBefore(f.filing_date)).endsWith('-03-31');
+  const results = due.filter(f => f.doc_kind === 'RESULTS');
+  const ordered = [...results.filter(isFullYear), ...results.filter(f => !isFullYear(f)), ...due.filter(f => f.doc_kind !== 'RESULTS')];
+  const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, ocrDocs: 0, waitingForOcr: 0, byStatus: {}, stoppedBy: null };
   let ocrAllowed = true;
+  const finishedThisRun = [];
   for (const doc of ordered) {
     if (deadline && Date.now() >= deadline) { summary.stoppedBy = 'DEADLINE'; break; }
     if (doc.doc_kind !== 'RESULTS' && summary.llmDocs >= maxLlmDocs) { summary.stoppedBy = 'LLM_BUDGET'; break; }
     if (!apply) { summary.byStatus.WOULD_READ = (summary.byStatus.WOULD_READ || 0) + 1; continue; }
     let result;
     try {
-      result = await readHistoryDocument(doc, { extract, extractDetailed, ocrFullYear: ocrAllowed, callLlm, knownHashes: hashes.get(doc.ticker) || new Set() });
+      result = await readHistoryDocument(doc, { extract, extractDetailed, ocrFullYear: allowOcr && ocrAllowed,
+        ocrQuarters: allowOcr && summary.ocrDocs < maxOcrDocs,
+        ocrUnreadableCall: revisitUnreadable && allowOcr && ocrAllowed && summary.ocrDocs < maxOcrDocs,
+        callLlm, knownHashes: hashes.get(doc.ticker) || new Set() });
     } catch (err) {
       result = { stockId: doc.stock_id, ticker: doc.ticker, announcementId: doc.id, docKind: doc.doc_kind, filingDate: doc.filing_date, title: doc.title,
         sourceUrl: doc.attachment_url, extractorVersion: EXTRACTOR_VERSION, status: 'FAILED', lastError: err.message };
     }
+    if (result.ocrWanted) { summary.waitingForOcr++; continue; }   // left due: OCR'd by a later run, never stored as final
+    if (result.ocrUsed && !isFullYear(doc)) summary.ocrDocs++;
     await upsertHistoryDocument(database, result);
     if (result.textSha256 && FINAL.has(result.status) && result.status !== 'DUPLICATE') (hashes.get(doc.ticker) || hashes.set(doc.ticker, new Set()).get(doc.ticker)).add(`${doc.doc_kind}|${result.textSha256}`);
     summary.read++;
+    if (FINAL.has(result.status)) finishedThisRun.push(doc.ticker);
     if (result.usedLlm) summary.llmDocs++;
     summary.byStatus[result.status] = (summary.byStatus[result.status] || 0) + 1;
     log(`[GUIDANCE HISTORY] ${doc.ticker} ${String(doc.filing_date?.toISOString?.() || doc.filing_date).slice(0, 10)} ${doc.doc_kind} ${result.status}${result.skipReason ? ` (${result.skipReason})` : ''}${result.acceptedCount ? ` ${result.acceptedCount} claims` : ''}`);
     if (result.ocrDeferred) ocrAllowed = false;   // OCR quota/budget reached: no more OCR this run, text-only reading continues
     if (result.rateLimited) { summary.stoppedBy = 'RATE_LIMITED'; break; }
   }
-  if (apply) await database.query(`UPDATE guidance_backfill_jobs j SET last_run_at = now(),
-      documents_total = c.total, documents_done = c.done,
-      status = CASE WHEN j.filings_ingested_at IS NULL THEN j.status WHEN c.total > 0 AND c.done >= c.total THEN 'COMPLETE' ELSE 'READING' END,
-      completed_at = CASE WHEN c.total > 0 AND c.done >= c.total THEN COALESCE(j.completed_at, now()) ELSE NULL END
-    FROM (SELECT ticker, count(*) AS total, count(*) FILTER (WHERE status IN ('COMPLETE','SKIPPED','UNREADABLE','DUPLICATE','NO_STATEMENT')) AS done
-      FROM guidance_history_documents GROUP BY ticker) c WHERE c.ticker = j.ticker AND j.ticker = ANY($1::text[])`, [list]);
+  // The total is every classified filing in the window (read or not), and "done" counts only those that need nothing more
+  // (final, and not due again for this extractor version). Counting only rows already read made a share look COMPLETE while
+  // hundreds of its filings were still due.
+  if (apply) {
+    const remaining = new Map(), total = new Map();
+    for (const f of filings) total.set(f.ticker, (total.get(f.ticker) || 0) + 1);
+    for (const f of filings) {
+      const key = f.id + '|' + f.doc_kind;
+      if (dueKeys.has(key) || !FINAL.has(state.get(key)?.status)) {
+        remaining.set(f.ticker, (remaining.get(f.ticker) || 0) + 1);
+      }
+    }
+    for (const ticker of finishedThisRun) remaining.set(ticker, Math.max(0, (remaining.get(ticker) || 0) - 1));
+    const rows = list.map((ticker) => ({ ticker, total: total.get(ticker) || 0, done: Math.max(0, (total.get(ticker) || 0) - (remaining.get(ticker) || 0)) }));
+    await database.query(`UPDATE guidance_backfill_jobs j SET last_run_at = now(), documents_total = c.total, documents_done = c.done,
+        status = CASE WHEN j.filings_ingested_at IS NULL THEN j.status WHEN c.done >= c.total THEN 'COMPLETE' ELSE 'READING' END,
+        completed_at = CASE WHEN c.done >= c.total THEN COALESCE(j.completed_at, now()) ELSE NULL END
+      FROM jsonb_to_recordset($1::jsonb) AS c(ticker text, total int, done int) WHERE c.ticker = j.ticker`, [JSON.stringify(rows)]);
+  }
   return summary;
 }
 

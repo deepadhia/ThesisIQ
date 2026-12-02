@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 const state = vi.hoisted(() => ({ text: '', pages: [], destroyed: 0, parseError: false, ocrCache: new Map() }));
-vi.mock('../config/env.js', () => ({ NVIDIA_API_KEY: '', GROQ_API_KEY: '', TELEGRAM_BOT_TOKEN: '', TELEGRAM_CHAT_ID: '', GEMINI_API_KEY: 'test-key', OPENROUTER_API_KEY: '', DATABASE_URL: 'postgres://test' }));
+vi.mock('../config/env.js', () => ({ NVIDIA_API_KEY: '', GROQ_API_KEY: '', TELEGRAM_BOT_TOKEN: '', TELEGRAM_CHAT_ID: '', GEMINI_API_KEY: 'test-key', OPENROUTER_API_KEY: '', CEREBRAS_API_KEY: '', MISTRAL_API_KEY: '', DATABASE_URL: 'postgres://test' }));
 vi.mock('../db/pool.js', () => ({ pool: { query: vi.fn() } }));
 vi.mock('../services/ocr-cache.service.js', async () => ({
   ...(await vi.importActual('../services/ocr-cache.service.js')),

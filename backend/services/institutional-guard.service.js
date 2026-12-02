@@ -838,8 +838,27 @@ function isExternalOrUncommittedTarget(item) {
   const text = String(item || '');
   // Industry TAM is context, not an issuer commitment. A possible transaction is an initiative until management commits to it.
   return /\b(?:global|industry|addressable|total)\s+market\b.{0,100}\b(?:estimated|forecast|projected|expected)\s+to\s+(?:reach|grow)/i.test(text)
+    || /\b(?:estimated|projected|forecast)\s+(?:total\s+|addressable\s+)?market(?:\s+size)?\s+of\b/i.test(text)
     || /\bmarket(?:\s+size)?\s*:\s*(?:Rs\.?|INR|₹|\$)\s*[\d,.]+\s*(?:crores?|cr\b|billions?|bn\b|millions?)/i.test(text)
     || /\b(?:potential|possible|may|might)\b.{0,50}\b(?:future\s+)?acquisition\b/i.test(text);
+}
+
+// A customer/market mix slide can contain expected growth without establishing an issuer target.
+// Only use a row when the page explicitly labels the table as customer sectors and prints both mix and growth.
+function customerSectorOutlookCheck(rawDocText) {
+  const rows = [];
+  for (const page of String(rawDocText || '').split(/^--\s*\d+\s+of\s+\d+\s*--$/m)) {
+    if (!/\bcustomer\s+(?:segments?|sectors?)\b/i.test(page) || !/\bexpected\s+growth\b/i.test(page)) continue;
+    for (const row of page.matchAll(/^([^\n\d]{2,70}?)\s+\d+(?:\.\d+)?\s*%\s+(\d+(?:\.\d+)?)\s*%?\s*[-–]\s*(\d+(?:\.\d+)?)\s*%\s*$/gm)) {
+      rows.push({ name: row[1].trim().replace(/\s+/g, ' ').toLowerCase(), low: Number(row[2]), high: Number(row[3]) });
+    }
+  }
+  return item => {
+    const [label, ...rest] = item.split(':');
+    const subject = label.trim().replace(/\s+(?:segment|sector)$/i, '').replace(/\s+/g, ' ').toLowerCase();
+    const range = /(\d+(?:\.\d+)?)\s*%?\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)\s*%/i.exec(rest.join(':'));
+    return Boolean(range && rows.some(row => row.name === subject && row.low === Number(range[1]) && row.high === Number(range[2])));
+  };
 }
 
 export function sanitizeConcallHighlights(highlights, rawDocText, financialData = null) {
@@ -847,6 +866,7 @@ export function sanitizeConcallHighlights(highlights, rawDocText, financialData 
   const numbersGrounded = buildGroundingCheck(rawDocText);
   const namesGrounded = buildEntityCheck(rawDocText);
   const sentenceWindowGrounded = buildSentenceCooccurrenceCheck(rawDocText);
+  const isCustomerSectorOutlook = customerSectorOutlookCheck(rawDocText);
   // With verified results (a deck or press release is judged against the parsed statement) a bullet may not hang a verified
   // percentage on the wrong measure either.
   const isGrounded = (s) => numbersGrounded(s) && namesGrounded(s) && sentenceWindowGrounded(s) && !mislabelsMarginOrGrowth(s, financialData) && scopeAmountMatchesPairedTables(s, rawDocText);
@@ -862,7 +882,7 @@ export function sanitizeConcallHighlights(highlights, rawDocText, financialData 
   // A grounded number alone does not make a time-bound guide. The horizon must be in the bullet itself;
   // otherwise a capacity or revenue opportunity elsewhere in the call can be mislabelled as annual guidance.
   if (Array.isArray(out.annual_guidance)) {
-    out.annual_guidance = out.annual_guidance.filter(item => /\b(?:FY\s*['’]?\s*\d{2,4}|(?:current|this|next|coming|full)[ -]?(?:(?:financial|fiscal)[ -]?)?year|annual|year[ -]?end(?:ing)?|financial year|fiscal year|calendar year)\b/i.test(item) && !isExternalOrUncommittedTarget(item));
+    out.annual_guidance = out.annual_guidance.filter(item => /\b(?:FY\s*['’]?\s*\d{2,4}|(?:current|this|next|coming|full)[ -]?(?:(?:financial|fiscal)[ -]?)?year|annual|year[ -]?end(?:ing)?|financial year|fiscal year|calendar year)\b/i.test(item) && !isExternalOrUncommittedTarget(item) && !isCustomerSectorOutlook(item));
   }
   if (Array.isArray(out.multi_year_targets)) {
     out.multi_year_targets = out.multi_year_targets.filter(item => /\b(?:FY\s*['’]?\s*\d{2,4}|20\d{2}|(?:\d+|one|two|three|four|five)(?:\s*(?:to|[-–])\s*(?:\d+|one|two|three|four|five))?\s*(?:months?|years?)|next year or two)\b/i.test(item) && !isExternalOrUncommittedTarget(item));

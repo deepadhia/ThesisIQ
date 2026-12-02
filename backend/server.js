@@ -1,7 +1,7 @@
 import { app } from "./app.js";
 import { PORT } from "./config/env.js";
 import { isDriveConfigured } from "./services/drive.service.js";
-import { startNightlyServerScheduler } from "./services/nightly-scheduler.service.js";
+import { apiNightlySchedulerEnabled, startNightlyServerScheduler } from "./services/nightly-scheduler.service.js";
 
 app.listen(PORT, () => {
   const BACKEND_URL = (process.env.BACKEND_URL || `http://localhost:${PORT}`).trim().replace(/\/$/, "");
@@ -21,8 +21,9 @@ app.listen(PORT, () => {
       : "  Google Drive: not configured (optional; set GOOGLE_DRIVE_FOLDER_ID and service account to enable uploads)"
   );
 
-  // Arm server-side nightly reconciliation scheduler (23:30 IST)
-  startNightlyServerScheduler();
+  // Scheduled work runs on the Oracle server, not in the web API (see apiNightlySchedulerEnabled).
+  if (apiNightlySchedulerEnabled()) startNightlyServerScheduler();
+  else console.log("  Nightly reconciliation: not scheduled here (runs from the Oracle crontab; set ENABLE_API_NIGHTLY_SCHEDULER=true to arm it in this process)");
 });
 
 

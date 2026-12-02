@@ -19,6 +19,8 @@ const NIM_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const CEREBRAS_URL = "https://api.cerebras.ai/v1/chat/completions";
+const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
 
 export const MAX_CONCURRENT_LLM_CALLS = 3;
 /** One logical LLM call (all providers and retries together) never runs longer than this. */
@@ -38,6 +40,10 @@ const KIND_CONFIG = {
   groq: { chatUrl: GROQ_URL, listUrl: "https://api.groq.com/openai/v1/models", timeoutMs: 30000, maxTokens: 3000 },
   gemini: { chatUrl: GEMINI_URL, listUrl: "https://generativelanguage.googleapis.com/v1beta/openai/models", timeoutMs: 40000, maxTokens: 4096 },
   openrouter: { chatUrl: OPENROUTER_URL, listUrl: "https://openrouter.ai/api/v1/models", timeoutMs: 35000, maxTokens: 4096 },
+  // Free-tier capacity added 2 Dec 2026 (keys optional): Cerebras is very fast but has per-minute token caps; Mistral's free
+  // "Experiment" tier is slow-ish (about 1 request/s) but has a long context window, so it can take transcript-sized prompts.
+  cerebras: { chatUrl: CEREBRAS_URL, listUrl: "https://api.cerebras.ai/v1/models", timeoutMs: 25000, maxTokens: 3000 },
+  mistral: { chatUrl: MISTRAL_URL, listUrl: "https://api.mistral.ai/v1/models", timeoutMs: 40000, maxTokens: 4096 },
   nim: { chatUrl: NIM_URL, listUrl: "https://integrate.api.nvidia.com/v1/models", timeoutMs: 25000, maxTokens: 3000 }
 };
 export const PROVIDER_KINDS = Object.keys(KIND_CONFIG);
@@ -102,6 +108,15 @@ export const SEED_MODELS = {
   openrouter: [
     { model: "meta-llama/llama-3.3-70b-instruct", timeoutMs: 35000, extra: {} }
   ],
+  // NOT measured (no key yet when added): the live list comes from discovery once a key is set. A seed that 404s only costs
+  // one attempt: the breaker parks it and discovery re-runs at once.
+  cerebras: [
+    { model: "gpt-oss-120b", extra: { reasoning_effort: "low" } }
+  ],
+  mistral: [
+    { model: "mistral-small-latest", extra: {} },
+    { model: "mistral-medium-latest", extra: {} }
+  ],
   // NIM's free tier is the least reliable (it hung for 45 s twice in the 2026-10-31 live runs): last resort, short timeouts.
   nim: [
     { model: "openai/gpt-oss-20b", timeoutMs: 25000, extra: { reasoning_effort: "low" } },
@@ -111,10 +126,10 @@ export const SEED_MODELS = {
 
 /**
  * The ordered chain. Models come from `registry` (discovered and probed) and fall back to SEED_MODELS per provider.
- * Groq and Gemini alternate so one provider's outage never removes two adjacent attempts; OpenRouter handles large/complex
- * prompts; NIM is strictly last.
+ * Groq and Gemini alternate so one provider's outage never removes two adjacent attempts; Cerebras and Mistral (free) come
+ * next, so Gemini quota pressure spills onto other free capacity before the paid OpenRouter; NIM is strictly last.
  */
-export function buildProviders({ nvidiaKey, groqKey, geminiKey, openrouterKey, registry } = {}) {
+export function buildProviders({ nvidiaKey, groqKey, geminiKey, openrouterKey, cerebrasKey, mistralKey, registry } = {}) {
   const entriesFor = (kind, key) => {
     if (!key) return [];
     const discovered = registry?.providers?.[kind];
@@ -124,12 +139,14 @@ export function buildProviders({ nvidiaKey, groqKey, geminiKey, openrouterKey, r
   const groq = entriesFor("groq", groqKey);
   const gemini = entriesFor("gemini", geminiKey);
   const openrouter = entriesFor("openrouter", openrouterKey);
+  const cerebras = entriesFor("cerebras", cerebrasKey);
+  const mistral = entriesFor("mistral", mistralKey);
   const nim = entriesFor("nim", nvidiaKey);
   const chain = [];
   let gi = 0;
   let mi = 0;
   while (gi < groq.length && mi < gemini.length) chain.push(groq[gi++], gemini[mi++]);
-  chain.push(...gemini.slice(mi), ...groq.slice(gi), ...openrouter, ...nim);
+  chain.push(...gemini.slice(mi), ...groq.slice(gi), ...cerebras, ...mistral, ...openrouter, ...nim);
   return chain;
 }
 
@@ -279,7 +296,7 @@ export async function runLlmPrompt(systemPrompt, userPrompt, {
   onBillingFailure = null
 } = {}) {
   if (!providers || providers.length === 0) {
-    throw new Error("No LLM provider configured (set GROQ_API_KEY, GEMINI_API_KEY and/or NVIDIA_API_KEY).");
+    throw new Error("No LLM provider configured (set GROQ_API_KEY, GEMINI_API_KEY, CEREBRAS_API_KEY, MISTRAL_API_KEY, OPENROUTER_API_KEY and/or NVIDIA_API_KEY).");
   }
   await acquire();
   stats.calls += 1;

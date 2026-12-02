@@ -36,10 +36,39 @@ describe('offline management-guidance discovery', () => {
     expect(result.input.sources[0].claims).toEqual([]);
   });
 
+  it('recovers malformed JSON by retrying a dense passage in two smaller reads', async () => {
+    const filler = 'Management discussed operating results. '.repeat(20);
+    let calls = 0;
+    const result = await discoverManagementGuidanceCandidates({ source, sourceText: filler + quote + filler,
+      callLlm: async (_system, passage) => {
+        if (++calls === 1) return '{"claims":[{"sourceQuote":';
+        return JSON.stringify({ claims: passage.includes(quote) ? [candidate] : [] });
+      } });
+    expect(calls).toBe(3);
+    expect(result).toMatchObject({ status: 'COMPLETE', processedChunks: 1, accepted: 1 });
+  });
+
+  it('does not certify an empty read when the filing visibly contains a numeric forward target', async () => {
+    const text = 'Return on capital employed improved this year. Management intends on achieving an RoCE of approximately 20% over the next 2 years.';
+    const result = await discoverManagementGuidanceCandidates({ source: { ...source, documentKind: 'DECK' }, sourceText: text,
+      callLlm: async () => JSON.stringify({ claims: [] }) });
+    expect(result).toMatchObject({ status: 'INCOMPLETE', accepted: 0 });
+    expect(result.error).toMatch(/possible forward target/i);
+  });
+
   it('accepts a bare JSON array of grounded proposals from a provider', async () => {
     const result = await discoverManagementGuidanceCandidates({ source, sourceText: `Management: ${quote}`,
       callLlm: async () => JSON.stringify([candidate]) });
     expect(result).toMatchObject({ status: 'COMPLETE', accepted: 1 });
+  });
+
+  it('rejects an analyst question attributed to management, even when the proposal omits the question mark', async () => {
+    const sourceQuote = 'Could the EBITDA margin reach 15% this year';
+    const result = await discoverManagementGuidanceCandidates({ source: { ...source, documentKind: 'CONCALL' },
+      sourceText: 'Analyst: ' + sourceQuote + '?\nManagement: We are still working through the assumptions.',
+      callLlm: async () => JSON.stringify({ claims: [{ ...candidate, sourceQuote, metricKey: 'EBITDA_MARGIN', targetLow: 15 }] }) });
+    expect(result).toMatchObject({ accepted: 0, rejected: 1 });
+    expect(result.rejections[0].reason).toMatch(/question/i);
   });
 
   it('recovers segment volume target rows from an issuer deck even when the model skips the table', async () => {

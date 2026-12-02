@@ -1,0 +1,302 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { useFilings, useIssuerTranscripts, useShare, useStatements, useUpdateStock, type ShareDetail, type Track } from "@/api/dashboard";
+import { Empty, ErrorState, Loading, SourceLink, StatusPill, fmtCr, fmtDate, fmtPct, humanize, pctTone } from "@/components/dashboard/primitives";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
+
+const Section = ({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) => (
+  <Card className="mb-4"><CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-sm font-semibold">{title}</CardTitle>{right}</CardHeader><CardContent className="text-sm">{children}</CardContent></Card>
+);
+
+function ThesisEditor({ share }: { share: ShareDetail }) {
+  const [text, setText] = useState(share.investmentThesis ?? "");
+  useEffect(() => setText(share.investmentThesis ?? ""), [share.investmentThesis]);
+  const update = useUpdateStock();
+  const dirty = text !== (share.investmentThesis ?? "");
+  return (
+    <div className="space-y-2">
+      <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder="Why you own this share, and what would prove you wrong." aria-label="Investment thesis" />
+      <Button size="sm" disabled={!dirty || update.isPending || !share.stockId}
+        onClick={() => update.mutate({ id: share.stockId!, patch: { investment_thesis: text || null } },
+          { onSuccess: () => toast.success("Thesis saved"), onError: (e) => toast.error(e.message) })}>
+        {update.isPending ? "Saving…" : "Save thesis"}
+      </Button>
+    </div>
+  );
+}
+
+function SummaryTab({ share }: { share: ShareDetail }) {
+  return (
+    <>
+      <Section title="Thesis status" right={<StatusPill status={share.thesis.status} />}>
+        {share.thesis.drivers.length ? (
+          <ul className="space-y-2">
+            {share.thesis.drivers.map((d: { driver?: string; status?: string; evidence?: string; sourceUrl?: string; filingDate?: string }, i: number) => (
+              <li key={i} className="rounded border p-2">
+                <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{d.driver}</span><StatusPill status={d.status} /></div>
+                {d.evidence && <p className="mt-1 text-muted-foreground">{d.evidence}</p>}
+                <div className="mt-1 text-xs text-muted-foreground">{fmtDate(d.filingDate)} <SourceLink url={d.sourceUrl} /></div>
+              </li>
+            ))}
+          </ul>
+        ) : <Empty>No thesis drivers recorded.</Empty>}
+        {share.thesis.reviewReasons.length > 0 && <p className="mt-2 text-xs text-muted-foreground">Needs review: {share.thesis.reviewReasons.map((r: string) => humanize(r)).join(", ")}</p>}
+      </Section>
+      <Section title="Your investment thesis"><ThesisEditor share={share} /></Section>
+      <Section title="Risks and initiatives from recent filings">
+        <div className="grid gap-4 md:grid-cols-2">
+          {[["Risks management raised", share.commentary.challenges], ["New initiatives", share.commentary.initiatives]].map(([title, items]) => (
+            <div key={title as string}>
+              <h4 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">{title as string}</h4>
+              {(items as ShareDetail["commentary"]["challenges"]).length ? (
+                <ul className="space-y-1">{(items as ShareDetail["commentary"]["challenges"]).slice(0, 8).map((x, i) => <li key={i}>{x.text} <SourceLink url={x.url} /></li>)}</ul>
+              ) : <span className="text-xs text-muted-foreground">none recorded</span>}
+            </div>
+          ))}
+        </div>
+      </Section>
+    </>
+  );
+}
+
+const outcomeText = (t: Track) => {
+  if (t.outcomeOnOriginal && t.originalTiming === "FIRST_SEEN_MID_YEAR") return <StatusPill status="STRETCH" label={`Mid-year guide ${t.outcomeOnOriginal.status.toLowerCase()}: not counted`} />;
+  if (t.outcomeOnOriginal) return <StatusPill status={t.outcomeOnOriginal.status} label={`Original guide ${t.outcomeOnOriginal.status.toLowerCase()}`} />;
+  if (t.state === "STATEMENT_CONFLICT") return <StatusPill status="CONFLICT" label="Statement conflict: not judged" />;
+  return <StatusPill status={t.state} />;
+};
+
+function TrackCard({ t }: { t: Track }) {
+  return (
+    <div className="rounded border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">{t.fy} {t.label}</span>
+        {outcomeText(t)}
+        {t.evidence && <StatusPill status={t.evidence.status} label={t.evidence.status === "CORROBORATED" ? "confirmed by next filing" : t.evidence.status === "SINGLE_STATEMENT" ? "single statement" : "figures disagree"} />}
+        {t.evidence?.figuresFromOcr && <StatusPill status="info" label="read by OCR" />}
+      </div>
+      <ol className="mt-2 flex flex-wrap items-center gap-1 text-xs">
+        {t.versions.map((v, i) => (
+          <li key={i} className="flex items-center gap-1">
+            {i > 0 && <span className="text-muted-foreground">→</span>}
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono">{fmtDate(v.date)}: {t.kind === "REVENUE_ABS" ? `₹${v.lo}${v.hi > v.lo ? `–${v.hi}` : ""} Cr` : `${v.lo}${v.hi > v.lo ? `–${v.hi}` : ""}%`}</span>
+            {v.change !== "INITIAL" && <StatusPill status={v.change === "MAINTAINED" ? undefined : v.change} label={v.change.toLowerCase()} className="text-[10px]" />}
+          </li>
+        ))}
+      </ol>
+      {t.outcomeOnOriginal?.line && <p className="mt-2 text-xs">{t.outcomeOnOriginal.line}</p>}
+      {t.originalTiming === "FIRST_SEEN_MID_YEAR" && (
+        <p className="mt-1 text-[11px] text-muted-foreground">The year's original guide was not found (first version seen after July). A later, better-informed guide is not a fair test of credibility, so this year is left out of the delivery record.</p>
+      )}
+      {t.evidence?.status === "CONFLICT" && (
+        <p className="mt-2 text-xs text-red-700 dark:text-red-400">
+          {t.evidence.checks.filter((c) => c.diffPct > 2).map((c) => `${c.field} ${c.value} vs ${c.other} in the ${fmtDate(c.from)} filing (${c.diffPct}% apart)`).join("; ")}
+        </p>
+      )}
+      {!t.outcomeOnOriginal && t.pacing.length > 0 && <p className="mt-2 text-xs">Last in-year reading: {t.pacing[t.pacing.length - 1].line}</p>}
+      {t.original.quote && <blockquote className="mt-2 border-l-2 pl-2 text-xs italic text-muted-foreground">“{t.original.quote}” <SourceLink url={t.original.url} /></blockquote>}
+    </div>
+  );
+}
+
+function GuidanceTab({ share }: { share: ShareDetail }) {
+  const f = share.fulfilment;
+  const issuer = useIssuerTranscripts(share.ticker);
+  const traj = [...share.guidance.trajectory].sort((a, b) => b.fy.localeCompare(a.fy) || a.label.localeCompare(b.label));
+  return (
+    <>
+      <Section title={`This year${f?.fiscalYear ? ` (${f.fiscalYear})` : ""}`} right={f && <StatusPill status={f.verdict} label={f.verdictText ?? humanize(f.verdict)} />}>
+        {!f || !f.items.length ? <Empty>No source-linked full-year guide to pace yet.</Empty> : (
+          <ul className="space-y-2">
+            {f.items.map((i) => (
+              <li key={`${i.kind}-${i.fy}`} className="rounded border p-2">
+                <div className="flex flex-wrap items-center gap-2"><StatusPill status={i.status} /><span className="text-xs">{i.line}</span></div>
+                {i.quote && <blockquote className="mt-1 border-l-2 pl-2 text-xs italic text-muted-foreground">“{i.quote}” <SourceLink url={i.source.url} /></blockquote>}
+                {i.flags.length > 0 && <div className="mt-1 text-[11px] text-muted-foreground">{i.flags.map(humanize).join(" · ")}</div>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {f && f.revisions.length > 0 && (
+          <div className="mt-3"><h4 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Revisions</h4>
+            <ul className="space-y-1 text-xs">{f.revisions.map((r, i) => <li key={i}><StatusPill status={r.direction} /> {r.text} <SourceLink url={r.url} /></li>)}</ul></div>
+        )}
+        {f?.statement && <p className="mt-2 text-[11px] text-muted-foreground">Paced on the {fmtDate(f.statement.quarterEnded)} {f.statement.ytdMonths}-month {f.statement.scope?.toLowerCase()} statement. {f.caveat}</p>}
+      </Section>
+      {share.guidance.reviewedDelivery.length > 0 && (
+        <Section title="Reviewed management delivery">
+          <p className="mb-2 text-xs text-muted-foreground">{share.guidance.reviewedDelivery.filter(item => item.status === "MET").length} of {share.guidance.reviewedDelivery.length} scored promises met.</p>
+          <ul className="space-y-2 text-xs">
+            {share.guidance.reviewedDelivery.map(item => (
+              <li key={item.claimId} className="rounded border p-2">
+                <div className="flex items-center gap-2"><strong>{item.fiscalYear} · {item.kind === "ROCE" ? "ROCE" : humanize(item.kind)}</strong><StatusPill status={item.status} /></div>
+                <p className="mt-1">Original target: {item.originalGuide} <SourceLink url={item.sourceUrl} /></p>
+                <p className="mt-1">Reported outcome: {item.statement} <SourceLink url={item.resultSource} /></p>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {share.guidance.reviewedContext.length > 0 && (
+        <Section title="Guidance context · Outside the delivery score">
+          <ul className="space-y-2 text-xs">
+            {share.guidance.reviewedContext.map(item => (
+              <li key={item.claimId} className="rounded border p-2">
+                <div className="font-medium">{item.fiscalYear} · {humanize(item.kind)} · {humanize(item.modality)}</div>
+                <p className="mt-1">Management outlook: {item.originalGuide} <SourceLink url={item.sourceUrl} /></p>
+                <p className="mt-1">Reported outcome: {item.statement} <SourceLink url={item.resultSource} /></p>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      <Section title="Automated guidance history (2 years)" right={share.delivery && <StatusPill status={share.delivery.label} />}>
+        {!traj.length ? <Empty>{share.delivery?.job && share.delivery.job.status !== "COMPLETE" ? `History is still being read (${share.delivery.job.documentsDone ?? 0}/${share.delivery.job.documentsTotal ?? "?"} filings).` : "No company-wide financial target passed the checks for grading."}</Empty>
+          : <div className="space-y-3">{traj.map((t) => <TrackCard key={`${t.fy}-${t.kind}`} t={t} />)}</div>}
+      </Section>
+      {(issuer.isLoading || issuer.error || Boolean(issuer.data?.transcripts.length)) && (
+        <Section title="Verified issuer transcripts">
+          {issuer.isLoading ? <Loading /> : issuer.error ? <ErrorState error={issuer.error} /> : (
+            <ul className="space-y-2 text-xs">
+              {issuer.data?.transcripts.map(t => (
+                <li key={`${t.fiscalYear}-${t.quarter}-${t.pdfSha256}`} className="rounded border p-2">
+                  <div className="font-medium">Q{t.quarter} FY{String(t.fiscalYear).slice(-2)} earnings call · {fmtDate(t.callDate)} <SourceLink url={t.sourceUrl} /></div>
+                  <div className="text-muted-foreground">{t.pages} pages · Verification recorded {fmtDate(t.firstVerifiedAt)} · {t.firstPublishedAt ? `Published ${fmtDate(t.firstPublishedAt)}` : "Original publication date unknown"}</div>
+                  <details className="mt-1 text-muted-foreground"><summary>Source details</summary>
+                    <div>Issuer archive <SourceLink url={t.archiveUrl} /></div>
+                    <div className="break-all">PDF SHA-256 {t.pdfSha256}</div>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      )}
+    </>
+  );
+}
+
+function ResultsTab({ share }: { share: ShareDetail }) {
+  const { data, isLoading, error } = useStatements(share.ticker);
+  return (
+    <Section title="Results statements (parsed from filings)">
+      {isLoading ? <Loading /> : error ? <ErrorState error={error} /> : !data?.statements.length ? <Empty>No statements read yet.</Empty> : (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader><TableRow><TableHead>Period</TableHead><TableHead>Scope</TableHead><TableHead className="text-right">Revenue</TableHead><TableHead className="text-right">YoY</TableHead>
+              <TableHead className="text-right">EBITDA margin</TableHead><TableHead className="text-right">PAT YoY</TableHead><TableHead>Year to date / full year</TableHead><TableHead>Source</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {data.statements.map((s, i) => (
+                <TableRow key={i}>
+                  <TableCell className="font-mono text-xs">{fmtDate(s.periodEnd)}</TableCell>
+                  <TableCell className="text-xs">{s.scope?.toLowerCase() ?? "—"}{s.figuresFromOcr ? " · OCR" : ""}</TableCell>
+                  <TableCell className="text-right font-mono text-xs">{fmtCr(s.revenueCr)}</TableCell>
+                  <TableCell className={`text-right font-mono text-xs ${pctTone(s.revenueYoYPct)}`}>{fmtPct(s.revenueYoYPct)}</TableCell>
+                  <TableCell className="text-right font-mono text-xs">{s.ebitdaMarginPct === null || s.ebitdaMarginPct === undefined ? "—" : `${s.ebitdaMarginPct.toFixed(1)}%`}</TableCell>
+                  <TableCell className={`text-right font-mono text-xs ${pctTone(s.patYoYPct)}`}>{fmtPct(s.patYoYPct)}</TableCell>
+                  <TableCell className="text-xs">{s.fyRevenueCr ? `FY ${fmtCr(s.fyRevenueCr)} (${fmtPct(s.fyRevenueYoYPct)})` : s.ytdRevenueCr ? `${s.ytdMonths}M ${fmtCr(s.ytdRevenueCr)} (${fmtPct(s.ytdRevenueYoYPct)})` : "—"}</TableCell>
+                  <TableCell><SourceLink url={s.url} /></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <p className="mt-2 text-[11px] text-muted-foreground">EBITDA excludes other income. Statements whose layout the parser could not read are not listed.</p>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function FilingsTab({ share }: { share: ShareDetail }) {
+  const { data, isLoading, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useFilings(share.ticker);
+  const filings = data?.pages.flatMap((p) => p.filings) ?? [];
+  return (
+    <Section title="Filings and alerts">
+      {isLoading ? <Loading /> : error ? <ErrorState error={error} /> : !filings.length ? <Empty>No filings stored.</Empty> : (
+        <>
+          <ul className="divide-y">
+            {filings.map((f) => (
+              <li key={f.id} className="py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs text-muted-foreground">{fmtDate(f.filedAt)}</span>
+                  <StatusPill status={f.alertState} />
+                  {f.stance && <StatusPill status={undefined} label={`${f.stance}${f.conviction ? ` ${f.conviction}/10` : ""}`} />}
+                  <span className="font-medium">{f.title}</span>
+                  <SourceLink url={f.url} label="pdf" />
+                </div>
+                {f.verdictSummary && <p className="mt-1 text-xs text-muted-foreground">{f.verdictSummary}</p>}
+                {f.error && f.alertState !== "SENT" && <p className="mt-1 text-xs text-red-700 dark:text-red-400">{f.error}</p>}
+              </li>
+            ))}
+          </ul>
+          {hasNextPage && <Button variant="outline" size="sm" className="mt-2" disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>{isFetchingNextPage ? "Loading…" : "Older filings"}</Button>}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function OwnershipTab({ share }: { share: ShareDetail }) {
+  const o = share.ownership as { history?: Array<{ quarter: string; promoters: number; fiis: number; diis: number; public_holding: number; sourceUrl?: string }>; sourceStatus?: string; changesPp?: Record<string, number> } | null;
+  return (
+    <Section title="Shareholding">
+      {!o?.history?.length ? <Empty>No shareholding history.</Empty> : (
+        <>
+          <Table>
+            <TableHeader><TableRow><TableHead>Quarter</TableHead><TableHead className="text-right">Promoters</TableHead><TableHead className="text-right">FII</TableHead><TableHead className="text-right">DII</TableHead><TableHead className="text-right">Public</TableHead></TableRow></TableHeader>
+            <TableBody>{o.history.map((h) => (
+              <TableRow key={h.quarter}><TableCell className="font-mono text-xs">{h.quarter}</TableCell>
+                {[h.promoters, h.fiis, h.diis, h.public_holding].map((v, i) => <TableCell key={i} className="text-right font-mono text-xs">{v?.toFixed(2)}%</TableCell>)}</TableRow>
+            ))}</TableBody>
+          </Table>
+          <p className="mt-2 text-[11px] text-muted-foreground">Source: {humanize(o.sourceStatus)} (secondary import, hashed). <SourceLink url={o.history[0]?.sourceUrl} /></p>
+        </>
+      )}
+    </Section>
+  );
+}
+
+export default function SharePage() {
+  const { ticker = "" } = useParams();
+  const { data, isLoading, error, refetch } = useShare(ticker.toUpperCase());
+  if (isLoading) return <Loading label={`Loading ${ticker}`} />;
+  if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
+  const share = data!.share;
+  return (
+    <div>
+      <Link to="/" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3 w-3" />Portfolio</Link>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-mono text-xl font-semibold">{share.ticker}</h1>
+          <p className="text-sm text-muted-foreground">{share.companyName} · {share.category}{share.codes.nse ? ` · NSE ${share.codes.nse}` : ""}{share.codes.bse ? ` · BSE ${share.codes.bse}` : ""}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <StatusPill status={share.thesisStatus} />
+          {share.fulfilment && <StatusPill status={share.fulfilment.verdict} />}
+          {share.delivery && <StatusPill status={share.delivery.label} />}
+          <span className={`font-mono text-sm ${pctTone(share.market.latestReturnPct)}`}>{fmtPct(share.market.latestReturnPct)} since result</span>
+        </div>
+      </div>
+      <Tabs defaultValue="guidance">
+        <TabsList className="mb-3 flex-wrap h-auto">
+          <TabsTrigger value="guidance">Guidance</TabsTrigger>
+          <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="results">Results</TabsTrigger>
+          <TabsTrigger value="filings">Filings & alerts</TabsTrigger>
+          <TabsTrigger value="ownership">Ownership</TabsTrigger>
+        </TabsList>
+        <TabsContent value="guidance"><GuidanceTab share={share} /></TabsContent>
+        <TabsContent value="summary"><SummaryTab share={share} /></TabsContent>
+        <TabsContent value="results"><ResultsTab share={share} /></TabsContent>
+        <TabsContent value="filings"><FilingsTab share={share} /></TabsContent>
+        <TabsContent value="ownership"><OwnershipTab share={share} /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}

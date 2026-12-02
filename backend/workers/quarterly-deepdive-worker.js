@@ -55,6 +55,7 @@ import {
   nearDuplicate
 } from "../services/thesis-digest.service.js";
 import { computeGuidancePacing, formatPacingSection, compactPacing, formatTrackRecord } from "../services/guidance-pacing.service.js";
+import { auditLegacyItems, loadResultsGuidanceRecord, resultsGuidanceRecordEnabled } from "../services/results-guidance-record.service.js";
 import {
   evaluatePipelineHealth,
   buildHealthMessage,
@@ -2741,7 +2742,25 @@ async function processOneDeepDive(item, ctx) {
   if (guidanceComp) {
     guidanceSection = guidanceComp.formattedSection || `\n🎯 *PREVIOUS GUIDANCE VS. ACTUAL DELIVERY:*\n• *Prior Guided Target:* ${guidanceComp.guidedValue} _(from ${guidanceComp.priorQuarter})_\n• *Actual Delivered:* ${guidanceComp.actualValue}\n• *Delivery Verdict:* ${guidanceComp.verdictBadge}\n`;
   }
-  if (pacingItems.length || trackRecord) guidanceSection = `${guidanceSection || ""}${formatPacingSection(pacingItems)}${trackRecord}`;
+  let pacingAndRecord = pacingItems.length || trackRecord ? `${formatPacingSection(pacingItems)}${trackRecord}` : "";
+  // RESULTS_GUIDANCE_RECORD=on: the source-linked guidance progress and 2-year delivery record (guidance history) replace the
+  // legacy pacing / track-record lines; legacy items survive only for metrics it does not cover and only if the audit passes them.
+  // Display only: verdict, conviction and allocation inputs are untouched (I7, I21). A failed or slow lookup keeps the legacy lines.
+  if (resultsGuidanceRecordEnabled() && looksLikeStatementDoc) {
+    const verifiedForRecord = Boolean(gateFin) && gateSource === "THIS_FILING" && gateFin.isVerified !== false &&
+      gateFin.verification !== "LLM_LOCATED_TEXT_GROUNDED" && !(onlyStandaloneParsed && activeFin?.statementScope === "STANDALONE");
+    const record = await loadResultsGuidanceRecord(pool, {
+      ticker: item.ticker,
+      fin: verifiedForRecord ? gateFin : null,
+      filing: { id: item.id, date: item.filing_date ? new Date(item.filing_date).toISOString() : new Date().toISOString(), url: item.attachment_url },
+      legacyItems: verifiedForRecord ? auditLegacyItems(pacingItems, gateFin) : []
+    });
+    if (record) {
+      pacingAndRecord = record.section;
+      verdict.guidance_record = { lines: record.lines, delivery: record.delivery?.label || null, droppedLegacy: record.droppedLegacy };
+    }
+  }
+  if (pacingAndRecord) guidanceSection = `${guidanceSection || ""}${pacingAndRecord}`;
   const commText = buildCommitmentsSection(verdict.commitments);
   const stageInfo = getFilingStageDetails(item.deep_dive_status, item.title, docText);
   const isTranscriptDoc = classification.isTranscript || item.deep_dive_status === "pending_stage2";

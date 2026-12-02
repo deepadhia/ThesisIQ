@@ -562,7 +562,8 @@ export function formatConcallHighlightsBlock(item = {}, link = "", fresh = (l) =
   const revenueMilestones = multi.filter(t => /\brevenue\b/i.test(t) &&
     /\b\d[\d,.]*\s*(?:crores?|cr\b|millions?|billions?)\b/i.test(t) &&
     /\b(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+years?|next\s+years?|by\s+FY|in\s+FY)\b/i.test(t));
-  const annualRevenue = annual.filter(t => /\brevenue\b/i.test(t) && /\b\d[\d,.]*\s*(?:crores?|cr\b|millions?|billions?)\b/i.test(t));
+  const annualRevenue = annual.filter(t => /\b(?:revenue|sales|business\s+of)\b/i.test(t) &&
+    /\d[\d,.]*\s*(?:crores?|cr\b|millions?|billions?)\b/i.test(t));
   const guidanceCandidates = [annual[0], ...annualRevenue.slice(-1), ...revenueMilestones.slice(-2),
     ...annual, ...multi, ...(item.guidance || [])].filter(Boolean);
   const rest = take(guidanceCandidates, 6).map((t) => `• ${clip(t)}`);
@@ -628,7 +629,7 @@ export function formatThesisDigestMessage({ ticker, companyName, items = [], boa
   const callBlocks = new Map();
   for (const it of ordered) {
     const link = it.url ? `[${filingLinkText(it)}](${it.url})` : filingLinkText(it);
-    // If a call is present, it leads as the primary analyst write-up; the deck provides only distinct forward items below.
+    // If a call is present, it leads. The deck contributes distinct guidance and operating milestones below.
     if (it.kind === "DECK" && hasCallBlock) continue;
     const cb = formatConcallHighlightsBlock(it, link, fresh, fin || null);
     if (cb) callBlocks.set(it, cb);
@@ -691,18 +692,20 @@ export function formatThesisDigestMessage({ ticker, companyName, items = [], boa
   for (const it of ordered) {
     const link = it.url ? `[${filingLinkText(it)}](${it.url})` : filingLinkText(it);
     if (callBlocks.has(it)) continue; // already printed above as the call write-up
+    const deckAlongsideCall = it.kind === "DECK" && hasCallBlock;
+    const deckMilestones = deckAlongsideCall ? (it.highlights?.operational_highlights || []).filter(isDecisionRelevantUpdate) : [];
     if ((it.kind === "DECK" || it.kind === "PRESS") && it.highlights &&
-        !it.guidance?.length && !it.commitmentFlags?.length && !it.concerns?.length) {
+        !it.guidance?.length && !it.commitmentFlags?.length && !it.concerns?.length && !deckMilestones.length) {
       collapsed.push(link);
       continue;
     }
-    const deckAlongsideCall = it.kind === "DECK" && hasCallBlock;
     const summary = !deckAlongsideCall && it.summary && !seen.has(norm(it.summary)) ? (seen.add(norm(it.summary)), plain(it.summary)) : "";
     const pos = fresh(deckAlongsideCall ? [] : it.positives).map((t) => `  ✅ ${plain(t)}`);
     const con = fresh(it.concerns).map((t) => `  ⚠️ ${plain(t)}`);
     const gui = fresh(it.guidance).map((t) => `  ⏱️ ${plain(t)}`);
     const growth = fresh(deckAlongsideCall ? [] : it.growthInitiatives || []).map((t) => `• ${plain(t)}`);
-    const ops = fresh(deckAlongsideCall ? [] : it.operations || []).map((t) => `• ${plain(t)}`);
+    const operations = deckAlongsideCall ? fresh(deckMilestones).slice(0, 2) : fresh(it.operations || []);
+    const ops = operations.map((t) => `• ${plain(t)}`);
     const biz = fresh(deckAlongsideCall ? [] : it.businessExecution || []).map((t) => `• ${plain(t)}`);
     // Filter facts so they never duplicate bullets already listed in other sections
     const fct = fresh(deckAlongsideCall ? [] : it.facts)

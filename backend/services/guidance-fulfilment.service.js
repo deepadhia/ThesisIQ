@@ -167,7 +167,7 @@ const QUOTE_MUST_SAY = {
   EBITDA_MARGIN: /\bmargins?\b/i,
   EBITDA_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b/i,
   PAT_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b/i,
-  REVENUE_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b|\bcagr\b/i,
+  REVENUE_GROWTH: /^(?=[\s\S]*\b(?:revenue|sales|top[\s-]?line|turnover)\b)(?=[\s\S]*\b(?:grow(?:th|ing|s)?|increase|up by|higher|cagr)\b)/i,
   REVENUE_ABS: /crore|\bcr\b|₹|\brs\.?|\binr/i   // "INR1,300" has no word break between INR and the digit
 };
 
@@ -179,6 +179,11 @@ export function ledgerClaimToGuide(claim, { currentFy = null } = {}) {
   const kind = KIND_OF_LEDGER(c);
   if (!kind) return { skip: 'METRIC_NOT_PACEABLE' };
   const reviewed = String(c.review_status ?? c.reviewStatus ?? '').toUpperCase() === 'REVIEWED' && !c.tier;
+  if (!reviewed && kind === 'REVENUE_GROWTH' && /\bvolume\b/i.test(read.quote)) return { skip: 'VOLUME_NOT_REVENUE' };
+  if (!reviewed && kind === 'REVENUE_ABS' &&
+      /\b(?:if|assuming|provided that|subject to|you can (?:consider|take))\b/i.test(read.quote)) {
+    return { skip: 'CONDITIONAL_REVENUE_ESTIMATE' };
+  }
   if (!reviewed && !QUOTE_MUST_SAY[kind].test(read.quote)) return { skip: 'QUOTE_DOES_NOT_STATE_THE_METRIC' };
   const lo = num(c.target_low ?? c.targetLow), hi = num(c.target_high ?? c.targetHigh);
   const low = lo ?? hi;

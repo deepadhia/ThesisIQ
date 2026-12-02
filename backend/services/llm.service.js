@@ -17,12 +17,14 @@ const keys = {
   nvidiaKey: NVIDIA_API_KEY,
   groqKey: GROQ_API_KEY,
   geminiKey: GEMINI_API_KEY,
-  openrouterKey: env.OPENROUTER_API_KEY || ""
+  openrouterKey: env.OPENROUTER_API_KEY || "",
+  cerebrasKey: env.CEREBRAS_API_KEY || "",
+  mistralKey: env.MISTRAL_API_KEY || ""
 };
 
 const registryState = { registry: null, store: null, dirty: false, lastAttemptAt: 0, inFlight: null, billingCooldowns: {} };
 const BILLING_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-const BILLING_KINDS = ["openrouter", "groq", "gemini", "nim"];
+const BILLING_KINDS = ["openrouter", "groq", "gemini", "cerebras", "mistral", "nim"];
 const billingKey = (kind) => `llm_billing_cooldown_${kind}`;
 const providerKind = (provider) => {
   const url = String(provider?.url || "");
@@ -30,10 +32,12 @@ const providerKind = (provider) => {
   if (url.includes("groq.com")) return "groq";
   if (url.includes("generativelanguage.googleapis.com")) return "gemini";
   if (url.includes("nvidia.com")) return "nim";
+  if (url.includes("cerebras.ai")) return "cerebras";
+  if (url.includes("mistral.ai")) return "mistral";
   return null;
 };
 const activeKeys = () => Object.fromEntries(Object.entries(keys).map(([name, key]) => {
-  const kind = { nvidiaKey: "nim", groqKey: "groq", geminiKey: "gemini", openrouterKey: "openrouter" }[name];
+  const kind = { nvidiaKey: "nim", groqKey: "groq", geminiKey: "gemini", openrouterKey: "openrouter", cerebrasKey: "cerebras", mistralKey: "mistral" }[name];
   return [name, kind && Number(registryState.billingCooldowns[kind]) > Date.now() ? "" : key];
 }));
 

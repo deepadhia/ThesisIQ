@@ -3,13 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool } from '../db/pool.js';
-import { buildPortfolioEvidenceBook, loadPortfolioEvidenceInputs } from '../services/portfolio-evidence-book.service.js';
-import { buildThesisHealthReport, loadThesisHealthInputs } from '../services/thesis-health-tracker.service.js';
-import { loadEarningsReactionBoard } from '../services/earnings-reaction-board.service.js';
-import { buildManagementOutlookBoard, managementOutlookMarkdown } from '../services/management-outlook-board.service.js';
-import { buildPortfolioGuidanceFulfilment, loadGuidanceFulfilmentInputs } from '../services/guidance-fulfilment.service.js';
-import { loadGuidanceHistory } from '../services/guidance-history.service.js';
-import { buildPortfolioTrajectory } from '../services/guidance-trajectory.service.js';
+import { managementOutlookMarkdown } from '../services/management-outlook-board.service.js';
+import { assembleOutlookBoard } from '../services/outlook-board-data.service.js';
 
 /**
  * Claims from offline discovery runs (scratch JSON written by discover-management-guidance.js), not imported into the ledger.
@@ -47,25 +42,7 @@ export function loadDiscoveryResults(discoveryDir) {
 }
 
 export async function reportManagementOutlookBoard({ database = pool, output = 'reports/thesis_board', discoveryDir = null } = {}) {
-  const asOf = new Date().toISOString();
-  const [evidenceInputs, healthInputs, fulfilmentInputs, reactions] = await Promise.all([
-    loadPortfolioEvidenceInputs(database), loadThesisHealthInputs(database), loadGuidanceFulfilmentInputs(database, { asOf }),
-    loadEarningsReactionBoard(database).then(report => report.stocks || []).catch(err => {
-      console.warn(`[MANAGEMENT OUTLOOK] Market reaction unavailable: ${err.message}`);
-      return [];
-    })
-  ]);
-  const evidence = buildPortfolioEvidenceBook(evidenceInputs);
-  const health = buildThesisHealthReport({ ...healthInputs, reactions });
-  const discovery = loadDiscoveryResults(discoveryDir);
-  for (const [ticker, slot] of Object.entries(fulfilmentInputs.byTicker)) {
-    if (discovery[ticker]) Object.assign(slot, { discovered: discovery[ticker].discovered, discoveryCoverage: discovery[ticker].coverage });
-  }
-  const fulfilment = buildPortfolioGuidanceFulfilment({ byTicker: fulfilmentInputs.byTicker, asOf });
-  const board = buildManagementOutlookBoard({ evidence, health, fulfilment, generatedAt: asOf });
-  // 2-year guidance trajectory and delivery record (absent until the history tables exist)
-  const hasHistory = (await database.query("SELECT to_regclass('public.guidance_history_documents') AS t")).rows[0]?.t;
-  board.trajectory = hasHistory ? buildPortfolioTrajectory({ ...(await loadGuidanceHistory(database)), asOf }) : [];
+  const { board } = await assembleOutlookBoard(database, { discovery: loadDiscoveryResults(discoveryDir) });
   const dir = path.resolve(output);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'management-outlook-board.json'), JSON.stringify(board, null, 2));

@@ -19,7 +19,8 @@ export const HIGHLIGHT_LIST_FIELDS = [
 ];
 
 /** Per-list caps after the parts are merged: a long call used to produce up to 18 bullets in one section. Order is kept (earliest first). */
-const LIST_CAPS = { guidance_changes: 8, key_positives: 6, key_challenges: 8, key_monitorables: 6, growth_initiatives: 8 };
+const LIST_CAPS = { guidance_changes: 8, annual_guidance: 32, multi_year_targets: 32,
+  key_positives: 6, key_challenges: 8, key_monitorables: 6, growth_initiatives: 8 };
 
 const MAX_PART_CHARS = 20000;
 const MAX_PARTS = 3;

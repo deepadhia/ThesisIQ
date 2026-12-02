@@ -23,6 +23,15 @@ function getMsUntilNextTargetTime(targetHourUtc = 18, targetMinuteUtc = 0) {
   return next.getTime() - now.getTime();
 }
 
+/**
+ * The web API does not run scheduled work unless explicitly asked to. Scheduled jobs live on the Oracle server (crontab runs
+ * the same nightly reconciliation at 18:15 IST); an API host that sleeps when idle (Render free tier) would run it twice or
+ * not at all. Set ENABLE_API_NIGHTLY_SCHEDULER=true only on a host that is the single place this job should run.
+ */
+export function apiNightlySchedulerEnabled(env = process.env) {
+  return String(env.ENABLE_API_NIGHTLY_SCHEDULER || "").trim().toLowerCase() === "true";
+}
+
 export function startNightlyServerScheduler() {
   const msUntilRun = getMsUntilNextTargetTime(18, 0); // 18:00 UTC = 23:30 IST
   const hoursUntilRun = (msUntilRun / (1000 * 60 * 60)).toFixed(2);

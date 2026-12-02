@@ -36,6 +36,10 @@ export const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 /** OpenRouter API Key for high-context failover and deep concall transcript reasoning */
 export const OPENROUTER_API_KEY = (process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_KEY || "").trim();
 
+/** Optional free-tier LLM capacity (Cerebras: very fast; Mistral: long context). Unset = provider not used. */
+export const CEREBRAS_API_KEY = (process.env.CEREBRAS_API_KEY || "").trim();
+export const MISTRAL_API_KEY = (process.env.MISTRAL_API_KEY || "").trim();
+
 /** Supabase project URL and anon key for proxying Edge Functions (fetch-price, fetch-financials). */
 export const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
 export const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || "";

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 vi.mock('../config/env.js', () => ({
-  NVIDIA_API_KEY: '', GROQ_API_KEY: 'groq-test', GEMINI_API_KEY: '', OPENROUTER_API_KEY: 'openrouter-test'
+  NVIDIA_API_KEY: '', GROQ_API_KEY: 'groq-test', GEMINI_API_KEY: '', OPENROUTER_API_KEY: 'openrouter-test', CEREBRAS_API_KEY: '', MISTRAL_API_KEY: ''
 }));
 
 import { initModelRegistry, getConfiguredProviders, resetModelRegistryForTests, runLlm } from '../services/llm.service.js';

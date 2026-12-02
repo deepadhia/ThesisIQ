@@ -1,11 +1,4 @@
-import {
-  LayoutDashboard,
-  List,
-  FileText,
-  TrendingUp,
-  Activity,
-  CalendarClock,
-} from "lucide-react";
+import { LayoutDashboard, List, BellRing, Activity, CalendarClock, HeartPulse } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation } from "react-router-dom";
 import {
@@ -21,11 +14,11 @@ import {
 } from "@/components/ui/sidebar";
 
 const items = [
-  { title: "Dashboard", url: "/", icon: LayoutDashboard },
-  { title: "Stocks", url: "/stocks", icon: List },
+  { title: "Portfolio", url: "/", icon: LayoutDashboard },
+  { title: "Alerts", url: "/alerts", icon: BellRing },
   { title: "Calendar", url: "/calendar", icon: CalendarClock },
-  { title: "Earnings", url: "/transcripts", icon: FileText },
-  { title: "Signals", url: "/signals", icon: TrendingUp },
+  { title: "Universe", url: "/stocks", icon: List },
+  { title: "System", url: "/system", icon: HeartPulse },
 ];
 
 export function AppSidebar() {

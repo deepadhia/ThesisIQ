@@ -62,6 +62,18 @@ describe('row tokenizer: repairs the text-layer damage seen in real filings', ()
 });
 
 describe('whole real documents', () => {
+  it('reads bare Owners under profit attribution, leaving OCI and group profit separate', () => {
+    const f = extractDeterministicFinancials(doc('TIMETECHNO_2026-05-27_OCR'), { periodEndHint: '2026-03-31' });
+    expect(f).toMatchObject({ statementScope: 'CONSOLIDATED', fyRevenue: 6105.2, fyRevenuePrior: 5457.04,
+      fyPat: 468.72, fyPatPrior: 387.94, patAttributable: 131.84, patTotalIncludingMinority: 134.31 });
+  });
+
+  it('reads the same owners basis when the label ends in a period', () => {
+    const f = extractDeterministicFinancials(doc('TIMETECHNO_2025-05-27_OWNERS'), { periodEndHint: '2025-03-31' });
+    expect(f).toMatchObject({ statementScope: 'CONSOLIDATED', fyRevenue: 5457.04, fyPat: 387.94,
+      fyPatPrior: 310.44, patAttributable: 109.52, patTotalIncludingMinority: 111.81 });
+  });
+
   it('GRAVITA (pipes and braces on every cell): revenue and YoY are read', () => {
     const f = extractDeterministicFinancials(doc('GRAVITA_2026-10-27'));
     expect(f).not.toBeNull();
@@ -358,5 +370,47 @@ Net profit for the period 58.30 54.00 43.00
     expect(extractDeterministicFinancials(base).statementScope).toBe('STANDALONE');
     expect(extractDeterministicFinancials(base.replace(' - Standalone', ': Consolidated')).statementScope).toBe('CONSOLIDATED');
     expect(extractDeterministicFinancials(base.replace('Statement of Unaudited Financial Results - Standalone', 'We have reviewed the financial results - Consolidated')).statementScope).toBe('UNKNOWN');
+  });
+});
+
+describe('cumulative EBITDA columns (2 Dec 2026): a misread cost cell or a missed before-exceptional row never becomes a wrong half-year or full-year EBITDA', () => {
+  // CCL consolidated, Rs lakhs, H1 Sep-26 | H1 Sep-25 | FY Mar-26, verified by eye against the PDF text:
+  //   finance costs "546470" (= 5,464.70: the expense lines sum to the printed total 2,13,970.10; cash flow also says 5464.70)
+  //   and "6563162" (= 6,631.62: total expenses 1,96,496.67 minus the other five lines; unrecoverable from the cell itself).
+  //   H1 EBITDA = 27,988.04 + 5,464.70 + 7,948.14 - 837.29 = 40,563.59 lakhs = 405.64 Cr (the parser said 350.99: finance as zero)
+  //   FY26 EBITDA = 46,069.82 + 12,874.99 + 15,192.65 - 843.12 = 73,294.34 lakhs = 732.94 Cr
+  //   The parser said prior-H1 EBITDA 946.16 Cr (65,631.62 finance) against a full year of 732.94: impossible, so it is withheld.
+  it('CCL: half-year finance cost lost from the text layer is the sum of its two quarters; an impossible prior-half cell is withheld', () => {
+    const f = extractDeterministicFinancials(doc('CCL_2026-10-15'));
+    expect(f.statementScope).toBe('CONSOLIDATED');
+    expect(f.ytdMonths).toBe(6);
+    expect(f.ytdEbitda).toBeCloseTo(405.64, 2);
+    expect(f.ytdEbitdaMarginPct).toBeCloseTo(16.82, 2);
+    expect(f.ytdEbitdaPrior).toBeUndefined();
+    expect(f.ytdEbitdaMarginPriorPct).toBeUndefined();
+    expect(f.fyPriorEbitda).toBeCloseTo(732.94, 2);
+  });
+
+  // ELECON consolidated, Rs lakhs, "Pro fit I (Loss) before exceptional item and tax (5+6)": H1 Sep-25 23,964, FY26 47,577.
+  // Exceptional items: +8,047 (H1 Sep-25 gain), -2,130 (FY26 loss). EBITDA is built before them:
+  //   prior H1 = 23,964 + 1,184 + 4,962 - 4,475 = 25,635 lakhs = 256.35 Cr (the parser said 336.82: the one-off gain included)
+  //   FY26 = 47,577 + 2,491 + 10,424 - 8,117 = 52,375 lakhs = 523.75 Cr (the parser said 502.45: the one-off loss included)
+  //   (both include the 61-lakh associate share: its row prints only two cells, so it is not separable; 0.2% of EBITDA)
+  it('ELECON: EBITDA is built on profit BEFORE exceptional items even when OCR splits "Pro fit"', () => {
+    const f = extractDeterministicFinancials(doc('ELECON_2026-10-14'));
+    expect(f.ytdEbitda).toBeCloseTo(257.02, 2);
+    expect(f.ytdEbitdaPrior).toBeCloseTo(256.35, 2);
+    expect(f.ytdEbitdaMarginPriorPct).toBeCloseTo(23.99, 2);
+    expect(f.fyPriorEbitda).toBeCloseTo(523.75, 2);
+  });
+
+  it('a printed dash in a cost row is zero, but a cell rejected as out of scale makes that column\'s EBITDA unknown', () => {
+    const head = 'Statement of Consolidated Financial Results (Rs. in Crores)\nParticulars 30.09.2026 30.06.2026 30.09.2025\nRevenue from operations 100.00 90.00 80.00\nOther income 1.00 1.00 1.00\nTotal income 101.00 91.00 81.00\n';
+    const tail = 'Depreciation and amortisation 2.00 2.00 2.00\nProfit before tax 20.00 18.00 15.00\nProfit for the period 15.00 13.00 11.00\n';
+    const dash = extractDeterministicFinancials(head + 'Finance costs - 1.00 1.00\n' + tail);
+    expect(dash.ebitda).toBeCloseTo(21.0, 2); // 20 + 0 + 2 - 1
+    const garbled = extractDeterministicFinancials(head + 'Finance costs 99999 1.00 1.00\n' + tail);
+    expect(garbled.revenue).toBeCloseTo(100.0, 2);
+    expect(garbled.ebitda).toBeNull();
   });
 });

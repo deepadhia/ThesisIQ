@@ -108,7 +108,7 @@ function priorYearRevenue(statements, fy) {
 export function guidesFromDocuments(documents = []) {
   const guides = [];
   for (const d of documents) {
-    if (d.doc_kind === 'RESULTS' || !['COMPLETE', 'INCOMPLETE'].includes(d.status)) continue;
+    if (d.doc_kind === 'RESULTS' || d.status !== 'COMPLETE') continue;
     const filingFy = fyOfDate(d.filing_date);
     for (const claim of d.claims || []) {
       const g = ledgerClaimToGuide({ ...claim, tier: 'DISCOVERED_CANDIDATE', sourceUrl: claim.sourceUrl || d.source_url }, { currentFy: filingFy });
@@ -173,6 +173,11 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
     }
     const versions = versionsOf(list);
     const original = versions[0], final = versions[versions.length - 1];
+    // The original guide of a year is given by its first quarter (or earlier, in the previous year's last calls). A guide first
+    // seen after 31 July of its year means the original was not captured (outside the history window, or never given): judging
+    // management on that later, better-informed version would flatter it, so it is shown but kept out of the delivery record.
+    const fyStartYear = Number(`20${fy.slice(2)}`) - 1;
+    const originalTiming = original.date <= `${fyStartYear}-07-31` ? 'START_OF_YEAR' : 'FIRST_SEEN_MID_YEAR';
     const fyStatement = statements.find(s => s.fin.fyEnded && fyOfPeriodEnd(s.fin.fyEnded) === fy);
     const onlyStandaloneFy = !fyStatement && filesConsolidated &&
       allStatements.some(s => s.fin.fyEnded && fyOfPeriodEnd(s.fin.fyEnded) === fy && s.fin.statementScope !== 'CONSOLIDATED');
@@ -191,7 +196,7 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
     else if (fyNum < curNum) state = fyStatement ? 'NOT_COMPARABLE' : onlyStandaloneFy ? 'ONLY_STANDALONE_STATEMENT_READ' : 'FULL_YEAR_STATEMENT_NOT_READ';
     else if (fyNum === curNum) state = 'IN_PROGRESS';
     else state = 'FUTURE';
-    tracks.push({ kind, fy, label: KIND_TEXT[kind] || kind, versions,
+    tracks.push({ kind, fy, label: KIND_TEXT[kind] || kind, versions, originalTiming,
       original: { date: original.date, text: band(kind, original.lo, original.hi), quote: original.quote, url: original.url },
       final: { date: final.date, text: band(kind, final.lo, final.hi) },
       raised: versions.filter(v => v.change === 'RAISED').length, cut: versions.filter(v => v.change === 'CUT').length,
@@ -210,7 +215,10 @@ export function deliveryRecord(tracks = []) {
   // The earliest-stated form is the original promise; on the same day the growth form wins.
   const family = t => (t.kind === 'REVENUE_ABS' || t.kind === 'REVENUE_GROWTH' ? 'REVENUE' : t.kind);
   const byPromise = new Map();
-  for (const t of tracks.filter(t => t.outcomeOnOriginal && ['MET', 'PARTIAL', 'MISSED'].includes(t.outcomeOnOriginal.status))) {
+  const outcomes = tracks.filter(t => t.outcomeOnOriginal && ['MET', 'PARTIAL', 'MISSED'].includes(t.outcomeOnOriginal.status));
+  // a guide first seen mid-year is not the original promise: it is shown, but never counted in the delivery record
+  const lateJudged = outcomes.filter(t => t.originalTiming === 'FIRST_SEEN_MID_YEAR').length;
+  for (const t of outcomes.filter(t => t.originalTiming !== 'FIRST_SEEN_MID_YEAR')) {
     const key = `${family(t)}|${t.fy}`, prev = byPromise.get(key);
     if (!prev || t.original.date < prev.original.date || (t.original.date === prev.original.date && t.kind === 'REVENUE_GROWTH')) byPromise.set(key, t);
   }
@@ -227,11 +235,12 @@ export function deliveryRecord(tracks = []) {
     const share = (met + 0.5 * partial) / judged.length;
     label = share >= DELIVERY.deliversShare ? 'DELIVERS_ON_GUIDANCE' : share <= DELIVERY.overPromisesShare ? 'PROMISES_MORE_THAN_DELIVERS' : 'MIXED_DELIVERY';
   } else if (judged.length === 1) label = `ONE_GUIDE_JUDGED_${judged[0].outcomeOnOriginal.status}`;
+  else if (lateJudged) label = 'ONLY_MID_YEAR_GUIDES_JUDGED';
   else if (tracks.length) label = 'NO_FULL_YEAR_GUIDE_JUDGED_YET';
   else label = 'NO_NUMERIC_GUIDANCE_FOUND';
   const corroborated = judged.filter(t => t.evidence?.status === 'CORROBORATED').length;
   const conflicts = tracks.filter(t => t.state === 'STATEMENT_CONFLICT').length;
-  return { label, judged: judged.length, corroborated, conflicts, met, partial, missed, raises, cuts, inProgress: inProgress.length, aheadNow, behindNow };
+  return { label, judged: judged.length, lateJudged, corroborated, conflicts, met, partial, missed, raises, cuts, inProgress: inProgress.length, aheadNow, behindNow };
 }
 
 function coverageOf(documents) {
@@ -240,7 +249,7 @@ function coverageOf(documents) {
   return out;
 }
 
-const DELIVERY_ORDER = ['DELIVERS_ON_GUIDANCE', 'ONE_GUIDE_JUDGED_MET', 'MIXED_DELIVERY', 'ONE_GUIDE_JUDGED_PARTIAL', 'NO_FULL_YEAR_GUIDE_JUDGED_YET', 'ONE_GUIDE_JUDGED_MISSED', 'PROMISES_MORE_THAN_DELIVERS', 'NO_NUMERIC_GUIDANCE_FOUND'];
+const DELIVERY_ORDER = ['DELIVERS_ON_GUIDANCE', 'ONE_GUIDE_JUDGED_MET', 'MIXED_DELIVERY', 'ONE_GUIDE_JUDGED_PARTIAL', 'ONLY_MID_YEAR_GUIDES_JUDGED', 'NO_FULL_YEAR_GUIDE_JUDGED_YET', 'ONE_GUIDE_JUDGED_MISSED', 'PROMISES_MORE_THAN_DELIVERS', 'NO_NUMERIC_GUIDANCE_FOUND'];
 export function buildPortfolioTrajectory({ documents = [], jobs = [], asOf = new Date().toISOString() } = {}) {
   const byTicker = new Map();
   for (const d of documents) (byTicker.get(d.ticker) || byTicker.set(d.ticker, []).get(d.ticker)).push(d);
@@ -271,7 +280,7 @@ export function trajectoryMarkdown(shares = []) {
         : ev.status === 'SINGLE_STATEMENT' ? ' [single statement: no later filing read yet to confirm the figure]' : '';
       const conflict = ev?.status === 'CONFLICT' ? `statement conflict, not judged: ${ev.checks.filter(c => c.diffPct > CORROBORATION_TOLERANCE_PCT)
         .map(c => `${c.field} ${c.value} vs ${c.other} in the ${c.from} filing (${c.diffPct}% apart)`).join('; ')}` : null;
-      const outcome = t.outcomeOnOriginal ? `original guide **${t.outcomeOnOriginal.status}** (${t.outcomeOnOriginal.line})${t.outcomeOnFinal && t.outcomeOnFinal !== t.outcomeOnOriginal ? `; final guide ${t.outcomeOnFinal.status}` : ''}${evText}${ev?.figuresFromOcr ? ' [figures read by OCR]' : ''}` :
+      const outcome = t.outcomeOnOriginal ? `${t.originalTiming === 'FIRST_SEEN_MID_YEAR' ? 'first guide seen mid-year (original not captured; not counted in the record)' : 'original guide'} **${t.outcomeOnOriginal.status}** (${t.outcomeOnOriginal.line})${t.outcomeOnFinal && t.outcomeOnFinal !== t.outcomeOnOriginal ? `; final guide ${t.outcomeOnFinal.status}` : ''}${evText}${ev?.figuresFromOcr ? ' [figures read by OCR]' : ''}` :
         conflict || (t.pacing.length
           ? (t.state === 'IN_PROGRESS' ? `in progress: ${t.pacing[t.pacing.length - 1].line}`
             : `${t.state.replace(/_/g, ' ').toLowerCase()}; last in-year reading (${t.pacing[t.pacing.length - 1].ytd}): ${t.pacing[t.pacing.length - 1].line}`)

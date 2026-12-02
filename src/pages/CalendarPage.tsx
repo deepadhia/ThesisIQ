@@ -1,5 +1,5 @@
-import { DashboardLayout } from "@/components/DashboardLayout";
-import { useStocks } from "@/hooks/useStocks";
+import { useCalendar } from "@/api/dashboard";
+
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,8 @@ const urgencyColors = {
 };
 
 export default function CalendarPage() {
-  const { data: stocks } = useStocks();
+  const { data: calendar } = useCalendar();
+  const stocks = calendar?.stocks.map((s) => ({ id: s.ticker, ticker: s.ticker, company_name: s.companyName, sector: null, category: s.category ?? "", next_results_date: s.nextResultsDate ?? null }));
   const navigate = useNavigate();
   const [currentMonth, setCurrentMonth] = useState(new Date());
 
@@ -78,7 +79,7 @@ export default function CalendarPage() {
   const criticalCount = upcoming.filter(s => s.countdown.urgency === "critical").length;
 
   return (
-    <DashboardLayout>
+    <>
       <div className="space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">
@@ -245,6 +246,6 @@ export default function CalendarPage() {
           </div>
         </div>
       </div>
-    </DashboardLayout>
+    </>
   );
 }

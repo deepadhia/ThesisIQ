@@ -1,0 +1,74 @@
+TIME TECHNOPLAST LTD.
+STATEMENT OF CONSOLIDATED AUDITED FINANCIAL RESULTS FOR THE QUARTER & YEAR ENDED 31ST MARCH , 2026
+( ₹ in Lakhs)
+Sr. No. Particulars 31.03.2026 (Audited) 31.12.2025 (Unaudited) 31.03.2025 (Audited) 31.03.2026 (Audited) 31.03.2025 (Audited)
+1 Income 
+a Revenue from Operations 1,67,667 1,56,477 1,46,874 6,10,520 5,45,704
+b Other Income 489 229 208 920 527
+ Total Income ( a+b ) 1,68,156 1,56,706 1,47,082 6,11,440 5,46,231
+2 Expenditure :- 
+a Cost of Materials Consumed 1,24,937 1,12,090 1,03,080 4,41,529 3,88,878
+b Change in inventories of finished goods &, work-in-progress (5,169) (806) 602 (5,809) (281)
+c Employees Benefits Expenses 8,542 7,741 7,183 30,336 26,519
+d Finance Costs 1,763 1,883 2,203 7,978 9,153
+e Depreciation and amortisation expense 4,699 4,598 4,403 18,333 16,967
+f Other Expenses 15,256 14,101 14,642 55,251 52,093
+ Total Expenditure 1,50,027 1,39,607 1,32,114 5,47,618 4,93,329
+3 Profit before Exceptional Items & tax (1-2) 18,129 17,099 14,968 63,822 52,902
+4 Exceptional Items - - - - -
+5 Profit Before Tax (3+4) 18,129 17,099 14,968 63,822 52,902
+6 Tax Expenses 4,698 4,247 3,787 16,161 13,458
+7 Net Profit After Tax (5-6) 13,431 12,852 11,181 47,661 39,445
+8 Extraordinary Item (Net of Tax Expenses) - - - - -
+9 Net Profit For the period (7 + 8) 13,431 12,852 11,181 47,661 39,445
+10 Other Comprehensive Income (Net of Tax) 318 122 172 394 129
+11 Total Comprehensive Income (9+10) 13,749 12,974 11,353 48,056 39,574
+12 Net Profit attributable to 
+ Owners 13,184 12,634 10,952 46,872 38,794
+ Non Controlling Interests 247 218 230 789 650
+ 13,431 12,852 11,181 47,661 39,445
+ Other Comprehensive Income attributable to 
+ Owners 318 122 175 393 132
+ Non Controlling Interests 1 - (3) 1 (3)
+ 318 122 172 394 129
+ Total Comprehensive Income attributable to 
+ Owners 13,502 12,756 11,126 47,266 38,926
+ Non Controlling Interests 248 218 227 790 648
+ 13,749 12,974 11,353 48,056 39,574
+13 Paid -up equity share capital (Face Value of ₹ 1/- each) 4,936 4,936 2,269 4,936 2,269
+14 Other Equity (excluding Revaluation Reserve) 4,03,894 2,86,945
+15 Earnings Per Share ( EPS )- ₹ 
+a Earning Per Share- Basic 2.67 2.75 2.41 9.99 8.55
+b Earning Per Share- Diluted 2.67 2.75 2.41 9.99 8.55
+
+TIME TECHNOPLAST LTD.
+STATEMENT OF STANDALONE AUDITED FINANCIAL RESULTS FOR THE QUARTER & YEAR ENDED 31ST MARCH, 2026
+( ₹ in Lakhs)
+Sr. No. Particulars 31.03.2026 (Audited) 31.12.2025 (Unaudited) 31.03.2025 (Audited) 31.03.2026 (Audited) 31.03.2025 (Audited)
+1 Income 
+a Revenue from Operations 80,859 68,963 71,233 2,88,042 2,66,267
+b Other Income 2,324 57 3 3,485 775
+ Total Income ( a+b ) 83,183 69,020 71,236 2,91,527 2,67,042
+2 Expenditure 
+a Cost of Materials Consumed 63,403 48,341 51,372 2,08,710 1,88,130
+b Change in inventories of finished goods &, work-in-progress (4,719) (524) (1,576) (4,548) (921)
+c Employees Benefits Expenses 4,370 3,512 3,641 14,375 13,495
+d Finance Costs 1,134 1,298 1,375 5,134 5,619
+e Depreciation and amortisation expense 2,408 2,588 2,750 10,050 10,584
+f Other Expenses 8,158 7,058 7,011 28,994 26,761
+ Total Expenditure 74,754 62,273 64,573 2,62,715 2,43,668
+3 Profit before Exceptional Items & tax (1-2) 8,429 6,747 6,663 28,812 23,374
+4 Exceptional Items - - - - -
+5 Profit Before Tax (3+4) 8,429 6,747 6,663 28,812 23,374
+6 Tax Expenses 2,028 1,643 1,660 7,005 5,941
+7 Profit After Tax (5-6) 6,401 5,104 5,003 21,807 17,433
+8 Other Comprehensive Income (Net of Tax) 
+ Items that will not be reclassified subsequently to Profit or Loss 
+a Remeasurement of net defined benefit plans 21 - 35 21 35
+ Total Other comprehensive Income 21 - 35 21 35
+9 Total Comprehensive Income (7 + 8) 6,423 5,104 5,038 21,828 17,468
+10 Paid -up equity share capital (Face Value of ₹ 1/- each) 4,936 4,936 2,269 4,936 2,269
+11 Other Equity (excluding Revaluation Reserve) 2,79,151 1,87,427
+12 Earnings Per Share ( EPS )- ₹ 
+a Earning Per Share- Basic 1.30 1.11 1.10 4.65 3.84
+b Earning Per Share- Diluted 1.30 1.11 1.10 4.65 3.84

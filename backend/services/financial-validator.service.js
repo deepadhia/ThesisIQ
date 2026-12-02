@@ -44,7 +44,9 @@ const TOTAL_INCOME_ROW = /^\W*(?:[ivx]+\.?\s+|\d+\.?\s+|[a-z]\)\s+)?total\s+inco
 // "ProfiU(Loss ) before Tax": OCR turns the "t" of Profit into other letters and spaces the closing bracket, so the word is
 // "prof" plus up to three characters and a bracket may be preceded by a space.
 const PBT_ROW = /(?:prof\w{0,3}|p,\s*·?olil)\s*(?:[/Il1|]\s*\(?\s*lo(?:ss|[,.]s)\s*\)?\s*)?\(?(?:lo(?:ss|[,.]s)\s*\)?\s*)?before\s+(?:tax|share\s+of)/i;
-const PBT_BEFORE_EXC_ROW = /profit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?\s*)?before\s+exceptional/i;
+// "Pro fit I (Loss) before exceptional item and tax" (ELECON's OCR splits the word): missing this row made the parser fall back to
+// profit AFTER exceptional items, so a one-off gain or loss was counted as EBITDA.
+const PBT_BEFORE_EXC_ROW = /pro\s?fit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?\s*)?before\s+exceptional/i;
 const PAT_ROW = /(?:net\s+)?profit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?\s*)?(?:\(\s*loss\s*\)\s*)?(?:after\s+tax\s+)?for\s+the\s+(?:period|quarter|year|half)|(?:net\s+)?profit\s+after\s+tax|(?:net\s+)?prof\w{0,3}\s*[/(]*\s*lo(?:ss|[,.]s)\s*\)?\s*after\s+tax|^\W*(?:[ivx]+\.?\s+|\d+\.?\s+)?profit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?)?\s*(?:\(\s*loss\s*\)\s*)?for\s+the/i;
 const PAT_EXCLUDE = /before|comprehensive|attributable|per\s+share|margin|from\s+discontinued|share\s+of/i;
 // "Fi nance costs": a stray space inside the word is a common PDF text-layer glitch.
@@ -553,7 +555,9 @@ function locateBlocks(lines, declaredUnit = null) {
             // A "...comprehensive income attributable to:" heading starts a different split (OCI / total comprehensive income):
             // its owners' row is not the profit. When the profit's own owners' row is unreadable, no owners' row is better than that one.
             if (j > i && /comprehensive/i.test(lines[j])) break;
-            if (OWNERS_ROW.test(lines[j])) {
+            // Some statements label the first attribution row simply "Owners".
+            const bareOwners = j === i + 1 && /^\s*owners[.:]?\s+(?=[\d(-])/i.test(lines[j]);
+            if (OWNERS_ROW.test(lines[j]) || bareOwners) {
               const row = parseRow(lines[j], cols);
               if (row && row.values.length === cols) { owners = { idx: j, row }; break; }
             }
@@ -580,6 +584,14 @@ function locateBlocks(lines, declaredUnit = null) {
       if (!sameScale) ownersValues = null;
     }
 
+    // A cell that inScale blanked was READ but is wrong, which is not the same as a printed dash (zero). Remember which, so EBITDA
+    // treats a blanked cost cell as unknown instead of as zero (CCL H1 finance cost "546470" was blanked and EBITDA lost ₹54.6 Cr).
+    const misread = (found, kept) => (found && kept ? kept.map((v, i) => v === null && found.row.values[i] !== null) : null);
+    const finKept = inScale(fin?.row);
+    const depKept = inScale(dep?.row);
+    const otherIncomeUsed = otherIncome && (!totalIncome || otherIncome.idx < totalIncome.idx);
+    const otherIncomeKept = otherIncomeUsed ? inScale(otherIncome.row) : null;
+
     const isFull = Boolean(dep || fin) && Boolean(pat || pbt);
     blocks.push({
       anchorIdx: idx,
@@ -590,9 +602,10 @@ function locateBlocks(lines, declaredUnit = null) {
       pbtBefore: inScale(pbtBefore?.row),
       pat: patValues,
       owners: ownersValues,
-      fin: inScale(fin?.row),
-      dep: inScale(dep?.row),
-      otherIncome: otherIncome && (!totalIncome || otherIncome.idx < totalIncome.idx) ? inScale(otherIncome.row) : null,
+      fin: finKept,
+      dep: depKept,
+      otherIncome: otherIncomeKept,
+      misread: { fin: misread(fin, finKept), dep: misread(dep, depKept), otherIncome: otherIncomeUsed ? misread(otherIncome, otherIncomeKept) : null },
       associate: associate ? inScale(associate.row) : null,
       // revenue, other income and total income on consecutive lines: only then is "revenue + other income = total income" a fact
       // (another income line between them, e.g. "other operating revenue", makes the sum differ legitimately).
@@ -796,6 +809,37 @@ function cumulativeColumns(primary, quarterEnded, periodEndHint = null) {
   return { ytdMonths, hasFyPrior: primary.cols === 6 };
 }
 
+/**
+ * Arithmetic the cumulative columns of a cost row must obey (finance costs, depreciation, other income: never negative), checked
+ * before any year-to-date or full-year EBITDA is built from them. Mutates the block:
+ *  - six-month column = the two quarters printed beside it. A cell lost from the text layer is filled from them; a cell that
+ *    disagrees with them is marked misread (which of the three is wrong is unknown).
+ *  - a prior year-to-date cell can never exceed the prior full year (CCL: H1 finance cost read 65,631.62 against a year of 12,874.99,
+ *    which made prior-H1 EBITDA ₹946 Cr against a full year of ₹733 Cr).
+ *  - a full-year cell can never be below its own quarter (March layout: column 3 holds Q4, column 4 the year before's Q4).
+ */
+function checkCumulativeCostCells(primary, cumulative) {
+  for (const key of ["fin", "dep", "otherIncome"]) {
+    const v = primary[key];
+    if (!v || v.length !== primary.cols) continue;
+    if (!primary.misread) primary.misread = {};
+    if (!primary.misread[key]) primary.misread[key] = v.map(() => false);
+    const bad = primary.misread[key];
+    const known = (i) => v[i] !== null && v[i] !== undefined && !bad[i] && v[i] >= 0;
+    if (cumulative.fullYear) {
+      if (known(3) && known(0) && v[3] < v[0] - 0.01) bad[3] = true;
+      if (known(4) && known(2) && v[4] < v[2] - 0.01) bad[4] = true;
+      continue;
+    }
+    if (cumulative.ytdMonths === 6 && known(0) && known(1)) {
+      const sum = round2(v[0] + v[1]);
+      if (bad[3]) { v[3] = sum; bad[3] = false; }
+      else if (known(3) && Math.abs(v[3] - sum) > Math.max(0.01 * sum, 0.05)) bad[3] = true;
+    }
+    if (cumulative.hasFyPrior && known(4) && known(5) && v[4] > v[5] + 0.01) bad[4] = true;
+  }
+}
+
 function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) {
   const f = primary.unit.factor;
   const { yoyIdx, qoqIdx } = primary.colMap;
@@ -879,8 +923,11 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
   // EBITDA = PBT before exceptional items + finance costs + depreciation - OTHER INCOME (needs a depreciation row).
   // Other income (treasury, interest, FX gains) is not operating profit; companies report EBITDA without it (Transrail 237.9,
   // Jyoti 131.33 for Q2 FY27). When a statement shows no readable other-income row the figure is the older, inclusive one.
+  const isMisread = (key, idx) => Boolean(primary.misread?.[key]?.[idx]);
   const ebitdaFor = (idx) => {
     if (idx === null || idx === undefined || !primary.dep) return null;
+    // a cost or other-income cell that was read but rejected is unknown: an EBITDA built with it as zero is wrong, so none is given
+    if (isMisread("fin", idx) || isMisread("dep", idx) || isMisread("otherIncome", idx)) return null;
     const pbtBase = primary.pbtBefore ? primary.pbtBefore[idx] : (primary.pbt ? primary.pbt[idx] : null);
     if (pbtBase === null || pbtBase === undefined) return null;
     const finV = primary.fin ? (primary.fin[idx] ?? 0) : 0;
@@ -916,6 +963,7 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
   // Cumulative columns for GUIDANCE PACING and for the full-year outcome (fulfilment of last year's guidance). Reported only when the
   // arithmetic of the columns holds; otherwise every cumulative field is absent.
   const cumulative = cumulativeColumns(primary, result.quarterEnded, periodEndHint);
+  if (cumulative) checkCumulativeCostCells(primary, cumulative);
   if (cumulative && incomeIdentity(3) !== false) {
     const patCum = primary.owners || primary.pat;
     const rev = (i) => scaled(primary.revenue, i, f);

@@ -421,3 +421,61 @@ describe('OpenRouter: Grok models are admitted and ranked first (the analyst key
     expect(rankCandidates('openrouter', ['meta-llama/llama-3.3-70b-instruct', 'x-ai/grok-4-fast', 'qwen/qwen-2.5-72b-instruct'])[0]).toBe('x-ai/grok-4-fast');
   });
 });
+
+describe('Cerebras and Mistral (free capacity added 2 Dec 2026): discovered like the others, no model name at a call site', () => {
+  // Synthetic bodies in each API's /models shape (no key was available to capture real ones when this was added).
+  const mistralBody = { object: 'list', data: [
+    { id: 'mistral-small-2506', capabilities: { completion_chat: true } },
+    { id: 'mistral-large-latest', capabilities: { completion_chat: true } },
+    { id: 'mistral-small-latest', capabilities: { completion_chat: true } },
+    { id: 'mistral-medium-latest', capabilities: { completion_chat: true } },
+    { id: 'magistral-medium-latest', capabilities: { completion_chat: true } },
+    { id: 'codestral-latest', capabilities: { completion_chat: true } },
+    { id: 'pixtral-large-latest', capabilities: { completion_chat: true } },
+    { id: 'ministral-8b-latest', capabilities: { completion_chat: true } },
+    { id: 'mistral-embed', capabilities: { completion_chat: false } },
+    { id: 'mistral-ocr-latest', capabilities: { completion_chat: false } },
+    { id: 'mistral-moderation-latest', capabilities: { completion_chat: false } }
+  ] };
+  const cerebrasBody = { object: 'list', data: ['llama3.1-8b', 'gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'qwen-3-235b-a22b-thinking-2507',
+    'llama-4-scout-17b-16e-instruct', 'zai-glm-4.6'].map((id) => ({ id, object: 'model' })) };
+
+  it('Mistral: only the -latest aliases of small / medium / large, fastest first; reasoning, code, vision, small and non-chat models are out', () => {
+    expect(parseModelList('mistral', mistralBody).map((m) => m.id)).not.toContain('mistral-embed');
+    expect(selectCandidates('mistral', mistralBody)).toEqual(['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest']);
+  });
+
+  it('Cerebras: small (8B) and "thinking" models are out, larger models first', () => {
+    expect(selectCandidates('cerebras', cerebrasBody)).toEqual(['qwen-3-235b-a22b-instruct-2507', 'gpt-oss-120b', 'llama-4-scout-17b-16e-instruct', 'zai-glm-4.6']);
+  });
+
+  it('a refresh discovers both, and the chain puts them after Groq / Gemini and before the paid OpenRouter and NIM', async () => {
+    const f = vi.fn(async (url, init = {}) => {
+      const u = String(url);
+      if (!init.method || init.method === 'GET') return ok(u.includes('mistral.ai') ? mistralBody : u.includes('cerebras.ai') ? cerebrasBody : u.includes('groq') ? groqBody : geminiBody);
+      return chatOk();
+    });
+    const reg = await refreshModelRegistry({ keys: { mistralKey: 'mk', cerebrasKey: 'ck' }, fetchImpl: f, store: memoryStore(), now: new Date('2026-12-02T10:00:00Z') });
+    expect(reg.providers.mistral.map((m) => m.model)).toEqual(['mistral-small-latest', 'mistral-medium-latest']);
+    expect(reg.providers.cerebras.map((m) => m.model)).toEqual(['qwen-3-235b-a22b-instruct-2507', 'gpt-oss-120b', 'llama-4-scout-17b-16e-instruct']);
+    const gptOssProbe = f.mock.calls.map((c) => c[1]?.body && JSON.parse(c[1].body)).find((b) => b?.model === 'gpt-oss-120b');
+    expect(gptOssProbe.reasoning_effort).toBe('low');
+    for (const call of f.mock.calls) expect(String(call[1]?.body || '')).not.toMatch(/\bmk\b|\bck\b/);   // keys only in the header
+
+    const chain = buildProviders({ groqKey: 'g', geminiKey: 'm', openrouterKey: 'or', nvidiaKey: 'n', mistralKey: 'mk', cerebrasKey: 'ck', registry: reg });
+    const kinds = chain.map((p) => (p.url.includes('cerebras.ai') ? 'cerebras' : p.url.includes('mistral.ai') ? 'mistral' : p.url.includes('openrouter') ? 'openrouter'
+      : p.url.includes('nvidia') ? 'nim' : 'groq/gemini'));
+    const last = (k) => kinds.lastIndexOf(k);
+    const first = (k) => kinds.indexOf(k);
+    expect(last('groq/gemini')).toBeLessThan(first('cerebras'));
+    expect(last('cerebras')).toBeLessThan(first('mistral'));
+    expect(last('mistral')).toBeLessThan(first('openrouter'));
+    expect(last('openrouter')).toBeLessThan(first('nim'));
+    expect(chain.find((p) => p.model === 'mistral-small-latest').key).toBe('mk');
+  });
+
+  it('without a key neither provider appears (both are optional)', () => {
+    const chain = buildProviders({ groqKey: 'g', geminiKey: 'm' });
+    expect(chain.some((p) => /cerebras\.ai|mistral\.ai/.test(p.url))).toBe(false);
+  });
+});

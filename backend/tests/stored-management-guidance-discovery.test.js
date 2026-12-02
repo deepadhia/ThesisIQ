@@ -34,8 +34,10 @@ describe('stored management-guidance source selection', () => {
     const extract = vi.fn(async url => url === row.source_url ? cover : 'Management: We target 20% growth in FY27.');
     const result = await discoverStoredManagementGuidance({ database: database([row]), extract,
       callLlm: async () => JSON.stringify({ claims: [] }), ticker: 'EXAMPLE' });
-    expect(result.sources[0]).toMatchObject({ status: 'COMPLETE', sourceStatus: 'LINKED_CHILD_NEEDS_REVIEW' });
-    expect(result.importInput.sources[0].sourceUrl).toBe(child);
+    expect(result.sources[0]).toMatchObject({ status: 'INCOMPLETE', sourceStatus: 'LINKED_CHILD_NEEDS_REVIEW', accepted: 0 });
+    expect(result.sources[0].error).toMatch(/possible forward target/i);
+    expect(result.sources[0].input.sources[0].sourceUrl).toBe(child);
+    expect(result.importInput.sources).toEqual([]);
     expect(extract).toHaveBeenCalledTimes(2);
   });
 });

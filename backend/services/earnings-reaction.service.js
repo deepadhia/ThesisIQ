@@ -90,6 +90,9 @@ export function parseReactionChart(data, expectedSymbol) {
   const adj = r.indicators?.adjclose?.[0]?.adjclose;
   if (!Array.isArray(adj)) throw new Error('Adjusted price history missing');
   const bars = (r.timestamp || []).map((t, i) => ({ date: indiaDate(new Date(t * 1000)), open: q?.open?.[i], high: q?.high?.[i], low: q?.low?.[i], close: q?.close?.[i], adjustedClose: adj[i], volume: q?.volume?.[i] }));
+  // The provider lists the latest session before it is final with a null close (seen after midnight IST): that trailing,
+  // unfinished bar is dropped. A missing close anywhere else is still invalid history and fails closed below.
+  while (bars.length && !(bars[bars.length - 1].close > 0 && bars[bars.length - 1].adjustedClose > 0)) bars.pop();
   validateBars(bars);
   if (!bars.length) throw new Error('History empty');
   return { symbol: r.meta.symbol, bars, corporateActions: r.events || {}, source: 'YAHOO_CHART_ADJUSTED', adjustmentBasis: 'PROVIDER_ADJUSTED_CLOSE' };

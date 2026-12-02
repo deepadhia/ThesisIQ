@@ -1,14 +1,8 @@
 import express from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
-import fs from "node:fs";
-import path from "node:path";
-import { getDataDir } from "./config/dataDir.js";
-import { isDriveConfigured, getDriveClient } from "./services/drive.service.js";
-import { pool } from "./db/pool.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { stocksRouter } from "./routes/stocks.routes.js";
-import { transcriptsRouter } from "./routes/transcripts.routes.js";
 import { proxyRouter } from "./routes/proxy.routes.js";
 import { priceRouter } from "./routes/price.routes.js";
 import { financialsRouter } from "./routes/financials.routes.js";
@@ -16,13 +10,11 @@ import {
   loginHandler,
   logoutHandler,
   meHandler,
-  driveStartHandler,
-  driveCallbackHandler,
 } from "./routes/auth.routes.js";
-import { geminiRouter } from "./routes/gemini.routes.js";
 import { marketRouter } from "./routes/market.routes.js";
 import { requireAuth } from "./middleware/requireAuth.js";
 import { xbrlRouter } from "./routes/xbrl.routes.js";
+import { dashboardRouter } from "./routes/dashboard.routes.js";
 
 export const app = express();
 
@@ -31,18 +23,27 @@ const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:8080")
   .split(",")
   .map((url) => url.trim().replace(/\/$/, ""));
 
+/**
+ * Which browser origins may call the API WITH the session cookie. The cookie is SameSite=None in production, so an allowed
+ * origin can act as the logged-in user: only the exact FRONTEND_URL list, plus (optionally) this project's own Vercel preview
+ * deployments named by CORS_VERCEL_PREVIEW_PREFIX (e.g. "thesisiq-" allows https://thesisiq-<anything>.vercel.app).
+ * "Any *.vercel.app" was allowed before 2 Dec 2026: anyone can host a page there.
+ */
+export function isAllowedOrigin(origin, { allowed = allowedOrigins, previewPrefix = process.env.CORS_VERCEL_PREVIEW_PREFIX } = {}) {
+  if (!origin) return true;   // same-origin, curl, server-to-server: no browser cookie is being lent to a third party
+  if (allowed.includes(origin)) return true;
+  const prefix = String(previewPrefix || "").trim().toLowerCase();
+  if (/^[a-z0-9][a-z0-9-]{2,}$/.test(prefix)) {
+    const escaped = prefix.replace(/[-]/g, "\\-");
+    return new RegExp(`^https://${escaped}[a-z0-9-]*\\.vercel\\.app$`).test(origin);
+  }
+  return false;
+}
+
 const corsOptions = {
   origin: function (origin, callback) {
-    // allow requests with no origin (like mobile apps or curl requests)
-    if (!origin) return callback(null, true);
-    // flexibly allow any vercel preview deployment or explicitly allowed origins
-    if (origin.endsWith(".vercel.app") || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    // Log CORS failures to help debug
-    console.warn(
-      `CORS blocked for origin: ${origin}. Expected one of: ${allowedOrigins.join(", ")} or any .vercel.app domain`,
-    );
+    if (isAllowedOrigin(origin)) return callback(null, true);
+    console.warn(`CORS blocked for origin: ${origin}. Allowed: ${allowedOrigins.join(", ")}${process.env.CORS_VERCEL_PREVIEW_PREFIX ? ` and https://${process.env.CORS_VERCEL_PREVIEW_PREFIX}*.vercel.app` : ""}`);
     return callback(new Error("Not allowed by CORS"));
   },
   credentials: true,
@@ -59,78 +60,14 @@ app.post("/api/auth/login", loginHandler);
 app.post("/api/auth/logout", logoutHandler);
 app.get("/api/auth/me", meHandler);
 
-// Google redirects here (must stay public)
-app.get("/api/auth/drive/callback", driveCallbackHandler);
-
 // --- Protected (JWT cookie or Bearer) ---
 app.use(requireAuth);
 
-app.get("/api/auth/drive/start", driveStartHandler);
-
-// Static files for downloaded PDFs, with a dynamic fallback to Google Drive if missing locally
-app.get("/files/:symbol/:quarter/:filename", async (req, res, next) => {
-  const { symbol, quarter, filename } = req.params;
-  const baseDir = path.resolve(getDataDir());
-  const filePath = path.resolve(baseDir, symbol, quarter, filename);
-
-  if (!filePath.startsWith(baseDir + path.sep)) {
-    return res.status(400).json({ ok: false, error: "Invalid file path" });
-  }
-
-  if (fs.existsSync(filePath)) {
-    return res.sendFile(filePath);
-  }
-
-  // If missing locally, try to stream from Google Drive
-  try {
-    const normalizedSymbol = String(symbol).toUpperCase();
-    const linksRes = await pool.query(
-      "SELECT drive_file_id FROM filing_drive_links WHERE symbol = $1 AND quarter = $2 AND filename = $3",
-      [normalizedSymbol, quarter, filename],
-    );
-    const driveFileId = linksRes.rows[0]?.drive_file_id;
-
-    if (driveFileId && isDriveConfigured()) {
-      const drive = await getDriveClient();
-      console.log(
-        `[files API] Streaming ${symbol}/${quarter}/${filename} from Google Drive ID: ${driveFileId}`,
-      );
-      const driveRes = await drive.files.get(
-        { fileId: driveFileId, alt: "media" },
-        { responseType: "stream" },
-      );
-      res.setHeader(
-        "Content-Type",
-        filename.toLowerCase().endsWith(".xml")
-          ? "text/xml"
-          : "application/pdf",
-      );
-      const safeFilename = path.basename(filename).replace(/["\\\r\n]/g, "_");
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="${safeFilename}"`,
-      );
-      driveRes.data.pipe(res);
-      return;
-    }
-  } catch (err) {
-    console.error(
-      `[files API] Error fetching ${symbol}/${quarter}/${filename} from Google Drive:`,
-      err.message,
-    );
-  }
-
-  // Fall back to express.static (which will send 404)
-  next();
-});
-
-app.use("/files", express.static(getDataDir()));
 
 app.use(proxyRouter);
 app.use(marketRouter);
 app.use(priceRouter);
 app.use(financialsRouter);
 app.use(stocksRouter);
-app.use(transcriptsRouter);
-app.use(geminiRouter);
 app.use(xbrlRouter);
+app.use(dashboardRouter);   // admin dashboard read model (behind requireAuth above)
