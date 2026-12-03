@@ -1,3 +1,5 @@
+import { guidanceMeasureMatchesUnit } from './management-guidance-ledger.service.js';
+
 const PERIOD = '(?:Q[1-4]|H[12])\\s*FY\\s*\\d{2,4}';
 const number = '(\\d+(?:,\\d+)*(?:\\.\\d+)?)';
 const tableHeader = new RegExp('^(' + PERIOD + ')\\s+(' + PERIOD + ')\\s+YoY$', 'i');
@@ -177,7 +179,8 @@ function guidanceLeads(documents) {
         !/^https:\/\//i.test(doc.source_url || '') || !Array.isArray(doc.claims)) continue;
     for (const claim of doc.claims) {
       if (!['MANAGEMENT', 'ISSUER'].includes(claim.speakerRole) || !claim.sourceQuote ||
-          ![claim.targetLow, claim.targetHigh].some(Number.isFinite)) continue;
+          ![claim.targetLow, claim.targetHigh].some(Number.isFinite) ||
+          !guidanceMeasureMatchesUnit(claim.metricKey, claim.unit)) continue;
       if (!isOperatingGuidanceMetric(claim.metricKey, claim.accountingScope, claim.businessScope)) continue;
       const key = [claim.metricKey, claim.businessScope, claim.accountingScope, claim.targetPeriod, claim.unit,
         claim.targetLow, claim.targetHigh, claim.comparison, claim.modality].join('|').toLowerCase();

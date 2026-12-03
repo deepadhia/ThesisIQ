@@ -22,6 +22,16 @@ describe('source-linked management credibility ledger', () => {
     expect(() => prepareManagementGuidanceClaim({ ...base, sourceQuote: 'We will triple earnings next quarter.' })).toThrow(/source quote/i);
     expect(() => prepareManagementGuidanceClaim({ ...base, businessScope: '' })).toThrow(/business scope/i);
   });
+  it('rejects a time window as a revenue magnitude and preserves explicit lead-time targets', () => {
+    const sourceQuote = 'And particularly formulation business will show greater visibility in the next 12 to 15 months, yes.';
+    const claim = { ...base, sourceText: sourceQuote, sourceQuote, targetPeriod: 'next 12 to 15 months',
+      metricKey: 'revenue', businessScope: 'Formulations', accountingScope: 'SEGMENT',
+      unit: 'MONTHS', comparison: 'RANGE', targetLow: 12, targetHigh: 15 };
+    expect(() => prepareManagementGuidanceClaim(claim)).toThrow(/unit/i);
+    const leadTime = 'We plan to reduce the product delivery lead time to 12 to 15 days.';
+    expect(prepareManagementGuidanceClaim({ ...claim, sourceText: leadTime, sourceQuote: leadTime,
+      metricKey: 'DELIVERY_LEAD_TIME', unit: 'DAYS' }).unit).toBe('DAYS');
+  });
   it('scores a due original guide only against an exact matching metric, scope, basis and period', () => {
     const claim = prepareManagementGuidanceClaim(base);
     const outcome = verifiedOutcome(claim, 22);

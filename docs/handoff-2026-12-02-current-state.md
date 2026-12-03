@@ -2,6 +2,22 @@
 
 Start with the deployment update and forward-looking acceptance checks below. Section 10 records the TIMETECHNO FY25/FY26 pilot. Sections 1–9 record earlier state. See `docs/pilots/timetechno-two-year-history-2026-12-02.md`, `docs/conviction-history-implementation-plan-2026-12-01.md` and `.agents/AGENTS.md`.
 
+## 3 December XBRL pilot and unit-guard follow-up
+
+Shared Supabase now contains both source-validated TIMETECHNO September-quarter NSE XBRL rows, for 2025 and 2026. The read model was replayed against the stored rows and returns September 2026 consolidated operations revenue of ₹1,994.19 crore and owners' PAT of ₹146.13 crore, up 26.59% year over year. It links the current and prior-year profit filings. Other shares' XBRL imports are outside this pilot.
+
+The follow-up filters stored and newly extracted time windows presented as financial amounts. Backend lint and 64 focused tests passed. The Himadri 70,000 MTPA expansion has source-linked scheduled and actual dates in the recovery report. Morepen's original formulation-only growth outlook needs an outcome on the same scope. A later FY26 call discussed formulation and OTC together, which is a different measure. Neither item was added as a scored outcome in this pass.
+
+## 3 December production checkpoint, 8:32 PM IST
+
+Oracle is on `f78e001`. The 8:25 PM IST scan completed for 20 shares with zero NSE or BSE fetch errors. The overnight history job is scheduled. The deployed Render and Vercel revisions for the new dashboard views have yet to be verified.
+
+The integrated-results evidence migration is recorded in shared Supabase. The new table has zero imported rows. The source audit locates consolidated revenue for 156 of 160 FY25–FY26 reporting slots, including three comparative PDFs that still need a historical ingestion path. JSLL's remaining four slots are from standalone half-yearly FY25 reporting.
+
+Oracle's dated NSE archive request returned HTTP 403. The same scoped recovery run from the workstation saved 309 HSCL and 254 MOREPENLAB NSE announcements into shared Supabase. The BSE archive returned HTTP 400. The subsequent four-document Oracle AI pass recovered transient 429 and 503 responses through failover. The stored history has 181 pending documents across tracked jobs, including 56 for HSCL and 27 for MOREPENLAB. These job counts cover imported filings and include notices and duplicates.
+
+TIMETECHNO remains the only share with reviewed, scored delivery in the ledger. Its two original ROCE targets have one met and one missed outcome. The Morepen replay found two candidates that treated a 12–15 month window as a revenue magnitude. The local, uncommitted unit guard suppresses both and preserves the separately stated 2.5–3× formulation growth outlook. Backend lint and 64 focused tests passed. Before wider rollout, deploy the guard, finish the two-share extraction review, import the validated XBRL samples and confirm the live dashboard source links.
+
 ## 3 December credibility and growth outlook update
 
 The Portfolio now exposes reviewed delivery counts, unresolved due promises and review candidates separately from the automated guidance result. A conflicting pair of reviewed outcomes stays unresolved. Outcomes must cover the exact original reporting period, come from a later, separate filing and be reviewed by the dashboard cutoff. The automatic historical trajectory uses the guide actually published by each result's filing time. An explicit analyst or moderator turn cannot be promoted into a management commitment by the offline extractor. Claims remain scoped by metric, business, unit and period.

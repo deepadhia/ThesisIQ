@@ -23,6 +23,14 @@ export function validGuidanceDate(value) {
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
+/** A period may qualify a financial target, but time is not the magnitude of the financial metric. */
+export function guidanceMeasureMatchesUnit(metric, unit) {
+  if (!/^(?:days?|weeks?|months?|quarters?|years?)$/i.test(String(unit || '').trim())) return true;
+  const label = String(metric || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^a-z0-9]+/gi, ' ');
+  return !/\b(?:revenue|sales|turnover|ebitda|profit|pat|eps|margin)\b/i.test(label) ||
+    /\b(?:time|timing|duration|timeline|deadline|cycle)\b/i.test(label);
+}
+
 /** Validate a candidate against the source bytes before it is eligible for the ledger. Never infer missing scope. */
 export function prepareManagementGuidanceClaim(candidate) {
   const c = candidate || {};
@@ -39,6 +47,7 @@ export function prepareManagementGuidanceClaim(candidate) {
   const accountingScope = required(c.accountingScope, 'Accounting scope');
   const targetPeriod = required(c.targetPeriod, 'Target period');
   const unit = required(c.unit, 'Unit');
+  if (!guidanceMeasureMatchesUnit(metricKey, unit)) throw new Error('Target unit does not match the financial metric');
   const comparison = required(c.comparison, 'Comparison');
   const modality = required(c.modality, 'Modality');
   if (!['CONSOLIDATED', 'STANDALONE', 'SEGMENT', 'UNRESOLVED'].includes(accountingScope)) throw new Error('Invalid accounting scope');
@@ -60,6 +69,7 @@ export function prepareManagementGuidanceClaim(candidate) {
 /** A verdict is scoreable only after the due period and only on identical metric/scope/basis/period/unit. */
 export function judgeManagementGuidance(claim, outcome) {
   if (!claim || claim.modality !== 'FIRM' || !['CONSOLIDATED', 'STANDALONE', 'SEGMENT'].includes(claim.accountingScope) || !validGuidanceDate(claim.targetPeriodEnd) || claim.targetPeriod === 'UNRESOLVED' || !['MANAGEMENT', 'ISSUER'].includes(claim.speakerRole)) return { verdict: 'NOT_SCOREABLE', reason: 'Claim is conditional, aspirational, unscoped, undated or not attributed to the issuer' };
+  if (!guidanceMeasureMatchesUnit(claim.metricKey, claim.unit)) return { verdict: 'NOT_SCOREABLE', reason: 'Target unit does not match the financial metric' };
   if (!outcome) return { verdict: 'UNKNOWN', reason: 'No verified outcome filing' };
   if (!uuid(outcome.sourceAnnouncementId) || !/^[0-9a-f]{64}$/.test(outcome.outcomeTextSha256 || '') || !outcome.sourceQuote || !Number.isInteger(outcome.sourceOffset)) return { verdict: 'UNKNOWN', reason: 'Outcome lacks verified filing provenance' };
   if (outcome.sourceAnnouncementId === claim.sourceAnnouncementId) return { verdict: 'UNKNOWN', reason: 'Outcome must come from a separate filing' };

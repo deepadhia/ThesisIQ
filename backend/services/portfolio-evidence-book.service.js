@@ -1,6 +1,6 @@
 import { buildOwnershipHistory } from './ownership-history.service.js';
 import { reportedProfit } from './financial-validator.service.js';
-import { validGuidanceDate } from './management-guidance-ledger.service.js';
+import { guidanceMeasureMatchesUnit, validGuidanceDate } from './management-guidance-ledger.service.js';
 import { latestConsolidatedRevisions } from './xbrl/integratedStatementReplay.js';
 
 const validNumber = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -177,6 +177,7 @@ function reviewedLedgerForTicker(ticker, claims, evaluations, asOf, ledgerStatus
   const published = claim => claim.source_filing_date || claim.created_at;
   const reviewedByCutoff = row => reviewed(row) && dateValue(row.reviewed_at) <= cutoff;
   const own = claims.filter(claim => claim.ticker === ticker && claim.source_url && claim.source_quote &&
+    guidanceMeasureMatchesUnit(claim.metric_key, claim.unit) &&
     dateValue(published(claim)) <= cutoff && dateValue(claim.created_at) <= cutoff);
   const visible = own.map(claim => ({ ...ledgerClaim(claim), sourceGrounded: sha256(claim.source_text_sha256) && ['MANAGEMENT', 'ISSUER'].includes(claim.speaker_role) }));
   const byClaim = new Map();

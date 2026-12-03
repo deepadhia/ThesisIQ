@@ -63,6 +63,19 @@ FY28 Outlook
     ]);
   });
 
+  it('filters stored time windows mislabeled as segment revenue without dropping a stated growth multiple', () => {
+    const claim = { businessScope: 'Formulations', accountingScope: 'SEGMENT', speakerRole: 'MANAGEMENT',
+      targetPeriod: 'next 12 to 15 months', comparison: 'RANGE' };
+    const documents = [{ ticker: 'EXAMPLE', doc_kind: 'CALL', status: 'COMPLETE', source_url: 'https://issuer.test/call.pdf',
+      claims: [
+        { ...claim, metricKey: 'revenue', unit: 'MONTHS', targetLow: 12, targetHigh: 15,
+          sourceQuote: 'Formulation business will show greater visibility in the next 12 to 15 months.' },
+        { ...claim, metricKey: 'revenue_growth', unit: 'X', targetLow: 2.5, targetHigh: 3,
+          targetPeriod: 'coming two years', sourceQuote: 'Formulation revenue will grow 2.5 to 3 times in the coming two years.' }
+      ] }];
+    expect(operatingInsightRows(['EXAMPLE'], [], documents)[0].leads).toMatchObject([{ metricKey: 'revenue_growth', unit: 'X' }]);
+  });
+
   it('preserves separate standalone and consolidated order books with month-first dates', () => {
     const text = '• Standalone order book of Rs. 3,937 crores as on September 30, 2026\n' +
       '• Consolidated order book stood at Rs. 4,708 crores as on September 30, 2026\n-- 2 of 3 --';
