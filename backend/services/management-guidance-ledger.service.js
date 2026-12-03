@@ -17,6 +17,12 @@ const containsNumber = (quote, value) => {
   return new RegExp(`(^|[^\\d.])${escapeRegex(String(value))}(?![\\d.])`).test(normalized);
 };
 
+export function validGuidanceDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 /** Validate a candidate against the source bytes before it is eligible for the ledger. Never infer missing scope. */
 export function prepareManagementGuidanceClaim(candidate) {
   const c = candidate || {};
@@ -53,16 +59,18 @@ export function prepareManagementGuidanceClaim(candidate) {
 
 /** A verdict is scoreable only after the due period and only on identical metric/scope/basis/period/unit. */
 export function judgeManagementGuidance(claim, outcome) {
-  if (!claim || claim.modality !== 'FIRM' || claim.accountingScope === 'UNRESOLVED' || !claim.targetPeriodEnd || claim.targetPeriod === 'UNRESOLVED' || !['MANAGEMENT', 'ISSUER'].includes(claim.speakerRole)) return { verdict: 'NOT_SCOREABLE', reason: 'Claim is conditional, aspirational, unscoped, undated or not attributed to the issuer' };
+  if (!claim || claim.modality !== 'FIRM' || !['CONSOLIDATED', 'STANDALONE', 'SEGMENT'].includes(claim.accountingScope) || !validGuidanceDate(claim.targetPeriodEnd) || claim.targetPeriod === 'UNRESOLVED' || !['MANAGEMENT', 'ISSUER'].includes(claim.speakerRole)) return { verdict: 'NOT_SCOREABLE', reason: 'Claim is conditional, aspirational, unscoped, undated or not attributed to the issuer' };
   if (!outcome) return { verdict: 'UNKNOWN', reason: 'No verified outcome filing' };
   if (!uuid(outcome.sourceAnnouncementId) || !/^[0-9a-f]{64}$/.test(outcome.outcomeTextSha256 || '') || !outcome.sourceQuote || !Number.isInteger(outcome.sourceOffset)) return { verdict: 'UNKNOWN', reason: 'Outcome lacks verified filing provenance' };
   if (outcome.sourceAnnouncementId === claim.sourceAnnouncementId) return { verdict: 'UNKNOWN', reason: 'Outcome must come from a separate filing' };
-  if (claim.targetPeriodEnd && String(outcome.periodEnd || '') < claim.targetPeriodEnd) return { verdict: 'PENDING', reason: 'Target period has not ended' };
+  if (!validGuidanceDate(outcome.periodEnd)) return { verdict: 'UNKNOWN', reason: 'Outcome period end is unverified' };
   for (const key of ['metricKey', 'businessScope', 'accountingScope', 'targetPeriod', 'unit']) {
     if (claim[key] !== outcome[key]) return { verdict: 'UNKNOWN', reason: `${key} differs from the original claim` };
   }
+  if (outcome.periodEnd < claim.targetPeriodEnd) return { verdict: 'PENDING', reason: 'Target period has not ended' };
+  if (outcome.periodEnd !== claim.targetPeriodEnd) return { verdict: 'UNKNOWN', reason: 'Outcome belongs to a later reporting period' };
   const value = Number(outcome.value);
-  if (!Number.isFinite(value)) return { verdict: 'UNKNOWN', reason: 'Verified outcome value unavailable' };
+  if (outcome.value == null || outcome.value === '' || !Number.isFinite(value)) return { verdict: 'UNKNOWN', reason: 'Verified outcome value unavailable' };
   if (claim.comparison === 'MILESTONE') return { verdict: 'UNKNOWN', reason: 'Milestone requires an explicit completion filing' };
   const met = claim.comparison === 'AT_LEAST' ? value >= claim.targetLow : claim.comparison === 'AT_MOST' ? value <= claim.targetHigh : value >= claim.targetLow && value <= claim.targetHigh;
   return { verdict: met ? 'MET' : 'MISSED', reason: `Observed ${value} ${claim.unit} against original ${claim.comparison} target` };

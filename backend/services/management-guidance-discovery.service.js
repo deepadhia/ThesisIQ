@@ -97,12 +97,19 @@ export async function discoverManagementGuidanceCandidates({ source, sourceText,
   const accepted = [], rejections = [], seen = new Set();
   const accept = proposal => {
     try {
-      const claim = prepareManagementGuidanceClaim({ ...source, ...proposal, sourceText });
+      const claim = prepareManagementGuidanceClaim({ ...proposal, ...source, sourceText });
       if (source.documentKind === 'CONCALL') {
         const tail = sourceText.slice(claim.sourceOffset);
         const quotedQuestion = claim.sourceQuote.endsWith('?') ||
           (tail.startsWith(claim.sourceQuote) && /^\s*\?/.test(tail.slice(claim.sourceQuote.length)));
         if (quotedQuestion) throw new Error('A question is not evidence of a management commitment');
+        const labels = sourceText.slice(0, claim.sourceOffset).matchAll(/(?:^|\n)[ \t]*([\p{L}][\p{L} ./'’()-]{0,62}):[ \t]*/gu);
+        let speaker;
+        for (const label of labels) speaker = label[1].trim();
+        const quoteSpeaker = /^\s*(Analyst|Participant|Moderator|Operator|Investor)\s*:/i.exec(claim.sourceQuote)?.[1];
+        if (['MANAGEMENT', 'ISSUER'].includes(claim.speakerRole) && /^(?:analyst|participant|moderator|operator|investor)\b/i.test(quoteSpeaker || speaker || '')) {
+          throw new Error('Explicit non-management speaker for the proposed commitment');
+        }
       }
       if (seen.has(claim.claimIdentitySha256)) return;
       seen.add(claim.claimIdentitySha256);

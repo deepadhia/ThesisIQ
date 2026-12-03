@@ -53,6 +53,7 @@ export function parseContexts(xmlContent) {
       
       // Classify context: Consolidated, Standalone, or Segment
       const explicitMembers = $(el).find('*').filter((j, e) => e.name === 'explicitMember' || e.name.endsWith(':explicitMember'));
+      const typedMembers = $(el).find('*').filter((j, e) => e.name === 'typedMember' || e.name.endsWith(':typedMember'));
       
       let isConsolidated = false;
       let isSegmentOrOther = false;
@@ -80,6 +81,7 @@ export function parseContexts(xmlContent) {
           contexts[id].isStandalone = true;
         }
       }
+      if (isSegmentOrOther || typedMembers.length) contexts[id].hasOtherDimensions = true;
 
       // Calculate duration in days
       if (startDate && endDate) {

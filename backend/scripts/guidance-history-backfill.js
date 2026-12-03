@@ -10,6 +10,7 @@
  *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --ticker=ELECON --no-ocr --max-llm-docs=0
  *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --ticker=ELECON --revisit-empty (dry-run)
  *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --ticker=ELECON --revisit-unreadable --max-ocr-docs=1
+ *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --ticker=ELECON --resync-sources
  *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --apply --night  (exits outside 00:00-07:30 IST)
  */
 import path from 'node:path';
@@ -40,14 +41,16 @@ export async function main(argv = process.argv) {
   const revisitSkipped = argv.includes('--revisit-skipped');
   const revisitEmpty = argv.includes('--revisit-empty');
   const revisitUnreadable = argv.includes('--revisit-unreadable');
+  const resyncSources = argv.includes('--resync-sources');
   const allowOcr = !argv.includes('--no-ocr');
   try {
     if (argv.includes('--night') && !insideNightWindowIst()) {
       console.log('[GUIDANCE HISTORY] outside the 00:00-07:30 IST window; nothing to do');
     } else {
+      if (resyncSources && !tickers?.length) throw new Error('Provide --ticker for a source resync');
       const created = apply ? await ensureBackfillJobs(pool, { tickers }) : 0;
       if (created) console.log(`[GUIDANCE HISTORY] ${created} new share job(s) created`);
-      const ingested = await ingestPendingShares(pool, { apply, tickers });
+      const ingested = await ingestPendingShares(pool, { apply, tickers, resyncSources });
       if (ingested.length) console.log(`[GUIDANCE HISTORY] ingestion: ${JSON.stringify(ingested)}`);
       const summary = await runGuidanceHistoryBackfill({ database: pool, tickers, maxLlmDocs, maxOcrDocs, revisitSkipped, revisitEmpty, revisitUnreadable, allowOcr, apply, callLlm: runLlm,
         deadline: Date.now() + minutes * 60000 });

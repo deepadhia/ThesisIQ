@@ -109,6 +109,7 @@ For EVERY listed thesis driver return one entry in "thesis_driver_assessment":
   • evidence = <=200 characters quoting concrete facts / numbers from THIS filing. For NO_EVIDENCE write "No new evidence in this filing".
   • NEVER mark BROKEN or CONFIRMED without quoting a figure or statement from the filing. Do NOT reuse the contract's old evidence.
   • A filing that merely does not detail a driver is NO_EVIDENCE, never ON_TRACK.
+  • Match the business scope, metric and period in the driver. Volume growth, revenue growth and share of total sales are distinct measurements. A target or ambition does not establish actual delivery.
   • If the filing reports a deterioration (a fall in profit, margin or order inflow, a legal or regulatory action) that falls inside what a driver covers, mark that driver AT_RISK even when other facts about it look positive, and quote the deterioration.
   • EXCEPTION for High-Base Comparables: If historical management commentary notes an anomalous prior-year peak or unrepeatable cluster delivery, judge execution against the falsification run-rate triggers and sequential QoQ traction rather than marking drivers AT_RISK purely due to YoY contraction against the anomalous peak.`;
 
@@ -124,6 +125,12 @@ const STATUS_SEVERITY = { BROKEN: 4, AT_RISK: 3, CONFIRMED: 2, ON_TRACK: 1, NO_E
 
 function normalizeName(s) {
   return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function hasDriverMeasureMismatch(driver, evidence) {
+  return /\b(?:revenue|sales)\s+(?:share|mix)\b/i.test(driver) &&
+    /\bvolume(?:s)?\b/i.test(evidence) &&
+    !/(?:\d(?:\.\d+)?\s*%\s+of\s+(?:the\s+)?(?:total\s+)?(?:revenue|sales)|\b(?:revenue|sales)\s+(?:share|mix|growth|grew|fell|declined|rose)\s+[^.%]{0,24}\d(?:\.\d+)?\s*%)/i.test(evidence);
 }
 
 /**
@@ -151,6 +158,7 @@ export function normalizeDriverAssessment(rawAssessments, drivers = []) {
     let status = String(raw.status || "").toUpperCase().replace(/[\s-]+/g, "_");
     if (!VALID_STATUS.has(status)) status = "NO_EVIDENCE";
     let evidence = String(raw.evidence || "").replace(/\s+/g, " ").trim().slice(0, 220);
+    if (hasDriverMeasureMismatch(contractDriver.name, evidence)) status = 'NO_EVIDENCE';
     const hasEvidence = evidence.length >= 12 && !/^no new evidence/i.test(evidence);
     if ((status === "BROKEN" || status === "CONFIRMED") && !hasEvidence) {
       status = status === "BROKEN" ? "AT_RISK" : "ON_TRACK";

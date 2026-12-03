@@ -1,5 +1,6 @@
 import { compareFiscalQuarters, parseFiscalQuarter } from '../utils/fiscal-quarter.js';
 import { THESIS_STATES } from './thesis-state-engine.service.js';
+import { hasDriverMeasureMismatch } from './thesis-driver-context.service.js';
 
 const DRIVER_STATES = new Set(['CONFIRMED', 'ON_TRACK', 'AT_RISK', 'BROKEN']);
 const VALID_THESIS_STATES = new Set(Object.values(THESIS_STATES));
@@ -41,6 +42,7 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
       verdict.source_filing?.announcement_id === row.id && finiteScore(verdict.conviction_score) !== null;
   });
   const drivers = new Map();
+  let mismatchedDriverEvidence = false;
   for (const row of sourceRows) {
     const assessments = row.event_analysis.institutional_verdict.thesis_driver_assessment;
     for (const item of Array.isArray(assessments) ? assessments : []) {
@@ -48,6 +50,10 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
       const status = String(item?.status || '').toUpperCase();
       if (!name || !DRIVER_STATES.has(status) || drivers.has(name.toLowerCase()) ||
           !String(item.evidence || '').trim()) continue;
+      if (hasDriverMeasureMismatch(name, item.evidence)) {
+        mismatchedDriverEvidence = true;
+        continue;
+      }
       drivers.set(name.toLowerCase(), {
         driver: name, status, evidence: String(item.evidence).slice(0, 400),
         filingId: row.id, sourceUrl: row.attachment_url, filingDate: row.filing_date,
@@ -87,6 +93,7 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
   const observedWindowMaxToLatestPp = Number.isFinite(latestReturn) && observedReturns.length
     ? round2(Math.max(...observedReturns) - latestReturn) : null;
   const reviewReasons = [];
+  if (mismatchedDriverEvidence) reviewReasons.push('DRIVER_MEASURE_MISMATCH');
   if (recordedSnapshotStatus && !VALID_THESIS_STATES.has(recordedSnapshotStatus)) reviewReasons.push('LEGACY_STATUS_VOCABULARY');
   if (!verifiedResult) reviewReasons.push('NO_STRICTLY_VERIFIED_RESULT_CONVICTION');
   if (newerResult) reviewReasons.push('NEWER_RESULT_THAN_SNAPSHOT');
@@ -121,6 +128,8 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
       resultFilingId: reaction?.filingId || null,
       windows: measured?.windows || null,
       latestObservationDate: measured?.latest?.date || null,
+      baselineDate: measured?.baseline?.date || null,
+      historyGapDate: measured?.historyGapDate || null,
       observedWindowMaxToLatestPp,
       latestReturnPct: Number.isFinite(latestReturn) ? latestReturn : null,
       note: 'Observed reaction is separate from business evidence; causation is not established.'

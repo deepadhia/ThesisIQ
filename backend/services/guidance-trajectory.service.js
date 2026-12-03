@@ -12,6 +12,7 @@
 import { ledgerClaimToGuide } from './guidance-fulfilment.service.js';
 import { paceStructuredGuide } from './guidance-pacing.service.js';
 import { quarterEndBefore } from './financial-validator.service.js';
+import { latestConsolidatedRevisions } from './xbrl/integratedStatementReplay.js';
 
 export const DELIVERY = { minJudged: 2, deliversShare: 0.75, overPromisesShare: 0.34, changeTolerancePct: 0.02 };
 const KIND_TEXT = { REVENUE_GROWTH: 'Revenue growth', REVENUE_ABS: 'Revenue', EBITDA_MARGIN: 'EBITDA margin', EBITDA_GROWTH: 'EBITDA growth', PAT_GROWTH: 'Profit growth' };
@@ -45,6 +46,32 @@ export function statementsByPeriod(documents = []) {
   return [...byKey.values()].sort((a, b) => String(a.fin.quarterEnded).localeCompare(String(b.fin.quarterEnded)));
 }
 
+function exchangeAnnualFallback(statements, records, cutoff) {
+  const revisions = latestConsolidatedRevisions(records, cutoff);
+  const annual = new Map();
+  for (const [period, { record, conflict }] of revisions) {
+    if (conflict || !/^\d{4}-03-31$/.test(period)) continue;
+    const { ytd, ixbrlUrl, xbrlUrl } = record.statement;
+    const year = Number(period.slice(0, 4));
+    const url = ixbrlUrl || xbrlUrl;
+    if (!url || ytd?.start !== `${year - 1}-04-01` || ytd?.end !== period ||
+        !Number.isFinite(ytd.revenueCr) || ytd.revenueCr <= 0) continue;
+    annual.set(year, { record, period, revenue: ytd.revenueCr, url });
+  }
+  const consolidatedYears = new Set(statements.filter(s =>
+    s.fin.statementScope === 'CONSOLIDATED' && s.fin.fyRevenue > 0).map(s => String(s.fin.fyEnded).slice(0, 10)));
+  const recovered = [];
+  for (const [year, { record, period, revenue, url }] of annual) {
+    if (consolidatedYears.has(period)) continue;
+    const prior = annual.get(year - 1);
+    recovered.push({ filingDate: record.published_at, url, sourceKind: 'EXCHANGE_XBRL', comparisonUrl: prior?.url || null,
+      fin: { quarterEnded: period, fyEnded: period, statementScope: 'CONSOLIDATED', fyRevenue: revenue,
+        fyRevenuePrior: prior?.revenue ?? null,
+        fyRevenueYoYGrowthPct: prior ? Number(((revenue - prior.revenue) / prior.revenue * 100).toFixed(9)) : null } });
+  }
+  return recovered;
+}
+
 // The figure each guide kind is judged on, and the names a LATER statement uses when it reprints that year as its prior year.
 const CHECK_FIELDS = {
   REVENUE_GROWTH: [['fyRevenue', 'fyRevenuePrior', 'fyPriorRevenue']],
@@ -64,7 +91,8 @@ export const CORROBORATION_TOLERANCE_PCT = 2;
 export function corroborateFullYear(kind, fyStatement, statements = []) {
   const own = fyStatement.fin;
   const fields = CHECK_FIELDS[kind] || [];
-  const later = statements.filter(s => s !== fyStatement && s.fin.statementScope === own.statementScope &&
+  // A baseline taken from another annual filing is not a comparative column reprinted by this filing.
+  const later = statements.filter(s => s !== fyStatement && s.sourceKind !== 'EXCHANGE_XBRL' && s.fin.statementScope === own.statementScope &&
     String(s.fin.fyEnded || s.fin.quarterEnded) > String(own.fyEnded));
   const checks = [];
   const nextFy = `FY${String(Number(fyOfPeriodEnd(own.fyEnded).slice(2)) + 1).padStart(2, '0')}`;
@@ -116,7 +144,7 @@ export function guidesFromDocuments(documents = []) {
       // said after its target year had ended: a description of the past, not a promise ("we had given guidance of ...")
       if (fyEndDate(g.fy) && Date.parse(d.filing_date) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) continue;
       guides.push({ kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate: d.filing_date, docKind: d.doc_kind, quote: g.statement,
-        url: claim.sourceUrl || d.source_url, flags: g.flags || [], readStatus: d.status });
+        url: claim.sourceUrl || d.source_url, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: d.status });
     }
   }
   return guides.sort((a, b) => Date.parse(a.filingDate) - Date.parse(b.filingDate));
@@ -138,7 +166,8 @@ function versionsOf(guides) {
       const d = mid(g) - mid(last);
       change = Math.abs(d) <= Math.max(0.05, Math.abs(mid(last)) * DELIVERY.changeTolerancePct) ? 'MAINTAINED' : d > 0 ? 'RAISED' : 'CUT';
     }
-    versions.push({ date: iso(g.filingDate), lo: g.lo, hi: g.hi, change, quote: g.quote, url: g.url, docKind: g.docKind, flags: g.flags });
+    versions.push({ date: iso(g.filingDate), lo: g.lo, hi: g.hi, change, quote: g.quote, url: g.url, docKind: g.docKind,
+      accountingScope: g.accountingScope, flags: g.flags });
   }
   return versions;
 }
@@ -150,13 +179,21 @@ const band = (kind, lo, hi) => {
 };
 
 /** The trajectory of every (metric, fiscal year) guide of one share. */
-export function buildShareTrajectory({ ticker, documents = [], asOf = new Date().toISOString() } = {}) {
-  const allStatements = statementsByPeriod(documents);
+export function buildShareTrajectory({ ticker, documents = [], integratedResults = [], asOf = new Date().toISOString() } = {}) {
+  const cutoff = Date.parse(asOf);
+  const knownDocuments = documents.filter(document => Date.parse(document.filing_date) <= cutoff);
+  const storedStatements = statementsByPeriod(knownDocuments);
+  const recovered = exchangeAnnualFallback(storedStatements, integratedResults, cutoff);
+  const recoveredYears = new Set(recovered.map(s => s.fin.fyEnded));
+  const allStatements = [...storedStatements.filter(s => s.fin.statementScope !== 'CONSOLIDATED' ||
+    !recoveredYears.has(String(s.fin.fyEnded).slice(0, 10))), ...recovered];
   // A company that files consolidated results guides on the consolidated business: a standalone statement would judge its
   // promise on a different (often much smaller) entity. Standalone is used only by a company with no consolidated statement.
   const filesConsolidated = allStatements.some(s => s.fin.statementScope === 'CONSOLIDATED');
   const statements = filesConsolidated ? allStatements.filter(s => s.fin.statementScope === 'CONSOLIDATED') : allStatements;
-  const guides = guidesFromDocuments(documents);
+  const primaryScope = filesConsolidated ? 'CONSOLIDATED' : statements.some(s => s.fin.statementScope === 'STANDALONE') ? 'STANDALONE' : null;
+  const matchesScope = (guide, scope) => guide.accountingScope === 'UNRESOLVED' || guide.accountingScope === scope;
+  const guides = guidesFromDocuments(knownDocuments).filter(guide => !primaryScope || matchesScope(guide, primaryScope));
   const groups = new Map();
   for (const g of guides) (groups.get(`${g.kind}|${g.fy}`) || groups.set(`${g.kind}|${g.fy}`, []).get(`${g.kind}|${g.fy}`)).push(g);
   const currentFy = fyOfDate(asOf);
@@ -183,12 +220,18 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
       allStatements.some(s => s.fin.fyEnded && fyOfPeriodEnd(s.fin.fyEnded) === fy && s.fin.statementScope !== 'CONSOLIDATED');
     // a full-year figure contradicted by the next year's filing is not trusted: no verdict rather than a wrong one
     const corroboration = fyStatement ? corroborateFullYear(kind, fyStatement, statements) : null;
-    const judge = v => fyStatement && corroboration.status !== 'CONFLICT' ? paceStructuredGuide({ kind, lo: v.lo, hi: v.hi, fy, fin: fyStatement.fin }) : null;
+    const judge = v => fyStatement && corroboration.status !== 'CONFLICT' && matchesScope(v, fyStatement.fin.statementScope)
+      ? paceStructuredGuide({ kind, lo: v.lo, hi: v.hi, fy, fin: fyStatement.fin }) : null;
     const originalOutcome = judge(original), finalOutcome = final === original ? originalOutcome : judge(final);
     const pacing = statements.filter(s => !s.fin.fyEnded && [6, 9].includes(s.fin.ytdMonths) && fyOfPeriodEnd(s.fin.quarterEnded) === fy)
-      .map(s => ({ s, item: paceStructuredGuide({ kind, lo: final.lo, hi: final.hi, fy, fin: s.fin }) }))
+      .map(s => {
+        const guide = versionsOf(list.filter(g => matchesScope(g, s.fin.statementScope) &&
+          Date.parse(g.filingDate) <= Date.parse(s.filingDate))).at(-1);
+        return { s, guide, item: guide && paceStructuredGuide({ kind, lo: guide.lo, hi: guide.hi, fy, fin: s.fin }) };
+      })
       .filter(x => x.item).map(x => ({ asOf: String(x.s.fin.quarterEnded).slice(0, 10), ytd: x.item.ytdLabel, status: x.item.status,
-        line: String(x.item.line || '').replace(/\*/g, ''), url: x.s.url }));
+        line: String(x.item.line || '').replace(/\*/g, ''), url: x.s.url, guideDate: x.guide.date, guideUrl: x.guide.url,
+        guideText: band(kind, x.guide.lo, x.guide.hi) }));
     const fyNum = Number(fy.slice(2)), curNum = Number(String(currentFy).slice(2));
     let state;
     if (originalOutcome) state = 'JUDGED';
@@ -203,10 +246,12 @@ export function buildShareTrajectory({ ticker, documents = [], asOf = new Date()
       state, outcomeOnOriginal: originalOutcome ? { status: originalOutcome.status, line: String(originalOutcome.line || '').replace(/\*/g, '') } : null,
       outcomeOnFinal: finalOutcome ? { status: finalOutcome.status, line: String(finalOutcome.line || '').replace(/\*/g, '') } : null,
       pacing, fullYearStatementUrl: fyStatement?.url || null,
-      evidence: corroboration ? { status: corroboration.status, checks: corroboration.checks, figuresFromOcr: Boolean(fyStatement.fin.figuresFromOcr) } : null });
+      evidence: corroboration ? { status: corroboration.status, checks: corroboration.checks,
+        figuresFromOcr: Boolean(fyStatement.fin.figuresFromOcr), sourceKind: fyStatement.sourceKind || null,
+        comparisonUrl: fyStatement.comparisonUrl || null } : null });
   }
   tracks.sort((a, b) => a.fy.localeCompare(b.fy) || a.kind.localeCompare(b.kind));
-  return { ticker, tracks, delivery: deliveryRecord(tracks), coverage: coverageOf(documents), statementsRead: statements.length };
+  return { ticker, tracks, delivery: deliveryRecord(tracks), coverage: coverageOf(knownDocuments), statementsRead: statements.length };
 }
 
 /** Does management deliver the guides it gives? Judged on ORIGINAL full-year guides only. */
@@ -228,8 +273,12 @@ export function deliveryRecord(tracks = []) {
   const missed = judged.filter(t => t.outcomeOnOriginal.status === 'MISSED').length;
   const cuts = tracks.reduce((n, t) => n + t.cut, 0), raises = tracks.reduce((n, t) => n + t.raised, 0);
   const inProgress = tracks.filter(t => t.state === 'IN_PROGRESS');
-  const behindNow = inProgress.filter(t => ['BEHIND'].includes(t.pacing[t.pacing.length - 1]?.status)).length;
-  const aheadNow = inProgress.filter(t => ['AHEAD', 'ON_TRACK'].includes(t.pacing[t.pacing.length - 1]?.status)).length;
+  const latestComparable = t => {
+    const checkpoint = t.pacing.at(-1);
+    return checkpoint?.guideText === t.final?.text ? checkpoint?.status : null;
+  };
+  const behindNow = inProgress.filter(t => latestComparable(t) === 'BEHIND').length;
+  const aheadNow = inProgress.filter(t => ['AHEAD', 'ON_TRACK'].includes(latestComparable(t))).length;
   let label;
   if (judged.length >= DELIVERY.minJudged) {
     const share = (met + 0.5 * partial) / judged.length;
@@ -250,12 +299,19 @@ function coverageOf(documents) {
 }
 
 const DELIVERY_ORDER = ['DELIVERS_ON_GUIDANCE', 'ONE_GUIDE_JUDGED_MET', 'MIXED_DELIVERY', 'ONE_GUIDE_JUDGED_PARTIAL', 'ONLY_MID_YEAR_GUIDES_JUDGED', 'NO_FULL_YEAR_GUIDE_JUDGED_YET', 'ONE_GUIDE_JUDGED_MISSED', 'PROMISES_MORE_THAN_DELIVERS', 'NO_NUMERIC_GUIDANCE_FOUND'];
-export function buildPortfolioTrajectory({ documents = [], jobs = [], asOf = new Date().toISOString() } = {}) {
+export function buildPortfolioTrajectory({ documents = [], jobs = [], stocks = [], integratedResults = [], asOf = new Date().toISOString() } = {}) {
   const byTicker = new Map();
   for (const d of documents) (byTicker.get(d.ticker) || byTicker.set(d.ticker, []).get(d.ticker)).push(d);
   const jobByTicker = new Map(jobs.map(j => [j.ticker, j]));
+  const tickerById = new Map(stocks.map(stock => [stock.id, stock.ticker]));
+  const exchangeByTicker = new Map();
+  for (const record of integratedResults) {
+    const ticker = tickerById.get(record.stock_id);
+    if (ticker) (exchangeByTicker.get(ticker) || exchangeByTicker.set(ticker, []).get(ticker)).push(record);
+  }
   const shares = [...new Set([...byTicker.keys(), ...jobByTicker.keys()])]
-    .map(ticker => ({ ...buildShareTrajectory({ ticker, documents: byTicker.get(ticker) || [], asOf }), job: jobByTicker.get(ticker) || null }));
+    .map(ticker => ({ ...buildShareTrajectory({ ticker, documents: byTicker.get(ticker) || [],
+      integratedResults: exchangeByTicker.get(ticker) || [], asOf }), job: jobByTicker.get(ticker) || null }));
   return shares.sort((a, b) => DELIVERY_ORDER.indexOf(a.delivery.label) - DELIVERY_ORDER.indexOf(b.delivery.label) || a.ticker.localeCompare(b.ticker));
 }
 

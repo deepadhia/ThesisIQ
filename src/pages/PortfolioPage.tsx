@@ -40,18 +40,30 @@ function GuidanceCell({ row }: { row: PortfolioRow }) {
 
 function DeliveryCell({ row }: { row: PortfolioRow }) {
   const d = row.delivery;
-  if (!d) return <span className="text-xs text-muted-foreground">history not read yet</span>;
+  const review = row.reviewedDeliverySummary;
   return (
     <div className="space-y-1">
-      <StatusPill status={d.label} label={humanize(d.label)} />
+      {review?.ledgerStatus === "AVAILABLE" && <div className="text-xs">
+        {review.due ? `${review.met} met · ${review.missed} missed · ${review.unresolved} unresolved` : "No reviewed outcomes due"}
+        {(review.pending > 0 || review.candidates > 0) && <div className="text-[11px] text-muted-foreground">
+          {[review.pending ? `${review.pending} not due` : null, review.candidates ? `${review.candidates} to review` : null].filter(Boolean).join(" · ")}
+        </div>}
+      </div>}
+      {d && <><StatusPill status={d.label} label={`Automated · ${d.label === "NO_NUMERIC_GUIDANCE_FOUND" ? "No comparable guide extracted" : humanize(d.label)}`} />
       <div className="text-[11px] text-muted-foreground">
         {d.judged ? `${d.met} met · ${d.partial} partial · ${d.missed} missed` : "no year-end verdict yet"}
         {d.judged ? ` · ${d.corroborated}/${d.judged} confirmed` : ""}
         {d.conflicts ? ` · ${d.conflicts} conflict` : ""}
       </div>
-      {d.job && d.job.status !== "COMPLETE" && <div className="text-[11px] text-sky-700 dark:text-sky-300">reading history {d.job.documentsDone ?? 0}/{d.job.documentsTotal ?? "?"}</div>}
+      {d.job && d.job.status !== "COMPLETE" && <div className="text-[11px] text-sky-700 dark:text-sky-300">reading history {d.job.documentsDone ?? 0}/{d.job.documentsTotal ?? "?"}</div>}</>}
+      {!d && !review && <span className="text-xs text-muted-foreground">History unavailable</span>}
     </div>
   );
+}
+
+function reviewedDeliveryRate(row: PortfolioRow) {
+  const review = row.reviewedDeliverySummary;
+  return review && review.due >= 2 && review.unresolved === 0 ? review.met / review.due : -1;
 }
 
 export default function PortfolioPage() {
@@ -68,7 +80,7 @@ export default function PortfolioPage() {
       (!q || `${r.ticker} ${r.companyName}`.toLowerCase().includes(q.toLowerCase())));
     const by: Record<SortKey, (a: PortfolioRow, b: PortfolioRow) => number> = {
       guidance: (a, b) => rank(VERDICT_ORDER, a.fulfilment?.verdict) - rank(VERDICT_ORDER, b.fulfilment?.verdict),
-      delivery: (a, b) => rank(DELIVERY_ORDER, a.delivery?.label) - rank(DELIVERY_ORDER, b.delivery?.label),
+      delivery: (a, b) => reviewedDeliveryRate(b) - reviewedDeliveryRate(a) || rank(DELIVERY_ORDER, a.delivery?.label) - rank(DELIVERY_ORDER, b.delivery?.label),
       market: (a, b) => (b.market.latestReturnPct ?? -Infinity) - (a.market.latestReturnPct ?? -Infinity),
       ticker: (a, b) => a.ticker.localeCompare(b.ticker),
     };
@@ -133,7 +145,9 @@ export default function PortfolioPage() {
                       <div className="space-y-0.5 text-xs">
                         <div className="text-muted-foreground">{fmtDate(r.result.periodEnd)} <SourceLink url={r.result.url} label="filing" /></div>
                         <div>Revenue <span className={pctTone(r.result.revenueYoYPct)}>{fmtPct(r.result.revenueYoYPct)}</span></div>
-                        <div>Owner PAT <span className={pctTone(r.result.patYoYPct)}>{fmtPct(r.result.patYoYPct)}</span></div>
+                        <div>{r.result.patBasis === "OWNERS" ? "Owner PAT" : r.result.patBasis === "GROUP" ? "Group PAT" : "Reported PAT"}{" "}
+                          <span className={pctTone(r.result.patYoYPct)}>{fmtPct(r.result.patYoYPct)}</span> <SourceLink url={r.result.patSourceUrl} />{" "}
+                          {r.result.patComparisonSourceUrl !== r.result.patSourceUrl && <SourceLink url={r.result.patComparisonSourceUrl} label="prior" />}</div>
                       </div>
                     ) : <span className="text-xs text-muted-foreground">no source-matched consolidated result</span>}
                   </TableCell>
@@ -147,6 +161,7 @@ export default function PortfolioPage() {
                   <TableCell><DeliveryCell row={r} /></TableCell>
                   <TableCell className="text-right">
                     <div className={`font-mono text-sm ${pctTone(r.market.latestReturnPct)}`}>{fmtPct(r.market.latestReturnPct)}</div>
+                    {r.market.historyGapDate && <div className="text-xs text-muted-foreground">Missing {fmtDate(r.market.historyGapDate)} close</div>}
                     {r.market.d5ExcessReturnPp !== null && r.market.d5ExcessReturnPp !== undefined && (
                       <div className="text-[11px] text-muted-foreground">D5 vs index {fmtPct(r.market.d5ExcessReturnPp)}</div>
                     )}

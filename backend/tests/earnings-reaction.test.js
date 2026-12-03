@@ -68,6 +68,12 @@ describe('event-relative market reaction, independent of company', () => {
   it('does not label stale history as the latest response when a benchmark session is missing', () => {
     expect(analyseEarningsReaction(input({ bars: bars.slice(0, 2) })).status).toBe('UNAVAILABLE');
   });
+  it('labels a provider gap and preserves completed windows up to the last continuous session', () => {
+    const r = analyseEarningsReaction(input({ missingDates: ['2026-11-07'] }));
+    expect(r).toMatchObject({ status: 'OBSERVED', historyGapDate: '2026-11-07', latest: { date: '2026-11-06', returnPct: expect.closeTo(-2) } });
+    expect(r.windows.D3).toMatchObject({ status: 'PENDING' });
+    expect(formatReactionContext(r)).toContain('Price history missing for 2026-11-07');
+  });
   it('has a whole-request deadline including a stalled response body', async () => {
     const client = createReactionHistoryClient({ timeoutMs: 10, fetcher: async () => ({ ok: true, json: () => new Promise(() => {}) }) });
     await expect(client.get('AAA.NS')).rejects.toThrow(/deadline/);
@@ -100,6 +106,9 @@ describe('bounded and shared market history provider', () => {
     r0.indicators.quote[0].close = [101, null, 103];
     r0.indicators.adjclose = [{ adjclose: [101, null, 103] }];
     expect(() => parseReactionChart(c, 'AAA.NS')).toThrow(/Invalid, unadjusted or duplicate/);
+    expect(parseReactionChart(c, 'AAA.NS', { retainGaps: true })).toMatchObject({ missingDates: [expect.any(String)], bars: [{ close: 101 }, { close: 103 }] });
+    r0.indicators.quote[0].close[1] = 102;
+    expect(() => parseReactionChart(c, 'AAA.NS', { retainGaps: true })).toThrow(/Invalid, unadjusted or duplicate/);
   });
   it('coalesces identical requests and caches them across filings', async () => {
     const fetcher = vi.fn(async () => ({ ok: true, json: async () => chart() }));

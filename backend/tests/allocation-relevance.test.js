@@ -13,6 +13,16 @@ const prev = { action: "HOLD / MONITOR", conviction: 6, hurdleStatus: "PASS", as
 const cur = (o = {}) => ({ action: "HOLD / MONITOR", conviction: 6, hurdleStatus: "PASS", assessment: [], guidanceChanges: [], llmFailed: false, ...o });
 
 describe("classifyAllocationRelevance: what is worth a message", () => {
+  it('pushes a material commercial disclosure even when the stance is unchanged, and folds a repeat', () => {
+    const execution = { stage: 'IN_EXECUTION', quote: 'Execution of the Rs. 825 Cr global mandate is now in regular commercial supply.' };
+    const pipeline = { stage: 'PIPELINE_DISCLOSURE', quote: 'We do not treat the pipeline as an order book.' };
+    const decide = (updates, earlier) => classifyAllocationRelevance({ current: cur({ commercialDevelopments: updates }),
+      previous: { ...prev, commercialDevelopments: earlier } });
+    expect(decide([execution], []).push).toBe(true);
+    expect(decide([execution], [execution]).push).toBe(false);
+    expect(decide([pipeline], [execution]).push).toBe(true);
+    expect(decide([pipeline], [execution, pipeline]).push).toBe(false);
+  });
   it("does not push a repeated call for speculative platform and proposed hub language alone", () => {
     const r = classifyAllocationRelevance({
       current: cur({

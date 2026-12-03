@@ -16,6 +16,32 @@ const filing = (id, ticker, date, { result = null, changes = [], initiatives = [
 describe('source-linked portfolio evidence book', () => {
   const stocks = [{ ticker: 'AAA', company_name: 'Alpha' }, { ticker: 'BBB', company_name: 'Beta' }, { ticker: 'CCC', company_name: 'Gamma' }];
 
+  it('identifies a legacy group-profit fallback and preserves its separate comparison basis', () => {
+    const report = buildPortfolioEvidenceBook({ stocks, filings: [filing('q2', 'AAA', '2026-11-05', {
+      result: { isFinancialResult: true, statementScope: 'CONSOLIDATED', quarterEnded: '2026-09-30', revenue: 1994.19,
+        patAttributable: 148.31, patConsolidated: 148.31, patTotalIncludingMinority: 148.31, patYoYGrowthPct: 26.51 }
+    })] });
+    expect(report.stocks[0].result).toMatchObject({ patBasis: 'GROUP', patCr: 148.31, patYoYPct: 26.51 });
+    expect(report.stocks[0].result.patGrowthRank).toBeUndefined();
+    expect(portfolioEvidenceMarkdown(report)).toContain('group PAT');
+  });
+
+  it('fills missing owners’ PAT from corroborating exchange evidence, without reusing group growth', () => {
+    const sourceUrl = 'https://nsearchives.nseindia.in/corporate/ixbrl/example.html';
+    const example = { stock_id: 'alpha', published_at: '2026-11-05T15:21:18Z', first_verified_at: '2026-12-03T08:00:00Z',
+      content_sha256: 'a'.repeat(64), statement: { periodEnd: '2026-09-30', basis: 'consolidated', ixbrlUrl: sourceUrl,
+        quarter: { revenueCr: 1994.19, groupPatCr: 148.31, ownersPatCr: 146.13, ownersPatStatus: 'RECONCILED' },
+        priorQuarter: { ownersPatCr: 115.44 } } };
+    const inputs = { stocks: [{ ...stocks[0], id: 'alpha' }], filings: [filing('q2', 'AAA', '2026-11-05', {
+      result: { isFinancialResult: true, statementScope: 'CONSOLIDATED', quarterEnded: '2026-09-30', revenue: 1994.19,
+        patAttributable: 148.31, patTotalIncludingMinority: 148.31, patYoYGrowthPct: 26.51 }
+    })], integratedResults: [example] };
+    const result = (generatedAt, integratedResults = [example]) => buildPortfolioEvidenceBook({ ...inputs, generatedAt, integratedResults }).stocks[0].result;
+    expect(result('2026-12-04')).toMatchObject({ filingId: 'q2', patBasis: 'OWNERS', patCr: 146.13, patYoYPct: 26.59, patSourceUrl: sourceUrl });
+    expect(result('2026-12-02')).toMatchObject({ patBasis: 'GROUP', patCr: 148.31 });
+    expect(result('2026-12-04', [example, { ...example, content_sha256: 'b'.repeat(64) }])).toMatchObject({ patBasis: 'GROUP' });
+  });
+
   it('keeps mixed guidance directions and new initiatives attached to their own filing', () => {
     const rows = [filing('a1', 'AAA', '2026-11-05', {
       changes: ['Revenue outlook 2x -> 1.5x (cut)', 'Margin outlook 25% -> 27% (raised)'],
@@ -33,7 +59,7 @@ describe('source-linked portfolio evidence book', () => {
 
   it('ranks only consolidated verified results from the same quarter and leaves missing outcomes unknown', () => {
     const financials = (period, revenueGrowth, patGrowth) => ({ isFinancialResult: true, statementScope: 'CONSOLIDATED', quarterEnded: period,
-      revenue: 100, patAttributable: 10, revenueYoYGrowthPct: revenueGrowth, patYoYGrowthPct: patGrowth });
+      revenue: 100, patAttributable: 10, patBasis: 'OWNERS', revenueYoYGrowthPct: revenueGrowth, patYoYGrowthPct: patGrowth });
     const report = buildPortfolioEvidenceBook({ stocks, filings: [
       filing('a1', 'AAA', '2026-11-05', { result: financials('2026-09-30', 20, 10) }),
       filing('b1', 'BBB', '2026-11-05', { result: financials('2026-09-30', 10, 30) }),
@@ -97,6 +123,24 @@ describe('source-linked portfolio evidence book', () => {
     expect(report.stocks[1].guidance.ledgerClaims.find(item => item.id === 'b3').supersedesClaimId).toBe('b1');
     expect(report.stocks[0].guidance.pastPromises[0].resultSource).toBe('https://exchange.example/out-a1.pdf');
     expect(report.stocks[0].guidance.reviewedContext).toEqual([expect.objectContaining({ claimId: 'a3', modality: 'CONDITIONAL', status: 'NOT_SCOREABLE' })]);
+  });
+
+  it('keeps future reviews, later-period actuals and conflicting outcomes out of reviewed delivery', () => {
+    const claim = (id, metric, end = '2026-03-31') => ({ id, ticker: 'AAA', metric_key: metric, business_scope: 'GROUP', accounting_scope: 'CONSOLIDATED',
+      target_period: 'FY26', target_period_end: end, unit: 'PCT', modality: 'FIRM', speaker_role: 'MANAGEMENT',
+      review_status: 'REVIEWED', reviewed_by: 'reviewer', reviewed_at: '2026-02-01', source_announcement_id: id + '-guide',
+      source_url: 'https://example.com/guide.pdf', source_quote: 'An original target', source_text_sha256: 'a'.repeat(64), created_at: '2026-01-01' });
+    const claims = [claim('m1', 'ROCE'), claim('m2', 'REVENUE_GROWTH'), claim('m3', 'CAPACITY', '2027-03-31')];
+    const evaluation = (idx, verdict, overrides = {}) => ({ claim_id: claims[idx].id, verdict, review_status: 'REVIEWED', reviewed_by: 'reviewer',
+      reviewed_at: '2026-05-04', created_at: '2026-05-03', outcome_filing_date: '2026-05-01', outcome_announcement_id: verdict + idx,
+      outcome_source_url: 'https://example.com/outcome.pdf', outcome_quote: 'The published outcome', outcome_text_sha256: 'b'.repeat(64),
+      period_end: '2026-03-31', metric_key: claims[idx].metric_key, business_scope: 'GROUP', accounting_scope: 'CONSOLIDATED', target_period: 'FY26', unit: 'PCT', ...overrides });
+    const evaluations = [evaluation(0, 'MET'), evaluation(0, 'MISSED'), evaluation(1, 'MET', { reviewed_at: '2026-07-01' }),
+      evaluation(1, 'MISSED', { period_end: '2026-06-30' })];
+    const { guidance } = buildPortfolioEvidenceBook({ stocks, claims, evaluations, generatedAt: '2026-06-01T00:00:00Z', ledgerStatus: 'AVAILABLE' }).stocks[0];
+    expect(guidance.reviewedDeliverySummary).toMatchObject({ due: 2, pending: 1, met: 0, missed: 0, unresolved: 2, conflicts: 1 });
+    expect(guidance.openPromises.map(row => row.status)).toEqual(['CONFLICTING_OUTCOMES', 'DUE_WITHOUT_VERIFIED_OUTCOME', 'NOT_DUE']);
+    expect(guidance.pastPromises).toEqual([]);
   });
 
   it('rejects an alert row whose stored source points to another filing and a standalone-only result', () => {

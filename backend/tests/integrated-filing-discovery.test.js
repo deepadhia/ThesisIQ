@@ -1,6 +1,26 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { normalizeIntegratedFiling, selectCurrentFilings, discoverNseIntegratedFilings, checkLegacyResultFreshness } from '../services/xbrl/integratedFilingDiscovery.js';
+import { normalizeIntegratedFiling, selectCurrentFilings, discoverNseIntegratedFilings, discoverNseLegacyFilings,
+  discoverNseConsolidatedFilings, checkLegacyResultFreshness } from '../services/xbrl/integratedFilingDiscovery.js';
+
+test('reads legacy quarterly consolidated XML metadata from the same official archive', async () => {
+  const example = { symbol: 'EXAMPLE', period: 'Quarterly', toDate: '31-Dec-2024', broadCastDate: '06-Feb-2025 16:17:47',
+    consolidated: 'Consolidated', cumulative: 'Non-cumulative', xbrl: 'https://nsearchives.nseindia.in/corporate/xbrl/INDAS_example.xml' };
+  const rows = await discoverNseLegacyFilings({ symbol: 'EXAMPLE', periodEnd: '2024-12-31', fetcher: async url => {
+    assert.equal(url.searchParams.get('from_date'), '31-12-2024');
+    return { ok: true, json: async () => [example, { ...example, symbol: 'OTHER' }, { ...example, cumulative: 'Cumulative' }] };
+  } });
+  assert.deepEqual(rows.map(row => [row.xbrlUrl, row.broadcastAt]), [[example.xbrl, '2025-02-06T10:47:47.000Z']]);
+});
+
+it('keeps official nseindia.in archives that the integrated filing feed now returns', () => {
+  const row = filing({
+    xbrl: 'https://nsearchives.nseindia.in/corporate/xbrl/EXAMPLE_WEB.xml',
+    ixbrl: 'https://nsearchives.nseindia.in/corporate/ixbrl/EXAMPLE_iXBRL_WEB.html',
+  });
+  expect(normalizeIntegratedFiling(row)).toMatchObject({ xbrlUrl: row.xbrl, ixbrlUrl: row.ixbrl });
+  expect(normalizeIntegratedFiling({ ...row, xbrl: row.xbrl.replace('nseindia.in', 'nseindia.in.example.test') })).toBeNull();
+});
 
 const filing = (overrides = {}) => ({
   symbol: 'EXAMPLE', qe_Date: '30-SEP-2026', consolidated: 'Consolidated',
@@ -76,4 +96,22 @@ test('holds legacy sync when its newest period trails official integrated filing
   });
   assert.equal(checkLegacyResultFreshness([{ period_end_date: '2026-09-30' }], official).fresh, true);
   assert.equal(checkLegacyResultFreshness([{ period_end_date: '2026-09-30' }], []).fresh, false);
+});
+
+test('prefers the tracked ticker over a stale alias and falls back for a period with alias-only consolidated filings', async () => {
+  const searched = [];
+  const fetcher = async url => {
+    const symbol = url.searchParams.get('symbol');
+    searched.push(symbol);
+    const data = symbol === 'EXAMPLE' ? [filing(), filing({ qe_Date: '30-JUN-2026', consolidated: 'Standalone' })]
+      : [filing({ symbol: 'OLD', qe_Date: '30-JUN-2026' })];
+    return { ok: true, json: async () => ({ totalCount: data.length, data }) };
+  };
+  const options = { ticker: 'EXAMPLE', alias: 'OLD', fetcher };
+  const current = await discoverNseConsolidatedFilings({ ...options, periodEnd: '2026-09-30' });
+  assert.deepEqual(searched, ['EXAMPLE']);
+  assert.equal(current[0].symbol, 'EXAMPLE');
+  const older = await discoverNseConsolidatedFilings({ ...options, periodEnd: '2026-06-30' });
+  assert.deepEqual(searched, ['EXAMPLE', 'EXAMPLE', 'OLD']);
+  assert.equal(older[0].symbol, 'OLD');
 });

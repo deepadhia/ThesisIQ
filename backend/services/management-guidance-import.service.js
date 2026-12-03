@@ -34,7 +34,7 @@ export async function importManagementGuidanceCandidates(input, {
       if (!sourceText) throw new Error(`Source unreadable for ${source.sourceAnnouncementId}`);
       for (const candidate of source.claims || []) {
         try {
-          const claim = prepareManagementGuidanceClaim({ ...source, ...candidate, sourceText });
+          const claim = prepareManagementGuidanceClaim({ ...candidate, ...source, sourceText });
           candidates.push({ ...claim, reviewStatus: 'CANDIDATE' });
         } catch (err) {
           rejections.push({ sourceAnnouncementId: source.sourceAnnouncementId, quote: candidate.sourceQuote || null, reason: err.message });
@@ -90,7 +90,7 @@ export async function importManagementGuidanceEvaluations(input, {
     const { rows: tables } = await client.query("SELECT to_regclass('public.management_guidance_evaluations') AS evaluations");
     if (!tables[0]?.evaluations) throw new Error('Management guidance ledger migration is not applied');
     for (const entry of input.evaluations) {
-      const { rows: found } = await client.query('SELECT * FROM management_guidance_claims WHERE id=$1', [entry.claimId]);
+      const { rows: found } = await client.query('SELECT *, target_period_end::text AS target_period_end FROM management_guidance_claims WHERE id=$1', [entry.claimId]);
       const row = found[0];
       if (!row || row.review_status !== 'REVIEWED' || !row.reviewed_by || !row.reviewed_at) throw new Error(`Reviewed original claim required for ${entry.claimId}`);
       const { rows: filings } = await client.query('SELECT id,stock_id,ticker FROM corporate_announcements WHERE id=$1', [entry.sourceAnnouncementId]);

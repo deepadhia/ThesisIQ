@@ -11,6 +11,7 @@
 
 import { summarizeDriverAssessment } from "./thesis-driver-context.service.js";
 import { formatPacingSection } from "./guidance-pacing.service.js";
+import { commercialStageLabel } from './operating-insights.service.js';
 
 /** A queued item is never held longer than this, even if a sibling filing of the same stock is stuck. */
 export const DIGEST_MAX_WAIT_MS = 30 * 60 * 1000;
@@ -129,6 +130,7 @@ export function hasUrgentDigestItem(items = []) {
     i.llmFailed ||
     i.highlightExtractionIncomplete ||
     i.guidanceCuts?.length ||
+    i.commercialDevelopments?.length ||
     i.commitmentFlags?.length ||
     (i.assessment || []).some((a) => a && /AT_RISK|BROKEN/i.test(String(a.status || ""))) ||
     (i.kind === "DECK" && Boolean(i.guidance?.length || i.growthInitiatives?.length || i.operations?.length))
@@ -146,7 +148,7 @@ export function quietBatchReason({ items = [], resultsAlerted = false } = {}) {
   if (!items.every((i) => i && i.kind === "PRESS")) return null;
   for (const i of items) {
     if (i.llmFailed || i.highlightExtractionIncomplete) return null;
-    if (i.guidance?.length || i.guidanceCuts?.length || i.commitmentFlags?.length || i.growthInitiatives?.length || i.operations?.length || i.businessExecution?.length || i.highlights) return null;
+    if (i.guidance?.length || i.guidanceCuts?.length || i.commitmentFlags?.length || i.growthInitiatives?.length || i.operations?.length || i.businessExecution?.length || i.highlights || i.commercialDevelopments?.length) return null;
     if ((i.assessment || []).some((a) => a && /AT_RISK|BROKEN/i.test(String(a.status || "")))) return null;
   }
   return "press release only restates the results already alerted; nothing new to report";
@@ -171,6 +173,8 @@ export function repeatsEarlierCallWriteup({ items = [], earlierItems = [] } = {}
   if (known.size === 0) return false;
   let sawFigure = false;
   for (const i of items) {
+    if (i.commercialDevelopments?.some(row => !earlier.some(item => item.commercialDevelopments?.some(previous =>
+      previous.stage === row.stage && norm(previous.quote) === norm(row.quote))))) return false;
     // Figures alone cannot establish that the written transcript repeats audio:
     // a later answer can explain an apparent decline without adding a number.
     for (const key of CALL_CONTEXT_LISTS) {
@@ -264,6 +268,7 @@ export function buildDigestItem({ kind, title, url = null, filedAt, queuedAt = n
     growthInitiatives: (asList(ch.growth_initiatives).length ? asList(ch.growth_initiatives) : asList(verdict.key_positives)).slice(0, 4),
     operations: (asList(ch.operational_highlights).length ? asList(ch.operational_highlights) : asList(verdict.thesis_operational_kpis)).slice(0, 4),
     businessExecution: asList(ch.business_performance || ch.segment_highlights).slice(0, 4),
+    commercialDevelopments: Array.isArray(verdict.commercial_developments) ? verdict.commercial_developments.slice(0, 4) : [],
     // Facts the call itself stated (already grounded by sanitizeConcallHighlights); they back up the driver evidence.
     facts: ["financial_performance", "business_performance", "operational_highlights", "growth_initiatives", "multi_year_targets"]
       .flatMap((k) => asList(ch[k]).slice(0, 2))
@@ -348,7 +353,7 @@ export function guidanceCutsOf(ch = {}) {
 export function isContentFreeDigestItem(item = {}) {
   if (item.llmFailed || item.highlightExtractionIncomplete) return false;
   const hasEvidence = Array.isArray(item.assessment) && item.assessment.some((a) => a && !/NO_EVIDENCE/i.test(String(a.status || "")) && String(a.evidence || "").trim());
-  return !(item.positives?.length || item.concerns?.length || item.guidance?.length || item.facts?.length || item.commitmentFlags?.length || item.highlights || hasEvidence);
+  return !(item.positives?.length || item.concerns?.length || item.guidance?.length || item.facts?.length || item.commitmentFlags?.length || item.highlights || item.commercialDevelopments?.length || hasEvidence);
 }
 
 function signalLabel(action) {
@@ -593,6 +598,21 @@ export function formatConcallHighlightsBlock(item = {}, link = "", fresh = (l) =
  * @param {object} p
  * @param {string} p.financialsBlock pre-built "LATEST VERIFIED RESULTS" block (verified numbers only) or ""
  */
+export function formatCommercialDevelopments(items, fresh = list => list) {
+  const lines = [];
+  for (const item of items) {
+    if (!/^https:\/\//i.test(item.url || '')) continue;
+    for (const row of item.commercialDevelopments || []) {
+      if (!fresh([row.quote]).length) continue;
+      const url = row.page ? `${item.url.split('#')[0]}#page=${row.page}` : item.url;
+      lines.push(`• *${commercialStageLabel(row.stage)}* — ${clip(row.quote, 240)} [Filing](${url})`);
+      if (lines.length >= 4) break;
+    }
+    if (lines.length >= 4) break;
+  }
+  return lines.length ? `*COMMERCIAL DEVELOPMENTS*\n${lines.join('\n')}` : '';
+}
+
 export function formatThesisDigestMessage({ ticker, companyName, items = [], board = [], overall, financialsBlock = "", fin, periodLabel = null, concall, priceLine = "", allocationLine = "", trendSec = "" }) {
   // The rationale is shown when the caller supplies the evidence it is built from (`fin`, even null, and/or `concall`).
   const wantRationale = fin !== undefined || concall !== undefined;
@@ -624,6 +644,7 @@ export function formatThesisDigestMessage({ ticker, companyName, items = [], boa
   const ordered = [...items].sort((x, y) =>
     KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) ||
     Number(x.source === "audio") - Number(y.source === "audio"));
+  const developments = formatCommercialDevelopments(ordered, fresh);
   const hasCallBlock = [...ordered].some((it) => it.kind === "CONCALL" || it.source === "audio");
   // A call with highlights is rendered as the analyst write-up (it replaces the generic per-filing bullets) and leads the message.
   const callBlocks = new Map();
@@ -660,6 +681,7 @@ export function formatThesisDigestMessage({ ticker, companyName, items = [], boa
   }
 
   if (financialsBlock) msg += `\n\n${financialsBlock.trim()}`;
+  if (developments) msg += `\n\n${developments}`;
   // Guidance pacing from the newest item that carries it: the year to date against the full-year guide, and what the rest must deliver.
   const pacingItems = [...items].sort((x, y) => (Date.parse(y.filedAt) || 0) - (Date.parse(x.filedAt) || 0)).map((i) => i.pacing).find((p) => Array.isArray(p) && p.length) || [];
   if (pacingItems.length) msg += `\n\n${formatPacingSection(pacingItems).trim()}`;

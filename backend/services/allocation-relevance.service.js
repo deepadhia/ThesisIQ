@@ -186,6 +186,11 @@ export function classifyAllocationRelevance({ current = {}, previous = null, fin
     reasons.push(`capacity/operational milestone: ${clip(newOps, 80)}`);
   }
 
+  const commercial = (current.commercialDevelopments || []).find(item =>
+    ['IN_EXECUTION', 'PIPELINE_DISCLOSURE'].includes(item?.stage) && item.quote &&
+    !alreadyDisclosed(item.quote, (previous?.commercialDevelopments || []).filter(old => old?.stage === item.stage).map(old => old.quote)));
+  if (commercial) reasons.push(commercial.stage === 'IN_EXECUTION' ? 'commercial execution disclosed' : 'management clarified the order pipeline');
+
   if (fin) {
     const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
     const pat = num(fin.patYoYGrowthPct), rev = num(fin.revenueYoYGrowthPct), bps = num(fin.ebitdaMarginBpsDelta);

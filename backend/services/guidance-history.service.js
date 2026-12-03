@@ -9,7 +9,7 @@
  * at the first rate-limit exhaustion and the document is retried on a later run.
  */
 import { pool as defaultPool } from '../db/pool.js';
-import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, isEarningsConcallInvite, isSubstantiveConcallTranscript, presentationPdfLinkFromCover,
+import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, getConcallType, isEarningsConcallInvite, isSubstantiveConcallTranscript, presentationPdfLinkFromCover,
   syncAnnouncementsForTicker, transcriptPdfLinkFromCover } from './announcement.service.js';
 import { detectDocumentUnit, extractDeterministicFinancials, quarterEndBefore } from './financial-validator.service.js';
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
@@ -57,7 +57,7 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     const ocr = await extractDetailed(doc.attachment_url, { allowOcr: true });
     base.ocrUsed = true;
     if (/^OCR_/.test(ocr.reason || '')) {
-      return { ...base, status: 'INCOMPLETE', lastError: 'call cover OCR deferred: ' + ocr.reason, ocrDeferred: true };
+      return { ...base, status: 'INCOMPLETE', lastError: 'call cover OCR deferred: ' + ocr.reason, ocrDeferred: true, ocrReason: ocr.reason };
     }
     text = ocr.text;
   }
@@ -71,6 +71,10 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
   text = text || '';
   if (doc.doc_kind !== 'RESULTS') {
     let child = transcriptPdfLinkFromCover(text) || presentationPdfLinkFromCover(text);
+    if (!child && doc.doc_kind === 'CALL' && !isSubstantiveConcallTranscript(text) &&
+        getConcallType(doc.title, text, doc.attachment_url) === 'audio') {
+      return { ...base, textSha256: documentContentHash(text), textChars: text.length, status: 'SKIPPED', skipReason: 'AUDIO_RECORDING_NOTICE' };
+    }
     if (!child && doc.doc_kind === 'CALL' && archiveTranscriptPageFromCover(text)) {
       try { child = await resolveArchiveTranscript(text); }
       catch (err) { return { ...base, status: 'INCOMPLETE', lastError: `issuer transcript archive: ${err.message}` }; }
@@ -88,27 +92,32 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
   if (knownHashes.has(`${doc.doc_kind}|${hash}`)) return { ...common, status: 'DUPLICATE', skipReason: 'SAME_TEXT_ALREADY_READ' };
   if (doc.doc_kind === 'RESULTS') {
     const periodEndHint = quarterEndBefore(doc.filing_date);
-    const parse = t => { try { return extractDeterministicFinancials(t, { periodEndHint, declaredUnit: detectDocumentUnit(text) }); } catch { return null; } };
+    const parse = t => { try { return extractDeterministicFinancials(t, { periodEndHint, declaredUnit: detectDocumentUnit(t) }); } catch { return null; } };
     let fin = parse(text);
-    const hasConsolidated = /consolidated\s+(?:un-?audited\s+|audited\s+)?financial\s+results|statement\s+of\s+(?:un-?audited\s+|audited\s+)?consolidated/i.test(text);
-    const usable = f => Number(f?.revenue) > 0 && (!hasConsolidated || f.statementScope === 'CONSOLIDATED');
+    const printsConsolidated = value => /consolidated\s+(?:un-?audited\s+|audited\s+)?financial\s+results|statement\s+of\s+(?:un-?audited\s+|audited\s+)?consolidated/i.test(value);
+    let hasConsolidated = printsConsolidated(text);
+    const usable = (f, candidateText = '') => Number(f?.revenue) > 0 &&
+      (!(hasConsolidated || printsConsolidated(candidateText)) || f.statementScope === 'CONSOLIDATED');
     // When the embedded text layer is scanned noise, the statement is re-read with the same page OCR the live worker uses (shared
     // OCR quota lease and cache); the OCR text is accepted only if the deterministic parser (income identity included) reads it.
     // The full-year (March-quarter) statement, which a guide is judged on, always qualifies; other quarters (in-year pacing,
     // corroboration) only while the run's OCR cap allows. Only filings that look like a results outcome are OCR'd.
     let ocrUsed = false;
-    const needsOcr = !usable(fin) && (!text.trim() || isResultsOutcomeFiling({ title: doc.title, text }));
+    const needsOcr = !usable(fin) && (hasConsolidated || !text.trim() || isResultsOutcomeFiling({ title: doc.title, text }));
     // OCR would be tried but this run may not (cap reached, quota deferred): the caller leaves the filing due instead of storing a
     // final "no statement" that would never be retried
-    if (needsOcr && !ocrThis && !(Number(fin?.revenue) > 0)) return { ...common, status: 'NO_STATEMENT', skipReason: 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
+    if (needsOcr && !ocrThis) return { ...common, status: 'NO_STATEMENT',
+      skipReason: hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
     if (needsOcr && ocrThis) {
       ocrUsed = true;
-      const ocr = await extractDetailed(doc.attachment_url, { forceOcr: true, acceptOcr: t => usable(parse(t)) });
-      if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `results statement OCR deferred: ${ocr.reason}`, ocrDeferred: true, ocrUsed };
+      const ocr = await extractDetailed(doc.attachment_url, { forceOcr: true, acceptOcr: t => usable(parse(t), t) });
+      if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `results statement OCR deferred: ${ocr.reason}`, ocrDeferred: true, ocrReason: ocr.reason, ocrUsed };
       const ocrFin = ocr.text ? parse(ocr.text) : null;
-      if (usable(ocrFin) || (!fin && Number(ocrFin?.revenue) > 0)) fin = { ...ocrFin, figuresFromOcr: true };
+      hasConsolidated ||= printsConsolidated(ocr.text || '');
+      if (usable(ocrFin)) fin = { ...ocrFin, figuresFromOcr: true };
     }
-    if (!fin || !(Number(fin.revenue) > 0)) return { ...common, status: 'NO_STATEMENT', skipReason: 'NO_PARSEABLE_STATEMENT', ocrUsed };
+    if (!usable(fin)) return { ...common, status: 'NO_STATEMENT',
+      skipReason: hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrUsed };
     return { ...common, status: 'COMPLETE', statement: compactStatement(fin), ocrUsed };
   }
   if (doc.doc_kind === 'CALL' && (isEarningsConcallInvite(doc.title, text) || !isSubstantiveConcallTranscript(text))) {
@@ -171,42 +180,38 @@ export async function ensureBackfillJobs(database, { tickers = null } = {}) {
 }
 
 /**
- * Makes sure each share's stored exchange filings reach back to the history window start. A new share, or one whose stored
- * filings begin after the window start (the window grew from 730 days to "two full fiscal years"), gets an exchange sync with
- * that look-back (rows saved as already-sent: no Telegram). A job remembers the look-back it was synced for (window_days), so a
- * company with no older filings at the exchange is not re-fetched every night. At most maxSyncs network syncs per run.
+ * Sync an unchecked fiscal history window and record the date and depth of the completed sweep.
+ * Process at most maxSyncs shares per run. Recovered announcements are stored as historical.
  */
 export async function ingestPendingShares(database, { sync = syncAnnouncementsForTicker, log = console.log, apply = true, maxSyncs = 2,
-  syncTimeoutMs = 10 * 60000, now = new Date(), tickers = null } = {}) {
+  syncTimeoutMs = 10 * 60000, now = new Date(), tickers = null, resyncSources = false } = {}) {
   const start = historyWindowStart(now);
   const needDays = requiredWindowDays(now);
-  const { rows } = await database.query(`SELECT j.stock_id, j.ticker, j.window_days, j.filings_ingested_at,
-      (SELECT min(filing_date) FROM corporate_announcements ca WHERE ca.ticker = j.ticker) AS first_filing
-    FROM guidance_backfill_jobs j WHERE (j.filings_ingested_at IS NULL OR j.window_days < $1)
-      AND ($2::text[] IS NULL OR j.ticker = ANY($2::text[])) ORDER BY j.created_at`, [needDays, tickers]);
+  const { rows } = await database.query(`SELECT j.stock_id, j.ticker
+    FROM guidance_backfill_jobs j JOIN stocks s ON s.id = j.stock_id
+    WHERE s.category IN ('Core','Watchlist')
+      AND (j.filings_ingested_at IS NULL OR j.status = 'INGESTING' OR $3::boolean
+        OR j.filings_ingested_at - j.window_days * INTERVAL '24 hours' > $1::timestamptz)
+      AND ($2::text[] IS NULL OR j.ticker = ANY($2::text[]))
+    ORDER BY j.last_run_at NULLS FIRST, j.created_at`, [start, tickers, resyncSources]);
   const out = [];
   let syncs = 0;
   for (const job of rows) {
     if (tickers && !tickers.includes(job.ticker)) continue;
-    // stored filings already reach the window start (20 days' grace: a company files nothing some weeks)
-    const covered = job.first_filing && Date.parse(job.first_filing) <= start.getTime() + 20 * 86400000;
-    if (!apply) { out.push({ ticker: job.ticker, action: covered ? 'COVERED' : 'SYNC_TO_WINDOW_START' }); continue; }
+    if (!apply) { out.push({ ticker: job.ticker, action: 'SYNC_TO_WINDOW_START' }); continue; }
     // a network sync is slow: at most maxSyncs per run, so one share never delays reading the others
-    if (!covered && syncs >= maxSyncs) { out.push({ ticker: job.ticker, action: 'SYNC_NEXT_RUN' }); continue; }
-    if (!covered) syncs++;
+    if (syncs >= maxSyncs) { out.push({ ticker: job.ticker, action: 'SYNC_NEXT_RUN' }); continue; }
+    syncs++;
     try {
-      if (!covered) {
-        await database.query("UPDATE guidance_backfill_jobs SET status='INGESTING', last_run_at=now() WHERE stock_id=$1", [job.stock_id]);
-        // the exchange fetch has no timeout of its own; never let it hold the run (the job keeps its old look-back and retries)
-        let timer;
-        const result = await Promise.race([sync(job.stock_id, job.ticker, needDays),
-          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`filing sync exceeded ${syncTimeoutMs / 60000} min`)), syncTimeoutMs); })])
-          .finally(() => clearTimeout(timer));
-        log(`[GUIDANCE HISTORY] ${job.ticker}: synced ${result?.saved ?? 0} filings (${needDays} days, from ${start.toISOString().slice(0, 10)})`);
-      }
+      await database.query("UPDATE guidance_backfill_jobs SET status='INGESTING', last_run_at=now() WHERE stock_id=$1", [job.stock_id]);
+      let timer;
+      const result = await Promise.race([sync(job.stock_id, job.ticker, needDays, { historical: true }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`filing sync exceeded ${syncTimeoutMs / 60000} min`)), syncTimeoutMs); })])
+        .finally(() => clearTimeout(timer));
+      log(`[GUIDANCE HISTORY] ${job.ticker}: synced ${result?.saved ?? 0} filings (${needDays} days, from ${start.toISOString().slice(0, 10)})`);
       await database.query(`UPDATE guidance_backfill_jobs SET status='READING', window_days=$2, last_error=NULL,
-        filings_ingested_at=COALESCE(filings_ingested_at, now()) WHERE stock_id=$1`, [job.stock_id, needDays]);
-      out.push({ ticker: job.ticker, action: covered ? 'COVERED' : 'SYNC_TO_WINDOW_START' });
+        filings_ingested_at=$3 WHERE stock_id=$1`, [job.stock_id, needDays, now]);
+      out.push({ ticker: job.ticker, action: 'SYNC_TO_WINDOW_START' });
     } catch (err) {
       await database.query('UPDATE guidance_backfill_jobs SET last_error=$2, last_run_at=now() WHERE stock_id=$1', [job.stock_id, String(err.message).slice(0, 500)]);
       out.push({ ticker: job.ticker, action: 'SYNC_FAILED', error: err.message });
@@ -254,7 +259,8 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const isFullYear = f => f.doc_kind === 'RESULTS' && String(quarterEndBefore(f.filing_date)).endsWith('-03-31');
   const results = due.filter(f => f.doc_kind === 'RESULTS');
   const ordered = [...results.filter(isFullYear), ...results.filter(f => !isFullYear(f)), ...due.filter(f => f.doc_kind !== 'RESULTS')];
-  const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, ocrDocs: 0, waitingForOcr: 0, byStatus: {}, stoppedBy: null };
+  const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, ocrDocs: 0, waitingForOcr: 0,
+    ocrDeferrals: {}, byStatus: {}, stoppedBy: null };
   let ocrAllowed = true;
   const finishedThisRun = [];
   for (const doc of ordered) {
@@ -273,6 +279,17 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     }
     if (result.ocrWanted) { summary.waitingForOcr++; continue; }   // left due: OCR'd by a later run, never stored as final
     if (result.ocrUsed && !isFullYear(doc)) summary.ocrDocs++;
+    if (result.ocrReason) {
+      const sharedPause = ['OCR_RATE_LIMITED', 'OCR_BUSY'].includes(result.ocrReason);
+      summary.ocrDeferrals[result.ocrReason] = (summary.ocrDeferrals[result.ocrReason] || 0) + 1;
+      if (sharedPause) ocrAllowed = false;
+      // The quota gate manages shared cooldown; partially read pages are cached. Neither consumed a filing retry.
+      if (sharedPause || result.ocrReason === 'OCR_PARTIAL') {
+        summary.waitingForOcr++;
+        log('[GUIDANCE HISTORY] ' + doc.ticker + ' ' + doc.doc_kind + ' deferred (' + result.ocrReason + ')');
+        continue;
+      }
+    }
     await upsertHistoryDocument(database, result);
     if (result.textSha256 && FINAL.has(result.status) && result.status !== 'DUPLICATE') (hashes.get(doc.ticker) || hashes.set(doc.ticker, new Set()).get(doc.ticker)).add(`${doc.doc_kind}|${result.textSha256}`);
     summary.read++;
@@ -280,7 +297,6 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     if (result.usedLlm) summary.llmDocs++;
     summary.byStatus[result.status] = (summary.byStatus[result.status] || 0) + 1;
     log(`[GUIDANCE HISTORY] ${doc.ticker} ${String(doc.filing_date?.toISOString?.() || doc.filing_date).slice(0, 10)} ${doc.doc_kind} ${result.status}${result.skipReason ? ` (${result.skipReason})` : ''}${result.acceptedCount ? ` ${result.acceptedCount} claims` : ''}`);
-    if (result.ocrDeferred) ocrAllowed = false;   // OCR quota/budget reached: no more OCR this run, text-only reading continues
     if (result.rateLimited) { summary.stoppedBy = 'RATE_LIMITED'; break; }
   }
   // The total is every classified filing in the window (read or not), and "done" counts only those that need nothing more
@@ -298,8 +314,10 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     for (const ticker of finishedThisRun) remaining.set(ticker, Math.max(0, (remaining.get(ticker) || 0) - 1));
     const rows = list.map((ticker) => ({ ticker, total: total.get(ticker) || 0, done: Math.max(0, (total.get(ticker) || 0) - (remaining.get(ticker) || 0)) }));
     await database.query(`UPDATE guidance_backfill_jobs j SET last_run_at = now(), documents_total = c.total, documents_done = c.done,
-        status = CASE WHEN j.filings_ingested_at IS NULL THEN j.status WHEN c.done >= c.total THEN 'COMPLETE' ELSE 'READING' END,
-        completed_at = CASE WHEN c.done >= c.total THEN COALESCE(j.completed_at, now()) ELSE NULL END
+        status = CASE WHEN j.status = 'INGESTING' OR j.filings_ingested_at IS NULL THEN j.status
+          WHEN c.done >= c.total THEN 'COMPLETE' ELSE 'READING' END,
+        completed_at = CASE WHEN j.status = 'INGESTING' OR j.filings_ingested_at IS NULL THEN NULL
+          WHEN c.done >= c.total THEN COALESCE(j.completed_at, now()) ELSE NULL END
       FROM jsonb_to_recordset($1::jsonb) AS c(ticker text, total int, done int) WHERE c.ticker = j.ticker`, [JSON.stringify(rows)]);
   }
   return summary;

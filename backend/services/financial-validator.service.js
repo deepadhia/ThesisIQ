@@ -29,6 +29,24 @@ const MONTHS = {
   sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11
 };
 
+/** Display basis for new parses and legacy results that reused patAttributable for group profit. */
+export function reportedProfit(fin = {}) {
+  const valid = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+  const attributable = valid(fin.patAttributable);
+  const group = valid(fin.patTotalIncludingMinority);
+  const patCr = attributable ?? valid(fin.patConsolidated) ?? group ?? valid(fin.pat);
+  if (patCr === null) return { patCr, patYoYPct: null, patBasis: null };
+  let patBasis = fin.patBasis;
+  if (!patBasis) {
+    if (fin.statementScope === 'STANDALONE') patBasis = 'STANDALONE';
+    else if (fin.statementScope !== 'CONSOLIDATED') patBasis = 'REPORTED';
+    else if (group !== null && group === patCr) patBasis = 'GROUP';
+    else if (attributable !== null && group !== null) patBasis = 'OWNERS';
+    else patBasis = 'REPORTED';
+  }
+  return { patCr, patYoYPct: valid(fin.patYoYGrowthPct), patBasis };
+}
+
 // Deliberately loose: a PDF text layer splits, glues and mis-punctuates numbers ("2,511 .60", "1.41 ,693.28", "2,18.236.50").
 // canonicalNumber() decides whether a token really is a number and what it is; dates are never numbers.
 const NUMERIC_TOKEN = /^\(?-?[\d,.]*\d[\d,.]*\)?$/;
@@ -860,6 +878,7 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
     patStandalone: null,
     patConsolidated: null,
     patAttributable: null,
+    patBasis: null,
     patYoYGrowthPct: null,
     isYoYDecline: false,
     isMarginErosion: false,
@@ -1009,6 +1028,7 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
   if (patSeries) {
     const pat0 = scaled(patSeries, 0, f);
     if (pat0 !== null) {
+      result.patBasis = primary.scope === 'STANDALONE' ? 'STANDALONE' : primary.owners ? 'OWNERS' : primary.scope === 'CONSOLIDATED' ? 'GROUP' : 'REPORTED';
       result.patAttributable = round2(pat0);
       result.patConsolidated = round2(primary.pat ? (scaled(primary.pat, 0, f) ?? pat0) : pat0);
       if (primary.owners) result.patConsolidated = round2(pat0); // gate & alerts speak in owners' PAT

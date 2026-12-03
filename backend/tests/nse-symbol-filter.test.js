@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("../db/pool.js", () => ({ pool: { query: vi.fn(async () => ({ rows: [] })) } }));
 
-const { fetchNseAnnouncements, selectNseRowsForSymbol, isAnnouncementProcessed } = await import("../services/announcement.service.js");
+const { fetchNseAnnouncements, fetchNseHistoricalAnnouncements, selectNseRowsForSymbol, isAnnouncementProcessed } = await import("../services/announcement.service.js");
 const { pool } = await import("../db/pool.js");
 
 const nowIso = () => new Date().toISOString().replace("T", " ").slice(0, 19);
@@ -21,6 +21,27 @@ const row = (symbol, n = 1) => ({
   seq_id: `${symbol}-${n}`,
   attchmntFile: `https://nsearchives.nseindia.com/corporate/${symbol}_0611202623${String(n).padStart(2, "0")}00_x.pdf`,
   attchmntText: "text",
+});
+
+describe("dated NSE history", () => {
+  it("queries each older window and retains a presentation filed under a generic subject", async () => {
+    const observed = [];
+    const report = { ...row("CCL"), desc: "General Updates", an_dt: "15-Apr-2024 15:11:11", dt: null,
+      attchmntText: "CCL has informed the Exchange about Investor Presentation" };
+    const filings = await fetchNseHistoricalAnnouncements("CCL", { since: "2024-04-01", until: "2024-08-01", fetcher: async url => {
+      observed.push([url.pathname, url.searchParams.get("from_date"), url.searchParams.get("to_date")]);
+      return { ok: true, json: async () => [report, { ...report, symbol: "OTHER" }] };
+    } });
+    expect(observed).toEqual([["/api/corporate-announcements", "01-04-2024", "29-06-2024"],
+      ["/api/corporate-announcements", "30-06-2024", "01-08-2024"]]);
+    expect(filings).toHaveLength(1);
+    expect(filings[0]).toMatchObject({ NEWS_ID: "CCL-1", NEWSSUB: "Investor Presentation", DT_TM: "2024-04-15T09:41:11.000Z" });
+  });
+
+  it("reports a broken archive request as a failure rather than empty coverage", async () => {
+    await expect(fetchNseHistoricalAnnouncements("CCL", { since: "2024-04-01", until: "2024-04-30",
+      fetcher: async () => ({ ok: false, status: 429 }) })).rejects.toThrow(/429/);
+  });
 });
 
 describe("selectNseRowsForSymbol", () => {

@@ -38,8 +38,11 @@ export function buildManagementOutlookBoard({ evidence = {}, health = {}, fulfil
       highConvictionReady: verifiedConviction !== null && verifiedConviction >= 7 &&
         deliveryRank?.judged >= 2 && !sourceReviewRequired,
       managementDelivery: deliveryRank ? `${deliveryRank.met}/${deliveryRank.judged} reviewed original guides met` : 'UNKNOWN',
+      reviewedDeliverySummary: guidance.reviewedDeliverySummary || null,
       market: { status: market.reactionStatus || 'UNAVAILABLE', latestReturnPct: Number.isFinite(market.latestReturnPct) ? market.latestReturnPct : null,
         latestObservationDate: market.latestObservationDate || null,
+        baselineDate: market.baselineDate || null,
+        historyGapDate: market.historyGapDate || null,
         d5ExcessReturnPp: Number.isFinite(market.windows?.D5?.excessReturnPp) ? market.windows.D5.excessReturnPp : null },
       latestGuidanceMovement: movement, result: row.result || null, targets,
       guidanceChanges: asList(guidance.changes), ledgerClaims: asList(guidance.ledgerClaims),
@@ -101,7 +104,10 @@ export function managementOutlookMarkdown(board) {
       `- **Guidance:** ${row.latestGuidanceMovement}; ${row.targets.length} stored target(s). **Management delivery:** ${row.managementDelivery}.`,
       ...fulfilmentDetail(row));
     lines.push(`- **Observed market reaction:** ${row.market.latestReturnPct === null ? 'unavailable' : `${row.market.latestReturnPct.toFixed(1)}% from the result reference to ${row.market.latestObservationDate || 'latest observation'}`}; D5 excess versus benchmark ${row.market.d5ExcessReturnPp === null ? 'unavailable' : `${row.market.d5ExcessReturnPp.toFixed(1)} percentage points`}. This does not prove why the price moved or change the fundamental score.`);
-    if (row.result) lines.push(`- **Latest source-matched consolidated result:** ${row.result.periodEnd}; revenue from operations ₹${row.result.revenueCr ?? '?'} Cr (${row.result.revenueYoYPct ?? '?'}% YoY), profit attributable to owners ₹${row.result.patCr ?? '?'} Cr (${row.result.patYoYPct ?? '?'}% YoY)${row.result.url ? ` ([filing](${row.result.url}))` : ''}.`);
+    if (row.result) {
+      const label = row.result.patBasis === 'OWNERS' ? 'owners’ PAT' : row.result.patBasis === 'GROUP' ? 'group PAT' : 'reported PAT';
+      lines.push(`- **Latest source-matched consolidated result:** ${row.result.periodEnd}; revenue from operations ₹${row.result.revenueCr ?? '?'} Cr (${row.result.revenueYoYPct ?? '?'}% YoY), ${label} ₹${row.result.patCr ?? '?'} Cr (${row.result.patYoYPct ?? '?'}% YoY)${row.result.url ? ` ([filing](${row.result.url}))` : ''}${row.result.patSourceUrl ? ` ([PAT source](${row.result.patSourceUrl}))` : ''}.`);
+    }
     for (const [title, items] of [['Targets', row.targets], ['Guidance changes', row.guidanceChanges],
       ['Source-linked claim candidates', row.ledgerClaims], ['Commentary risks', row.challenges], ['Recent initiatives', row.initiatives]]) {
       lines.push(`- **${title}:** ${items.length ? '' : 'none recorded.'}`);

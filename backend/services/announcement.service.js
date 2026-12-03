@@ -837,6 +837,66 @@ export function selectNseRowsForSymbol(rows, symbol) {
   return rows.filter((r) => wanted.has(String(r?.symbol || "").trim().toUpperCase()));
 }
 
+const nseAnnouncementTime = ann => parseExchangeTimestamp(ann.dt) || parseExchangeTimestamp(ann.an_dt) || parseExchangeTimestamp(ann.sort_date);
+
+function normalizeNseAnnouncement(ann) {
+  const attachmentFilename = ann.attchmntFile ? ann.attchmntFile.split('/').pop()?.split('?')[0] : null;
+  return {
+    NEWS_ID: ann.seq_id || attachmentFilename || `${ann.desc}_${ann.sort_date || ann.an_dt || ann.dt}`,
+    ALT_IDS: [ann.seq_id, attachmentFilename].filter(Boolean).map(String),
+    NEWSSUB: ann.desc,
+    DT_TM: nseAnnouncementTime(ann) || ann.sort_date || ann.an_dt || ann.dt,
+    SOURCE: 'NSE',
+    attachment: ann.attchmntFile
+      ? (ann.attchmntFile.startsWith('http') ? ann.attchmntFile : `https://nsearchives.nseindia.com/corporate/${ann.attchmntFile}`)
+      : null,
+    attachment_text: ann.attchmntText
+  };
+}
+
+/** The recent feed can return only the latest filings even when its dates request a long history. */
+export async function fetchNseHistoricalAnnouncements(symbol, { since, until, fetcher = fetch }) {
+  const dayMs = 86_400_000;
+  const istMs = 330 * 60_000;
+  const start = Date.parse(since + 'T00:00:00Z');
+  const end = Date.parse(until + 'T00:00:00Z');
+  if (!/^[A-Z0-9&.-]+$/i.test(symbol || '') || !Number.isFinite(start) || !Number.isFinite(end) ||
+      end < start || end - start > 1200 * dayMs) throw new Error('A ticker and a bounded historical date range are required');
+  const exchangeDate = timestamp => new Date(timestamp).toISOString().slice(0, 10).split('-').reverse().join('-');
+  const filings = new Map();
+  for (let from = start; from <= end; from += 90 * dayMs) {
+    const to = Math.min(end, from + 89 * dayMs);
+    for (const alias of nseSymbolGroup(symbol)) {
+      const url = new URL('https://www.nseindia.com/api/corporate-announcements');
+      url.search = new URLSearchParams({ index: 'equities', symbol: alias, from_date: exchangeDate(from), to_date: exchangeDate(to) });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      let payload;
+      try {
+        const response = await fetcher(url, { signal: controller.signal,
+          headers: { 'User-Agent': NSE_USER_AGENT, Accept: 'application/json',
+            Referer: 'https://www.nseindia.com/companies-listing/corporate-filings-announcements' } });
+        if (!response.ok) throw new Error(`Dated NSE archive returned HTTP ${response.status} for ${alias} from ${exchangeDate(from)}`);
+        payload = await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!Array.isArray(payload)) throw new Error('Dated NSE archive did not return a filing list');
+      for (const row of selectNseRowsForSymbol(payload, symbol)) {
+        const timestamp = Date.parse(nseAnnouncementTime(row)) + istMs;
+        if (!Number.isFinite(timestamp) || timestamp < from || timestamp >= to + dayMs) continue;
+        const filing = normalizeNseAnnouncement(row);
+        if (/^(?:general\s+)?updates$/i.test(filing.NEWSSUB || '') &&
+            /\babout\s+(?:an?\s+)?investor(?:s|['’]s)?\s+presentation\b/i.test(filing.attachment_text || '')) {
+          filing.NEWSSUB = 'Investor Presentation';
+        }
+        filings.set(String(filing.NEWS_ID), filing);
+      }
+    }
+  }
+  return [...filings.values()].sort((a, b) => a.DT_TM.localeCompare(b.DT_TM));
+}
+
 /**
  * Fetches recent announcements from NSE API for a specific symbol.
  * @param {string} symbol
@@ -944,29 +1004,13 @@ export async function fetchNseAnnouncements(symbol, lookbackDaysNum = 30) {
     const lookbackDate = new Date();
     lookbackDate.setDate(lookbackDate.getDate() - lookbackDaysNum);
 
-    const annIso = (ann) => parseExchangeTimestamp(ann.dt) || parseExchangeTimestamp(ann.an_dt) || parseExchangeTimestamp(ann.sort_date);
-
     return (Array.isArray(data) ? data : [])
       .filter(ann => {
-        const iso = annIso(ann);
+        const iso = nseAnnouncementTime(ann);
         const annDate = iso ? new Date(iso) : new Date(ann.sort_date || ann.an_dt || ann.dt);
         return annDate >= lookbackDate;
       })
-      .map(ann => {
-        const attachFilename = ann.attchmntFile ? ann.attchmntFile.split('/').pop()?.split('?')[0] : null;
-        const uniqueNewsId = ann.seq_id || attachFilename || `${ann.desc}_${ann.sort_date || ann.an_dt || ann.dt}`;
-        return {
-          NEWS_ID: uniqueNewsId,
-          ALT_IDS: [ann.seq_id, attachFilename].filter(Boolean).map(String),
-          NEWSSUB: ann.desc,
-          DT_TM: annIso(ann) || ann.sort_date || ann.an_dt || ann.dt,
-          SOURCE: "NSE",
-          attachment: ann.attchmntFile 
-            ? (ann.attchmntFile.startsWith("http") ? ann.attchmntFile : `https://nsearchives.nseindia.com/corporate/${ann.attchmntFile}`)
-            : null,
-          attachment_text: ann.attchmntText
-        };
-      });
+      .map(normalizeNseAnnouncement);
   } catch (err) {
     console.error(`[NSE API ERROR] Failed for ${symbol}:`, err.message);
     return [];
@@ -2355,14 +2399,18 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, acceptOcr 
 /**
  * High-level orchestration to sync announcements for a ticker from both NSE and BSE.
  */
-export async function syncAnnouncementsForTicker(stockId, ticker, lookbackDays = 30) {
+export async function syncAnnouncementsForTicker(stockId, ticker, lookbackDays = 30, { historical = false } = {}) {
   console.log(`[SYNC] Fetching announcements for ${ticker} (lookback: ${lookbackDays} days)...`);
   
   const results = { nse: 0, bse: 0, saved: 0, skipped: 0 };
 
   // 1. Fetch NSE
   try {
-    const nseAnnouncements = await fetchNseAnnouncements(ticker, lookbackDays);
+    const today = new Date(Date.now() + 330 * 60_000);
+    const until = today.toISOString().slice(0, 10);
+    today.setUTCDate(today.getUTCDate() - lookbackDays);
+    const nseAnnouncements = historical ? await fetchNseHistoricalAnnouncements(ticker, { since: today.toISOString().slice(0, 10), until })
+      : await fetchNseAnnouncements(ticker, lookbackDays);
     results.nse = nseAnnouncements.length;
     for (const ann of nseAnnouncements) {
       const title = ann.NEWSSUB || "";
@@ -2401,6 +2449,7 @@ export async function syncAnnouncementsForTicker(stockId, ticker, lookbackDays =
       results.saved++;
     }
   } catch (err) {
+    if (historical) throw err;
     console.error(`[NSE SYNC ERROR] ${ticker}:`, err.message);
   }
 

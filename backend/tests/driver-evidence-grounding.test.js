@@ -6,6 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { applyInstitutionalGuard } from '../services/institutional-guard.service.js';
+import { normalizeDriverAssessment } from '../services/thesis-driver-context.service.js';
 
 const filing = 'Order book stood at 1,450 Cr at the end of the quarter. Receivable days were 128 days compared with 96 days a year ago. ' +
   'Management reiterated that execution of the new line is on schedule for the third quarter.';
@@ -18,6 +19,12 @@ const verdictWith = (assessment, raw = filing) => ({
 const byDriver = (out, name) => out.thesis_driver_assessment.find(a => a.driver === name);
 
 describe('thesis driver evidence grounding', () => {
+  it('does not use volume growth as evidence for a revenue-share driver', () => {
+    const driver = { name: 'Value Added Products Revenue Share', materiality: 'HIGH' };
+    const assessment = evidence => normalizeDriverAssessment([entry(driver.name, 'CONFIRMED', evidence)], [driver])[0].status;
+    expect(assessment('Composite products volume growth was guided at 25–30%.')).toBe('NO_EVIDENCE');
+    expect(assessment('Value-added products were 29% of total sales, and composite products volume grew.')).toBe('CONFIRMED');
+  });
   it('binds the amount to PAT when a correct PAT sentence also mentions revenue growth', () => {
     const claim = 'Consolidated PAT grew 34.85% YoY to ₹58.03 Cr, significantly outpacing revenue growth.';
     const fin = { isFinancialResult: true, revenue: 282.73, patAttributable: 58.03, patConsolidated: 58.03, patYoYGrowthPct: 34.85, revenueYoYGrowthPct: 16.95 };

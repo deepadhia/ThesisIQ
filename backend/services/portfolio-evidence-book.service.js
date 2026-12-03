@@ -1,4 +1,7 @@
 import { buildOwnershipHistory } from './ownership-history.service.js';
+import { reportedProfit } from './financial-validator.service.js';
+import { validGuidanceDate } from './management-guidance-ledger.service.js';
+import { latestConsolidatedRevisions } from './xbrl/integratedStatementReplay.js';
 
 const validNumber = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
 const asList = value => Array.isArray(value) ? value.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()) : [];
@@ -100,10 +103,44 @@ function resultHistory(rows, scope = 'CONSOLIDATED', limit = 4) {
         fin?.statementScope !== scope || fin?.isFinancialResult !== true ||
         !/^\d{4}-\d{2}-\d{2}$/.test(fin.quarterEnded || '')) continue;
     if (byPeriod.has(fin.quarterEnded)) continue;
-    byPeriod.set(fin.quarterEnded, { periodEnd: fin.quarterEnded, revenueCr: validNumber(fin.revenue), patCr: validNumber(fin.patAttributable),
-      revenueYoYPct: validNumber(fin.revenueYoYGrowthPct), patYoYPct: validNumber(fin.patYoYGrowthPct), ...source });
+    byPeriod.set(fin.quarterEnded, { periodEnd: fin.quarterEnded, revenueCr: validNumber(fin.revenue),
+      revenueYoYPct: validNumber(fin.revenueYoYGrowthPct), groupPatCr: validNumber(fin.patTotalIncludingMinority),
+      ebitdaMarginPct: validNumber(fin.ebitdaMarginPct), ebitdaMarginBpsDelta: validNumber(fin.ebitdaMarginBpsDelta),
+      ...reportedProfit(fin), ...source });
   }
   return [...byPeriod.values()].sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).slice(0, limit);
+}
+
+function mergeIntegratedResults(results, records, asOf) {
+  const byPeriod = new Map(results.map(item => [item.periodEnd, item]));
+  const latest = latestConsolidatedRevisions(records, asOf);
+  const growth = (current, prior) => Number.isFinite(current) && Number.isFinite(prior) && prior > 0
+    ? Math.round((current / prior - 1) * 10000) / 100 : null;
+  for (const [periodEnd, { record, conflict }] of latest) {
+    if (conflict) continue;
+    const { quarter, priorQuarter, ixbrlUrl, xbrlUrl } = record.statement;
+    const pdf = byPeriod.get(periodEnd);
+    const url = ixbrlUrl || xbrlUrl;
+    if (pdf && (pdf.revenueCr === null || Math.abs(pdf.revenueCr - quarter.revenueCr) > 0.015 ||
+        (pdf.groupPatCr !== null && Math.abs(pdf.groupPatCr - quarter.groupPatCr) > 0.015))) continue;
+    const pdfHasOwners = pdf?.patBasis === 'OWNERS';
+    const hasOwners = quarter.ownersPatStatus === 'RECONCILED' && Number.isFinite(quarter.ownersPatCr);
+    if (pdfHasOwners || (pdf && !hasOwners)) continue;
+    const patCr = hasOwners ? quarter.ownersPatCr : quarter.groupPatCr;
+    const yearAgo = (Number(periodEnd.slice(0, 4)) - 1) + periodEnd.slice(4);
+    const priorRecord = latest.get(yearAgo);
+    const previousStatement = priorRecord && !priorRecord.conflict ? priorRecord.record.statement : null;
+    const comparativePat = hasOwners ? priorQuarter?.ownersPatCr : priorQuarter?.groupPatCr;
+    const previouslyFiledPat = hasOwners ? previousStatement?.quarter.ownersPatCr : previousStatement?.quarter.groupPatCr;
+    const priorPat = comparativePat ?? previouslyFiledPat;
+    const patComparisonSourceUrl = comparativePat != null ? url
+      : previouslyFiledPat != null ? previousStatement.ixbrlUrl || previousStatement.xbrlUrl : null;
+    byPeriod.set(periodEnd, { ...(pdf || { periodEnd, revenueCr: quarter.revenueCr, groupPatCr: quarter.groupPatCr,
+      revenueYoYPct: growth(quarter.revenueCr, priorQuarter?.revenueCr), url, filingDate: record.published_at,
+      filingId: null, sourceStatus: 'EXCHANGE_XBRL' }),
+    patCr, patYoYPct: growth(patCr, priorPat), patBasis: hasOwners ? 'OWNERS' : 'GROUP', patSourceUrl: url, patComparisonSourceUrl });
+  }
+  return [...byPeriod.values()].sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).slice(0, 4);
 }
 
 function rankComparable(rows, field, outputField) {
@@ -131,54 +168,72 @@ const ledgerClaim = claim => ({ id: claim.id, quote: claim.source_quote, url: cl
   sourceAnnouncementId: claim.source_announcement_id, metric: claim.metric_key, businessScope: claim.business_scope,
   accountingScope: claim.accounting_scope, targetPeriod: claim.target_period, targetPeriodEnd: claim.target_period_end,
   unit: claim.unit, modality: claim.modality, reviewStatus: claim.review_status || 'CANDIDATE',
+  filingDate: claim.source_filing_date || null,
   supersedesClaimId: claim.supersedes_claim_id || null });
 
-function reviewedLedgerForTicker(ticker, claims, evaluations) {
-  const own = claims.filter(claim => claim.ticker === ticker && claim.source_url && claim.source_quote);
-  const visible = own.map(ledgerClaim);
+function reviewedLedgerForTicker(ticker, claims, evaluations, asOf, ledgerStatus) {
+  const cutoff = dateValue(asOf);
+  const day = displayDate(asOf);
+  const published = claim => claim.source_filing_date || claim.created_at;
+  const reviewedByCutoff = row => reviewed(row) && dateValue(row.reviewed_at) <= cutoff;
+  const own = claims.filter(claim => claim.ticker === ticker && claim.source_url && claim.source_quote &&
+    dateValue(published(claim)) <= cutoff && dateValue(claim.created_at) <= cutoff);
+  const visible = own.map(claim => ({ ...ledgerClaim(claim), sourceGrounded: sha256(claim.source_text_sha256) && ['MANAGEMENT', 'ISSUER'].includes(claim.speaker_role) }));
   const byClaim = new Map();
   for (const evaluation of evaluations) {
     if (!byClaim.has(evaluation.claim_id)) byClaim.set(evaluation.claim_id, []);
     byClaim.get(evaluation.claim_id).push(evaluation);
   }
   const original = new Map();
-  const linkedOutcomes = claim => (byClaim.get(claim.id) || []).filter(evaluation => reviewed(evaluation) &&
+  const linkedOutcomes = claim => (byClaim.get(claim.id) || []).filter(evaluation => reviewedByCutoff(evaluation) &&
     evaluation.outcome_announcement_id && evaluation.outcome_announcement_id !== claim.source_announcement_id &&
     evaluation.outcome_source_url && evaluation.outcome_quote && sha256(evaluation.outcome_text_sha256) &&
-    dateValue(evaluation.period_end) >= dateValue(claim.target_period_end) &&
+    evaluation.period_end === claim.target_period_end &&
+    dateValue(evaluation.outcome_filing_date || evaluation.created_at) > dateValue(published(claim)) &&
+    displayDate(evaluation.outcome_filing_date || evaluation.created_at) >= claim.target_period_end &&
+    dateValue(evaluation.outcome_filing_date || evaluation.created_at) <= cutoff &&
     ['metric_key', 'business_scope', 'accounting_scope', 'target_period', 'unit'].every(key => evaluation[key] === claim[key]));
   const evidenceRow = (claim, outcome) => ({ claimId: claim.id, fiscalYear: claim.target_period, kind: claim.metric_key,
     status: outcome.verdict, originalGuide: claim.source_quote, statement: outcome.outcome_quote, judgedAt: outcome.reviewed_at,
     sourceUrl: claim.source_url, resultSource: outcome.outcome_source_url });
   const newest = rows => rows.sort((a, b) => dateValue(b.created_at) - dateValue(a.created_at))[0];
   for (const claim of own) {
-    if (claim.supersedes_claim_id || !reviewed(claim) || claim.modality !== 'FIRM' ||
-        !['MANAGEMENT', 'ISSUER'].includes(claim.speaker_role) || claim.accounting_scope === 'UNRESOLVED' ||
-        !claim.target_period_end || !sha256(claim.source_text_sha256)) continue;
-    const key = [claim.metric_key, claim.business_scope, claim.accounting_scope, claim.target_period, claim.unit].join('|');
+    if (claim.supersedes_claim_id || !reviewedByCutoff(claim) || claim.modality !== 'FIRM' ||
+        !['MANAGEMENT', 'ISSUER'].includes(claim.speaker_role) || !['CONSOLIDATED', 'STANDALONE', 'SEGMENT'].includes(claim.accounting_scope) ||
+        !validGuidanceDate(claim.target_period_end) || displayDate(published(claim)) >= claim.target_period_end ||
+        claim.target_period === 'UNRESOLVED' || !sha256(claim.source_text_sha256)) continue;
+    const key = [claim.metric_key, claim.business_scope, claim.accounting_scope, claim.target_period, claim.target_period_end, claim.unit].join('|');
     const earlier = original.get(key);
     if (!earlier || dateValue(claim.source_filing_date || claim.created_at) <
         dateValue(earlier.source_filing_date || earlier.created_at)) original.set(key, claim);
   }
   const pastPromises = [];
+  const openPromises = [];
   for (const claim of original.values()) {
-    const outcome = newest(linkedOutcomes(claim).filter(row => ['MET', 'MISSED'].includes(row.verdict)));
-    if (!outcome) continue;
-    pastPromises.push(evidenceRow(claim, outcome));
+    const outcomes = linkedOutcomes(claim).filter(row => ['MET', 'MISSED'].includes(row.verdict));
+    const status = claim.target_period_end > day ? 'NOT_DUE' : new Set(outcomes.map(row => row.verdict)).size > 1 ? 'CONFLICTING_OUTCOMES'
+      : outcomes.length ? null : 'DUE_WITHOUT_VERIFIED_OUTCOME';
+    if (status) openPromises.push({ ...ledgerClaim(claim), status });
+    else pastPromises.push(evidenceRow(claim, newest(outcomes)));
   }
   const reviewedContext = [];
   for (const claim of own) {
-    if (!reviewed(claim) || !['CONDITIONAL', 'ASPIRATIONAL'].includes(claim.modality) ||
+    if (!reviewedByCutoff(claim) || !['CONDITIONAL', 'ASPIRATIONAL'].includes(claim.modality) ||
         !['MANAGEMENT', 'ISSUER'].includes(claim.speaker_role) || claim.accounting_scope === 'UNRESOLVED' ||
         !claim.target_period_end || !sha256(claim.source_text_sha256)) continue;
     const outcome = newest(linkedOutcomes(claim).filter(row => row.verdict === 'NOT_SCOREABLE'));
     if (outcome) reviewedContext.push({ ...evidenceRow(claim, outcome), modality: claim.modality });
   }
-  return { visible, pastPromises, reviewedContext };
+  const pending = openPromises.filter(row => row.status === 'NOT_DUE').length;
+  const conflicts = openPromises.filter(row => row.status === 'CONFLICTING_OUTCOMES').length;
+  return { visible, pastPromises, openPromises, reviewedContext, summary: { ledgerStatus, pending, conflicts,
+    unresolved: openPromises.length - pending, met: pastPromises.filter(row => row.status === 'MET').length,
+    missed: pastPromises.filter(row => row.status === 'MISSED').length,
+    due: original.size - pending, candidates: own.filter(row => row.review_status === 'CANDIDATE').length } };
 }
 
 /** Read-only, source-linked observations. Unknown promise outcomes remain unknown rather than becoming failures or wins. */
-export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims = [], evaluations = [], holdings = [], ledgerStatus = 'NOT_LOADED', generatedAt = new Date().toISOString() } = {}) {
+export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims = [], evaluations = [], holdings = [], integratedResults = [], ledgerStatus = 'NOT_LOADED', generatedAt = new Date().toISOString() } = {}) {
   const byTicker = new Map();
   const holdingsByStock = new Map();
   for (const holding of holdings) {
@@ -197,9 +252,24 @@ export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims =
       ...sourcedItems(sourceRows, 'annual_guidance'),
       ...sourcedItems(sourceRows, 'multi_year_targets')
     ].sort((a, b) => dateValue(b.filingDate) - dateValue(a.filingDate)).slice(0, 24);
-    const ledger = reviewedLedgerForTicker(ticker, claims, evaluations);
+    const ledger = reviewedLedgerForTicker(ticker, claims, evaluations, generatedAt, ledgerStatus);
     const initiatives = sourcedItems(sourceRows, 'growth_initiatives', 12);
-    const results = resultHistory(sourceRows);
+    const commercialDevelopments = [];
+    const seenDevelopments = new Set();
+    for (const row of sourceRows) {
+      const source = sourceOf(row);
+      const items = row.event_analysis?.institutional_verdict?.commercial_developments;
+      if (source?.sourceStatus !== 'SOURCE_LINKED' || !Array.isArray(items) || dateValue(row.filing_date) > dateValue(generatedAt)) continue;
+      for (const item of items) {
+        if (!['IN_EXECUTION', 'PIPELINE_DISCLOSURE'].includes(item?.stage) || typeof item.quote !== 'string') continue;
+        const key = item.stage + '|' + item.quote.trim().toLowerCase();
+        if (seenDevelopments.has(key)) continue;
+        seenDevelopments.add(key);
+        const url = Number.isInteger(item.page) && item.page > 0 ? source.url.split('#')[0] + '#page=' + item.page : source.url;
+        commercialDevelopments.push({ text: item.quote, stage: item.stage, ...source, url });
+      }
+    }
+    const results = mergeIntegratedResults(resultHistory(sourceRows), integratedResults.filter(row => row.stock_id === stock.id), dateValue(generatedAt));
     const standaloneResults = resultHistory(sourceRows, 'STANDALONE');
     return {
       ticker, companyName: stock.company_name || ticker,
@@ -208,9 +278,10 @@ export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims =
       ownership: buildOwnershipHistory(holdingsByStock.get(stock.id) || [], { asOf: generatedAt }),
       management: { tone: latestManagementTone(sourceRows), toneHistory: toneHistory(sourceRows), confidence: 'NOT_EVIDENCE_SCORED' },
       guidance: { changes, latestMovement: guidanceMovement(changes), targets, ledgerClaims: ledger.visible,
-        pastPromises: ledger.pastPromises, reviewedContext: ledger.reviewedContext, deliveryRank: null,
+        pastPromises: ledger.pastPromises, openPromises: ledger.openPromises, reviewedContext: ledger.reviewedContext, reviewedDeliverySummary: ledger.summary, deliveryRank: null,
         deliveryStatus: ledger.pastPromises.length ? 'REVIEWED_SOURCE_LINKED_HISTORY' : 'NO_VERIFIED_OUTCOMES' },
-      commentary: { challenges: sourcedItems(sourceRows, 'key_challenges', 6), monitorables: sourcedItems(sourceRows, 'key_monitorables', 6) },
+      commentary: { challenges: sourcedItems(sourceRows, 'key_challenges', 6), monitorables: sourcedItems(sourceRows, 'key_monitorables', 6),
+        commercialDevelopments: recentDisclosures(commercialDevelopments, generatedAt).slice(0, 8) },
       newInitiatives: initiatives, recentInitiatives: recentDisclosures(initiatives, generatedAt),
       executionEvidence: { financial: sourcedItems(sourceRows, 'financial_performance', 12),
         business: sourcedItems(sourceRows, 'business_performance', 12),
@@ -218,8 +289,8 @@ export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims =
     };
   });
   rankComparable(rows, 'revenueYoYPct', 'revenueGrowthRank');
-  rankComparable(rows, 'patYoYPct', 'patGrowthRank');
-  const eligible = rows.filter(r => r.guidance.pastPromises.length >= 2);
+  rankComparable(rows.filter(row => row.result?.patBasis === 'OWNERS'), 'patYoYPct', 'patGrowthRank');
+  const eligible = rows.filter(r => r.guidance.pastPromises.length >= 2 && r.guidance.reviewedDeliverySummary.unresolved === 0);
   eligible.sort((a, b) => {
     const rate = r => r.guidance.pastPromises.filter(o => o.status === 'MET').length / r.guidance.pastPromises.length;
     return rate(b) - rate(a) || a.ticker.localeCompare(b.ticker);
@@ -245,18 +316,21 @@ export function portfolioEvidenceMarkdown(report) {
     const growth = (value, ranking) => value === null || value === undefined ? '—' : `${value}% (${rank(ranking)})`;
     const ownership = row.ownership.status === 'COMPARABLE' ? (row.ownership.allThreeIncreased ? 'all three increased' : 'mixed/flat') : row.ownership.status.toLowerCase();
     const scope = result ? 'consolidated' : row.standaloneResult ? 'standalone only' : 'unavailable';
-    lines.push(`| ${row.ticker} | ${displayedResult?.periodEnd || 'unavailable'} (${scope}) | ${row.resultHistory.length} consolidated quarter(s) | ${displayedResult?.sourceStatus || '—'} | ${growth(displayedResult?.revenueYoYPct, result?.revenueGrowthRank)} | ${growth(displayedResult?.patYoYPct, result?.patGrowthRank)} | ${row.guidance.latestMovement.direction} | ${row.guidance.deliveryRank ? rank(row.guidance.deliveryRank) : 'unknown'} | ${row.recentInitiatives.length} | ${ownership} | ${row.management.tone?.text || 'unavailable'} |`);
+    const review = row.guidance.reviewedDeliverySummary;
+    const delivery = review.due ? `${review.met} met, ${review.missed} missed, ${review.unresolved} unresolved` : 'no reviewed original promises due';
+    lines.push(`| ${row.ticker} | ${displayedResult?.periodEnd || 'unavailable'} (${scope}) | ${row.resultHistory.length} consolidated quarter(s) | ${displayedResult?.sourceStatus || '—'} | ${growth(displayedResult?.revenueYoYPct, result?.revenueGrowthRank)} | ${growth(displayedResult?.patYoYPct, result?.patGrowthRank)} | ${row.guidance.latestMovement.direction} | ${delivery} | ${row.recentInitiatives.length} | ${ownership} | ${row.management.tone?.text || 'unavailable'} |`);
   }
   for (const row of report.stocks) {
     lines.push('', `## ${row.ticker} — ${row.companyName}`, '');
     const r = row.result;
-    lines.push(r ? `- **Latest stored consolidated result:** ${r.periodEnd}; revenue ₹${r.revenueCr ?? '?'} Cr (${r.revenueYoYPct ?? '?'}% YoY), attributable PAT ₹${r.patCr ?? '?'} Cr (${r.patYoYPct ?? '?'}% YoY). [Filing](${r.url}); ${r.sourceStatus}.` : '- **Latest stored consolidated result:** unavailable.');
+    const patLabel = value => value?.patBasis === 'OWNERS' ? 'owners’ PAT' : value?.patBasis === 'GROUP' ? 'group PAT' : 'reported PAT';
+    lines.push(r ? `- **Latest stored consolidated result:** ${r.periodEnd}; revenue ₹${r.revenueCr ?? '?'} Cr (${r.revenueYoYPct ?? '?'}% YoY), ${patLabel(r)} ₹${r.patCr ?? '?'} Cr (${r.patYoYPct ?? '?'}% YoY). [Filing](${r.url}); ${r.sourceStatus}.` : '- **Latest stored consolidated result:** unavailable.');
     if (!r && row.standaloneResult) {
       const standalone = row.standaloneResult;
       lines.push(`- **Standalone result only:** ${standalone.periodEnd}; revenue ₹${standalone.revenueCr ?? '?'} Cr (${standalone.revenueYoYPct ?? '?'}% YoY), PAT ₹${standalone.patCr ?? '?'} Cr (${standalone.patYoYPct ?? '?'}% YoY). [Filing](${standalone.url}); ${standalone.sourceStatus}. Excluded from consolidated result ranks; review whether a consolidated statement exists.`);
     }
     lines.push(`- **Stored result history:** ${row.resultHistory.length} quarter(s); limited to source-matched consolidated filings in the report window.`);
-    for (const priorResult of row.resultHistory) lines.push(`  - ${priorResult.periodEnd}: revenue YoY ${priorResult.revenueYoYPct ?? '?'}%, attributable PAT YoY ${priorResult.patYoYPct ?? '?'}% ([filing](${priorResult.url}); ${priorResult.sourceStatus}).`);
+    for (const priorResult of row.resultHistory) lines.push(`  - ${priorResult.periodEnd}: revenue YoY ${priorResult.revenueYoYPct ?? '?'}%, ${patLabel(priorResult)} YoY ${priorResult.patYoYPct ?? '?'}% ([filing](${priorResult.url}); ${priorResult.sourceStatus}).`);
     const tone = row.management.tone;
     lines.push(tone ? `- **Management tone (model label):** ${tone.text}; [filing](${tone.url}); ${displayDate(tone.filingDate)}; ${tone.sourceStatus}; no linked supporting quote. **Management confidence:** not evidence scored.` : '- **Management tone:** unavailable. **Management confidence:** not evidence scored.');
     lines.push(`- **Tone history:** ${row.management.toneHistory.length ? '' : 'no recorded tone history.'}`);
@@ -278,6 +352,7 @@ export function portfolioEvidenceMarkdown(report) {
     for (const item of row.guidance.ledgerClaims) lines.push(`  - ${item.targetPeriod} ${item.metric} (${item.businessScope}; ${item.accountingScope}): “${item.quote}” ([source](${item.url}); ${item.reviewStatus === 'REVIEWED' ? 'reviewed' : 'not reviewed'}${item.supersedesClaimId ? `; revises claim ${item.supersedesClaimId}` : ''}).`);
     lines.push(`- **Past promises:** ${row.guidance.pastPromises.length ? '' : 'no reviewed, source-linked outcomes yet; delivery unknown.'}`);
     for (const item of row.guidance.pastPromises) lines.push(`  - ${item.fiscalYear} ${item.kind}: ${item.status}; “${item.originalGuide}” ([original filing](${item.sourceUrl})); outcome “${item.statement}” ([result filing](${item.resultSource})); reviewed ${displayDate(item.judgedAt)}.`);
+    for (const item of row.guidance.openPromises) lines.push(`  - ${item.targetPeriod} ${item.metric} (${item.businessScope}, ${item.unit}), due ${item.targetPeriodEnd}. ${item.status.replaceAll('_', ' ').toLowerCase()}. [Original filing](${item.url}).`);
   }
   return lines.join('\n') + '\n';
 }
@@ -292,6 +367,7 @@ export async function loadPortfolioEvidenceInputs(pool) {
       jsonb_build_object('audio_media_url', x.audio_media_url, 'institutional_verdict', jsonb_build_object(
         'source_document', x.verdict->'source_document', 'source_filing', x.verdict->'source_filing',
         'verified_financials', x.verdict->'verified_financials', 'highlight_extraction', x.verdict->'highlight_extraction',
+        'commercial_developments', x.verdict->'commercial_developments',
         'concall_highlights', jsonb_build_object(
           'guidance_changes', x.verdict->'concall_highlights'->'guidance_changes',
           'annual_guidance', x.verdict->'concall_highlights'->'annual_guidance',
@@ -312,17 +388,19 @@ export async function loadPortfolioEvidenceInputs(pool) {
           AND COALESCE(ca.event_analysis->>'foreign_filing','false')<>'true'
           AND ca.event_analysis->'institutional_verdict' IS NOT NULL) x WHERE x.rn<=40`, [tickers]),
     pool.query("SELECT stock_id,quarter,promoters,fiis,diis,public_holding,others,created_at,source_url,source_sha256,fetched_at FROM shareholding WHERE stock_id=ANY($1::uuid[])", [stockIds]),
-    pool.query("SELECT to_regclass('public.management_guidance_claims') AS claims, to_regclass('public.management_guidance_evaluations') AS evaluations")
+    pool.query("SELECT to_regclass('public.management_guidance_claims') AS claims, to_regclass('public.management_guidance_evaluations') AS evaluations, to_regclass('public.integrated_result_evidence') AS integrated")
   ]);
-  if (!ledgerTables[0]?.claims || !ledgerTables[0]?.evaluations) return { stocks, filings, claims: [], evaluations: [], holdings, ledgerStatus: 'MIGRATION_PENDING' };
+  const integratedResults = ledgerTables[0]?.integrated ? (await pool.query(`SELECT stock_id, published_at, first_verified_at, content_sha256, statement
+    FROM integrated_result_evidence WHERE stock_id=ANY($1::uuid[]) AND period_end >= CURRENT_DATE - 730`, [stockIds])).rows : [];
+  if (!ledgerTables[0]?.claims || !ledgerTables[0]?.evaluations) return { stocks, filings, claims: [], evaluations: [], holdings, integratedResults, ledgerStatus: 'MIGRATION_PENDING' };
   const [{ rows: claims }, { rows: evaluations }] = await Promise.all([
-    pool.query(`SELECT c.*, a.filing_date AS source_filing_date FROM management_guidance_claims c
+    pool.query(`SELECT c.*, c.target_period_end::text AS target_period_end, a.filing_date AS source_filing_date FROM management_guidance_claims c
       JOIN corporate_announcements a ON a.id=c.source_announcement_id AND a.ticker=c.ticker
-      WHERE c.ticker=ANY($1::text[]) ORDER BY c.created_at DESC`, [tickers]),
-    pool.query(`SELECT e.* FROM management_guidance_evaluations e
+      WHERE c.ticker=ANY($1::text[]) AND COALESCE(a.event_analysis->>'foreign_filing','false') <> 'true' ORDER BY c.created_at DESC`, [tickers]),
+    pool.query(`SELECT e.*, e.period_end::text AS period_end, a.filing_date AS outcome_filing_date FROM management_guidance_evaluations e
       JOIN management_guidance_claims c ON c.id=e.claim_id
       JOIN corporate_announcements a ON a.id=e.outcome_announcement_id AND a.ticker=c.ticker
-      WHERE c.ticker=ANY($1::text[]) ORDER BY e.created_at DESC`, [tickers])
+      WHERE c.ticker=ANY($1::text[]) AND COALESCE(a.event_analysis->>'foreign_filing','false') <> 'true' ORDER BY e.created_at DESC`, [tickers])
   ]);
-  return { stocks, filings, claims, evaluations, holdings, ledgerStatus: 'AVAILABLE' };
+  return { stocks, filings, claims, evaluations, holdings, integratedResults, ledgerStatus: 'AVAILABLE' };
 }

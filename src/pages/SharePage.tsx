@@ -34,7 +34,41 @@ function ThesisEditor({ share }: { share: ShareDetail }) {
 function SummaryTab({ share }: { share: ShareDetail }) {
   return (
     <>
-      <Section title="Thesis status" right={<StatusPill status={share.thesis.status} />}>
+      {share.result && (
+        <Section title={`Consolidated result · ${fmtDate(share.result.periodEnd)}`} right={<SourceLink url={share.result.url} label="filing" />}>
+          <dl className="space-y-1">
+            <div className="flex flex-wrap gap-x-2"><dt>Revenue from operations</dt><dd>{fmtCr(share.result.revenueCr)} ({fmtPct(share.result.revenueYoYPct)} YoY)</dd></div>
+            <div className="flex flex-wrap gap-x-2">
+              <dt>{share.result.patBasis === 'OWNERS' ? 'Owners’ PAT' : share.result.patBasis === 'GROUP' ? 'Group PAT' : 'Reported PAT'}</dt>
+              <dd>{fmtCr(share.result.patCr)} ({fmtPct(share.result.patYoYPct)} YoY) <SourceLink url={share.result.patSourceUrl} />{' '}
+                {share.result.patComparisonSourceUrl !== share.result.patSourceUrl && <SourceLink url={share.result.patComparisonSourceUrl} label="prior" />}</dd>
+            </div>
+            {share.result.ebitdaMarginPct != null && <div className="flex flex-wrap gap-x-2"><dt>Calculated EBITDA margin</dt>
+              <dd>{share.result.ebitdaMarginPct.toFixed(1)}%{share.result.ebitdaMarginBpsDelta != null &&
+                ` (${share.result.ebitdaMarginBpsDelta > 0 ? '+' : ''}${share.result.ebitdaMarginBpsDelta} bps YoY)`}</dd></div>}
+          </dl>
+        </Section>
+      )}
+      {share.commentary.commercialDevelopments.length > 0 && (
+        <Section title="Commercial developments">
+          <ul className="space-y-2">
+            {share.commentary.commercialDevelopments.map((item, i) => <li key={i}>
+              <span className="font-medium">{item.stage === 'IN_EXECUTION' ? 'In execution' : 'Pipeline disclosure'}</span>{' · '}
+              <span className="text-muted-foreground">{fmtDate(item.filingDate)}</span>{' · '}{item.text} <SourceLink url={item.url} />
+            </li>)}
+          </ul>
+        </Section>
+      )}
+      {share.commentary.operatingHighlights.length > 0 && (
+        <Section title="Operating highlights from filings">
+          <ul className="space-y-2">
+            {share.commentary.operatingHighlights.map((item, i) => <li key={i}>
+              {item.text} <span className="text-xs text-muted-foreground">{fmtDate(item.filingDate)}</span> <SourceLink url={item.url} />
+            </li>)}
+          </ul>
+        </Section>
+      )}
+      <Section title="Recorded thesis status" right={<StatusPill status={share.thesis.status} />}>
         {share.thesis.drivers.length ? (
           <ul className="space-y-2">
             {share.thesis.drivers.map((d: { driver?: string; status?: string; evidence?: string; sourceUrl?: string; filingDate?: string }, i: number) => (
@@ -91,6 +125,10 @@ function TrackCard({ t }: { t: Track }) {
         ))}
       </ol>
       {t.outcomeOnOriginal?.line && <p className="mt-2 text-xs">{t.outcomeOnOriginal.line}</p>}
+      {t.fullYearStatementUrl && <p className="mt-1 flex gap-3 text-xs">
+        <SourceLink url={t.fullYearStatementUrl} label={t.evidence?.sourceKind === "EXCHANGE_XBRL" ? "NSE annual result" : "Annual result"} />
+        <SourceLink url={t.evidence?.comparisonUrl} label="Prior-year result" />
+      </p>}
       {t.originalTiming === "FIRST_SEEN_MID_YEAR" && (
         <p className="mt-1 text-[11px] text-muted-foreground">The year's original guide was not found (first version seen after July). A later, better-informed guide is not a fair test of credibility, so this year is left out of the delivery record.</p>
       )}
@@ -99,7 +137,10 @@ function TrackCard({ t }: { t: Track }) {
           {t.evidence.checks.filter((c) => c.diffPct > 2).map((c) => `${c.field} ${c.value} vs ${c.other} in the ${fmtDate(c.from)} filing (${c.diffPct}% apart)`).join("; ")}
         </p>
       )}
-      {!t.outcomeOnOriginal && t.pacing.length > 0 && <p className="mt-2 text-xs">Last in-year reading: {t.pacing[t.pacing.length - 1].line}</p>}
+      {!t.outcomeOnOriginal && t.pacing.slice(-1).map(pacing => <p key={pacing.asOf} className="mt-2 text-xs">
+        {pacing.line} <SourceLink url={pacing.url} label="result" />{" "}
+        {pacing.guideDate && <>Guide in effect at filing: {pacing.guideText} from {fmtDate(pacing.guideDate)} <SourceLink url={pacing.guideUrl} label="guidance" /></>}
+      </p>)}
       {t.original.quote && <blockquote className="mt-2 border-l-2 pl-2 text-xs italic text-muted-foreground">“{t.original.quote}” <SourceLink url={t.original.url} /></blockquote>}
     </div>
   );
@@ -129,9 +170,22 @@ function GuidanceTab({ share }: { share: ShareDetail }) {
         )}
         {f?.statement && <p className="mt-2 text-[11px] text-muted-foreground">Paced on the {fmtDate(f.statement.quarterEnded)} {f.statement.ytdMonths}-month {f.statement.scope?.toLowerCase()} statement. {f.caveat}</p>}
       </Section>
-      {share.guidance.reviewedDelivery.length > 0 && (
+      {share.guidance.operatingOutlook.length > 0 && <Section title="Operating growth outlook">
+        <p className="mb-2 text-xs text-muted-foreground">Extracted targets from recent calls and presentations. Review the scope and timing in the filing.</p>
+        <ul className="space-y-2 text-xs">
+          {share.guidance.operatingOutlook.map((item, i) => <li key={i} className="rounded border p-2">
+            <div className="font-medium">{[humanize(item.businessScope), humanize(item.metric), /UNRESOLVED|UNKNOWN/i.test(item.targetPeriod || '') ? 'Horizon unclear' : item.targetPeriod?.replace(/_/g, ' '), humanize(item.modality)].filter(Boolean).join(' · ')}</div>
+            <p className="mt-1">{item.quote} <SourceLink url={item.url} /></p>
+            {item.reviewStatus === 'REVIEWED' && <p className="text-muted-foreground">Source reviewed</p>}
+          </li>)}
+        </ul>
+      </Section>}
+      {(share.reviewedDeliverySummary?.ledgerStatus === "AVAILABLE" || share.guidance.reviewedDelivery.length > 0) && (
         <Section title="Reviewed management delivery">
-          <p className="mb-2 text-xs text-muted-foreground">{share.guidance.reviewedDelivery.filter(item => item.status === "MET").length} of {share.guidance.reviewedDelivery.length} scored promises met.</p>
+          {share.reviewedDeliverySummary && <p className="mb-2 text-xs text-muted-foreground">
+            {share.reviewedDeliverySummary.due ? `${share.reviewedDeliverySummary.due} reviewed original promises due · ${share.reviewedDeliverySummary.met} met · ${share.reviewedDeliverySummary.missed} missed · ${share.reviewedDeliverySummary.unresolved} unresolved` : "No reviewed original promises due."}
+            {share.reviewedDeliverySummary.candidates > 0 && ` ${share.reviewedDeliverySummary.candidates} extracted claims await review.`}
+          </p>}
           <ul className="space-y-2 text-xs">
             {share.guidance.reviewedDelivery.map(item => (
               <li key={item.claimId} className="rounded border p-2">
@@ -141,6 +195,13 @@ function GuidanceTab({ share }: { share: ShareDetail }) {
               </li>
             ))}
           </ul>
+          {share.guidance.openPromises.length > 0 && <ul className="mt-2 space-y-2 text-xs">
+            {share.guidance.openPromises.map(item => <li key={item.id} className="rounded border p-2">
+              <div className="font-medium">{humanize(item.metric)} · {item.businessScope} · {fmtDate(item.targetPeriodEnd)}</div>
+              <p className="mt-1">{item.quote} <SourceLink url={item.url} /></p>
+              <p className="mt-1 text-muted-foreground">{humanize(item.status)}</p>
+            </li>)}
+          </ul>}
         </Section>
       )}
       {share.guidance.reviewedContext.length > 0 && (
@@ -199,7 +260,9 @@ function ResultsTab({ share }: { share: ShareDetail }) {
                   <TableCell className="text-right font-mono text-xs">{fmtCr(s.revenueCr)}</TableCell>
                   <TableCell className={`text-right font-mono text-xs ${pctTone(s.revenueYoYPct)}`}>{fmtPct(s.revenueYoYPct)}</TableCell>
                   <TableCell className="text-right font-mono text-xs">{s.ebitdaMarginPct === null || s.ebitdaMarginPct === undefined ? "—" : `${s.ebitdaMarginPct.toFixed(1)}%`}</TableCell>
-                  <TableCell className={`text-right font-mono text-xs ${pctTone(s.patYoYPct)}`}>{fmtPct(s.patYoYPct)}</TableCell>
+                  <TableCell className={`text-right font-mono text-xs ${pctTone(s.patYoYPct)}`}>
+                    {fmtPct(s.patYoYPct)}{s.patBasis && <span className="block text-muted-foreground">{s.patBasis.toLowerCase()}</span>}
+                  </TableCell>
                   <TableCell className="text-xs">{s.fyRevenueCr ? `FY ${fmtCr(s.fyRevenueCr)} (${fmtPct(s.fyRevenueYoYPct)})` : s.ytdRevenueCr ? `${s.ytdMonths}M ${fmtCr(s.ytdRevenueCr)} (${fmtPct(s.ytdRevenueYoYPct)})` : "—"}</TableCell>
                   <TableCell><SourceLink url={s.url} /></TableCell>
                 </TableRow>
@@ -281,6 +344,8 @@ export default function SharePage() {
           {share.fulfilment && <StatusPill status={share.fulfilment.verdict} />}
           {share.delivery && <StatusPill status={share.delivery.label} />}
           <span className={`font-mono text-sm ${pctTone(share.market.latestReturnPct)}`}>{fmtPct(share.market.latestReturnPct)} since result</span>
+          {share.market.baselineDate && share.market.latestObservationDate && <span className="text-xs text-muted-foreground">{fmtDate(share.market.baselineDate)} close → {fmtDate(share.market.latestObservationDate)} close</span>}
+          {share.market.historyGapDate && <span className="text-xs text-muted-foreground">Price history missing for {fmtDate(share.market.historyGapDate)}</span>}
         </div>
       </div>
       <Tabs defaultValue="guidance">

@@ -904,6 +904,19 @@ describe('quarterly deep-dive worker', () => {
     beforeEach(() => { process.env.ALLOCATION_GATE = 'on'; });
     afterEach(() => { process.env.ALLOCATION_GATE = 'off'; });
 
+    it.each([false, true])('handles a source-verified commercial update when already disclosed is %s', async (alreadyDisclosed) => {
+      const quote = 'Execution of the previously announced Rs. 825 Cr manufacturing mandate is now in regular commercial supply';
+      state.item = { ...baseItem(), title: 'Press Release', attachment_url: 'https://exchange.test/q2-press.pdf', is_earnings_release: false };
+      state.docText = `${'Quarterly business update on manufacturing execution and customer deliveries. '.repeat(6)}\n${quote}, supporting current deliveries.`;
+      state.llmVerdict = holdVerdict();
+      state.previousRows = [prevRow(alreadyDisclosed ? { commercial_developments: [{ stage: 'IN_EXECUTION', quote }] } : {})];
+      const result = await processPendingDeepDives({ announcementIds: [ID], deadlineAt: Date.now() + 120000 });
+      expect(result.processed).toBe(1);
+      expect(state.sends).toHaveLength(alreadyDisclosed ? 0 : 1);
+      if (alreadyDisclosed) expect(state.boardRows.has(ID)).toBe(true);
+      else expect(state.sends[0]).toContain('825 Cr manufacturing mandate');
+    });
+
     it('results that leave the view unchanged are NOT pushed: recorded on the row for the board, and the filing still completes', async () => {
       state.docText = benignText();
       state.llmVerdict = holdVerdict();

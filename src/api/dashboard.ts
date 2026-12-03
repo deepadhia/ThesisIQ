@@ -48,15 +48,18 @@ export const Delivery = z.object({
   statementsRead: z.number().default(0),
   job: z.object({ status: z.string(), documentsTotal: n, documentsDone: n, lastRunAt: s, lastError: s }).nullable().optional(),
 }).passthrough();
-export const Market = z.object({ status: s, latestReturnPct: n, latestObservationDate: s, d5ExcessReturnPp: n }).passthrough();
+export const Market = z.object({ status: s, latestReturnPct: n, baselineDate: s, latestObservationDate: s, historyGapDate: s, d5ExcessReturnPp: n }).passthrough();
 export const PortfolioRow = z.object({
   ticker: z.string(), companyName: z.string(), category: s, stockId: s, nextResultsDate: s,
   attention: z.string(), thesisStatus: z.string(), thesisStatusQuarter: s, currentness: s,
-  result: z.object({ periodEnd: s, revenueCr: n, revenueYoYPct: n, patCr: n, patYoYPct: n, url: s, filingId: s }).nullable(),
+  result: z.object({ periodEnd: s, revenueCr: n, revenueYoYPct: n, patCr: n, patYoYPct: n, patBasis: s, patSourceUrl: s,
+    ebitdaMarginPct: n, ebitdaMarginBpsDelta: n, patComparisonSourceUrl: s, url: s, filingId: s }).nullable(),
   resultScore: z.object({ strict: n, sourceMatched: n, snapshot: n, tier: s, strongScreen: z.boolean() }),
   guidanceMovement: z.string(),
   fulfilment: Fulfilment.nullable(),
   delivery: Delivery.nullable(),
+  reviewedDeliverySummary: z.object({ ledgerStatus: z.string(), due: z.number(), met: z.number(), missed: z.number(),
+    pending: z.number(), unresolved: z.number(), conflicts: z.number(), candidates: z.number() }).nullish(),
   market: Market,
 });
 export type PortfolioRow = z.infer<typeof PortfolioRow>;
@@ -70,9 +73,10 @@ export const Track = z.object({
   original: z.object({ date: z.string(), text: z.string(), quote: s, url: s }), final: z.object({ date: z.string(), text: z.string() }),
   raised: z.number(), cut: z.number(), state: z.string(),
   outcomeOnOriginal: z.object({ status: z.string(), line: s }).nullable(), outcomeOnFinal: z.object({ status: z.string(), line: s }).nullable(),
-  pacing: z.array(z.object({ asOf: z.string(), ytd: s, status: z.string(), line: s, url: s })),
+  pacing: z.array(z.object({ asOf: z.string(), ytd: s, status: z.string(), line: s, url: s, guideDate: s, guideUrl: s, guideText: s })),
   fullYearStatementUrl: s,
-  evidence: z.object({ status: z.string(), checks: z.array(z.object({ field: z.string(), value: z.number(), other: z.number(), diffPct: z.number(), from: z.string(), url: s })), figuresFromOcr: z.boolean() }).nullable().optional(),
+  evidence: z.object({ status: z.string(), checks: z.array(z.object({ field: z.string(), value: z.number(), other: z.number(), diffPct: z.number(), from: z.string(), url: s })),
+    figuresFromOcr: z.boolean(), sourceKind: s.optional(), comparisonUrl: s.optional() }).nullable().optional(),
 });
 export type Track = z.infer<typeof Track>;
 
@@ -84,9 +88,13 @@ export const ShareDetail = PortfolioRow.extend({
   guidance: z.object({ targets: z.array(textItem), changes: z.array(textItem), ledgerClaims: z.array(textItem), trajectory: z.array(Track),
     reviewedDelivery: z.array(z.object({ claimId: z.string(), fiscalYear: z.string(), kind: z.string(), status: z.enum(["MET", "MISSED"]),
       originalGuide: z.string(), statement: z.string(), sourceUrl: z.string(), resultSource: z.string() })).default([]),
+    openPromises: z.array(textItem.extend({ id: z.string(), metric: s, businessScope: s, targetPeriodEnd: s, status: z.string() })).default([]),
+    operatingOutlook: z.array(textItem.extend({ metric: s, businessScope: s, targetPeriod: s, filingDate: s, modality: s })).default([]),
     reviewedContext: z.array(z.object({ claimId: z.string(), fiscalYear: z.string(), kind: z.string(), modality: z.string(),
       originalGuide: z.string(), statement: z.string(), sourceUrl: z.string(), resultSource: z.string() })).default([]) }),
-  commentary: z.object({ challenges: z.array(textItem), initiatives: z.array(textItem), management: z.any().nullable() }),
+  commentary: z.object({ challenges: z.array(textItem), initiatives: z.array(textItem), management: z.any().nullable(),
+    commercialDevelopments: z.array(textItem.extend({ stage: z.string(), filingDate: s })).default([]),
+    operatingHighlights: z.array(textItem.extend({ filingDate: s })).default([]) }),
   ownership: z.any().nullable(),
 });
 export type ShareDetail = z.infer<typeof ShareDetail>;
@@ -133,7 +141,7 @@ export function useFilings(ticker: string) {
   });
 }
 export const Statement = z.object({
-  periodEnd: s, fyEnded: s, ytdMonths: n, scope: s, revenueCr: n, revenueYoYPct: n, ebitdaMarginPct: n, patCr: n, patYoYPct: n,
+  periodEnd: s, fyEnded: s, ytdMonths: n, scope: s, revenueCr: n, revenueYoYPct: n, ebitdaMarginPct: n, patCr: n, patYoYPct: n, patBasis: s,
   ytdRevenueCr: n, ytdRevenueYoYPct: n, fyRevenueCr: n, fyRevenueYoYPct: n, figuresFromOcr: z.boolean(), filedAt: s, url: s,
 });
 export type Statement = z.infer<typeof Statement>;

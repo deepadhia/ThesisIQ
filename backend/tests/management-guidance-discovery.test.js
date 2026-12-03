@@ -71,6 +71,19 @@ describe('offline management-guidance discovery', () => {
     expect(result.rejections[0].reason).toMatch(/question/i);
   });
 
+  it('rejects declarative analyst lines and binds model proposals to the input filing identity', async () => {
+    const analyst = 'My forecast is consolidated revenue growth of 24% for FY27.';
+    const result = await discoverManagementGuidanceCandidates({ source: { ...source, documentKind: 'CONCALL' },
+      sourceText: `Analyst: ${analyst}\nCFO: ${quote}`,
+      callLlm: async () => JSON.stringify({ claims: [
+        { ...candidate, sourceQuote: analyst, targetLow: 24 },
+        { ...candidate, ticker: 'OTHER', sourceUrl: 'https://example.test/unrelated.pdf' },
+      ] }) });
+    expect(result).toMatchObject({ accepted: 1, rejected: 1 });
+    expect(result.input.sources[0].claims[0]).toMatchObject({ sourceQuote: quote });
+    expect(result.rejections[0].reason).toMatch(/non-management/i);
+  });
+
   it('recovers segment volume target rows from an issuer deck even when the model skips the table', async () => {
     const deck = 'Continued Growth Plan\nVOLUME GROWTH DRIVERS\nSR. NO. SEGMENT GROWTH\n' +
       '1 Packaging Products 11-13%\n2 Composite Cylinders 25-30%\n3 PE Pipes 20-25%\n' +

@@ -7,6 +7,8 @@
  */
 import { assembleOutlookBoard } from './outlook-board-data.service.js';
 import { evaluatePipelineHealth, gatherHealthSnapshot } from './pipeline-health.service.js';
+import { reportedProfit } from './financial-validator.service.js';
+import { isOperatingGuidanceMetric } from './operating-insights.service.js';
 
 export const BOARD_TTL_MS = 5 * 60 * 1000;
 const cache = { value: null, at: 0, inFlight: null, error: null };
@@ -58,12 +60,16 @@ export function portfolioRows(boardBundle, stocks = []) {
       nextResultsDate: meta.get(row.ticker)?.next_results_date || null,
       attention: row.attention, thesisStatus: row.thesisStatus, thesisStatusQuarter: h.statusQuarter || null, currentness: h.currentness || null,
       result: row.result ? { periodEnd: row.result.periodEnd, revenueCr: num(row.result.revenueCr), revenueYoYPct: num(row.result.revenueYoYPct),
-        patCr: num(row.result.patCr), patYoYPct: num(row.result.patYoYPct), url: row.result.url || null, filingId: row.result.filingId || null } : null,
+        patCr: num(row.result.patCr), patYoYPct: num(row.result.patYoYPct), patBasis: row.result.patBasis || null,
+        ebitdaMarginPct: num(row.result.ebitdaMarginPct), ebitdaMarginBpsDelta: num(row.result.ebitdaMarginBpsDelta),
+        url: row.result.url || null, filingId: row.result.filingId || null, patSourceUrl: row.result.patSourceUrl || null,
+        patComparisonSourceUrl: row.result.patComparisonSourceUrl || null } : null,
       resultScore: { strict: row.verifiedConviction, sourceMatched: row.resultLinkedConviction, snapshot: row.recordedSnapshotConviction,
         tier: row.fundamentalEvidenceTier, strongScreen: row.highFundamentalScreen },
       guidanceMovement: row.latestGuidanceMovement,
       fulfilment: pickFulfilment(row.guidanceFulfilment),
       delivery: pickDelivery(traj.get(row.ticker)),
+      reviewedDeliverySummary: row.reviewedDeliverySummary || null,
       market: row.market
     };
   });
@@ -78,6 +84,29 @@ export function shareDetail(boardBundle, ticker, stocks = []) {
   const h = health.stocks.find((s) => s.ticker === ticker) || {};
   const traj = (board.trajectory || []).find((t) => t.ticker === ticker) || null;
   const stock = stocks.find((s) => s.ticker === ticker) || {};
+  const highlights = [...(ev.executionEvidence?.business || []), ...(ev.executionEvidence?.operational || [])]
+    .filter(item => item.sourceStatus === 'SOURCE_LINKED' && item.coverage === 'COMPLETE')
+    .sort((a, b) => Date.parse(b.filingDate) - Date.parse(a.filingDate));
+  const seen = new Set();
+  const operatingHighlights = highlights.filter(item => {
+    const key = item.text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 6);
+  const cutoff = Date.parse(board.generatedAt) - 120 * 86400000;
+  const ledgerTargets = (row.ledgerClaims || []).filter(item => item.sourceGrounded && ['CANDIDATE', 'REVIEWED'].includes(item.reviewStatus) &&
+    Date.parse(item.filingDate) >= cutoff && isOperatingGuidanceMetric(item.metric, item.accountingScope, item.businessScope));
+  const historyTargets = (row.operatingOutlook || []).map(item => ({ quote: item.sourceQuote, url: item.sourceUrl, filingDate: item.filingDate,
+    metric: item.metricKey, businessScope: item.businessScope, targetPeriod: item.targetPeriod, modality: item.modality, reviewStatus: 'CANDIDATE' }));
+  const outlook = new Map();
+  for (const item of [...ledgerTargets, ...historyTargets]) {
+    const key = item.quote?.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (key && /^https:\/\//i.test(item.url || '') && !outlook.has(key)) outlook.set(key, {
+      quote: item.quote, url: item.url, filingDate: item.filingDate, metric: item.metric, businessScope: item.businessScope,
+      targetPeriod: item.targetPeriod, modality: item.modality, reviewStatus: item.reviewStatus
+    });
+  }
   return {
     ...portfolioRows(boardBundle, stocks).find((r) => r.ticker === ticker),
     investmentThesis: stock.investment_thesis || null, codes: { nse: stock.nse_symbol || null, bse: stock.bse_scrip_code || null },
@@ -85,8 +114,10 @@ export function shareDetail(boardBundle, ticker, stocks = []) {
       reviewReasons: h.fundamental?.reviewReasons || [], quarterlyHistory: h.fundamental?.quarterlyHistory || [] },
     results: { latest: ev.result || null, history: ev.resultHistory || [], standalone: ev.standaloneResult || null },
     guidance: { targets: row.targets, changes: row.guidanceChanges, ledgerClaims: row.ledgerClaims, trajectory: traj ? traj.tracks : [],
-      reviewedDelivery: ev.guidance?.pastPromises || [], reviewedContext: ev.guidance?.reviewedContext || [] },
-    commentary: { challenges: row.challenges, initiatives: row.initiatives, management: ev.management || null },
+      reviewedDelivery: ev.guidance?.pastPromises || [], openPromises: ev.guidance?.openPromises || [], reviewedContext: ev.guidance?.reviewedContext || [],
+      operatingOutlook: [...outlook.values()].slice(0, 10) },
+    commentary: { challenges: row.challenges, initiatives: row.initiatives, management: ev.management || null,
+      commercialDevelopments: ev.commentary?.commercialDevelopments || [], operatingHighlights },
     ownership: ev.ownership || null,
     market: { ...row.market, attribution: h.attribution || null }
   };
@@ -197,7 +228,7 @@ export async function listStatements(database, { ticker }) {
     seen.add(key);
     statements.push({ periodEnd: s.quarterEnded || null, fyEnded: s.fyEnded || null, ytdMonths: num(s.ytdMonths), scope: s.statementScope || null,
       revenueCr: num(s.revenue), revenueYoYPct: num(s.revenueYoYGrowthPct), ebitdaMarginPct: num(s.ebitdaMarginPct),
-      patCr: num(s.patAttributable ?? s.patConsolidated ?? s.pat), patYoYPct: num(s.patYoYGrowthPct),
+      ...reportedProfit(s),
       ytdRevenueCr: num(s.ytdRevenue), ytdRevenueYoYPct: num(s.ytdRevenueYoYGrowthPct), fyRevenueCr: num(s.fyRevenue), fyRevenueYoYPct: num(s.fyRevenueYoYGrowthPct),
       figuresFromOcr: Boolean(s.figuresFromOcr), filedAt: r.filing_date, url: r.source_url });
   }

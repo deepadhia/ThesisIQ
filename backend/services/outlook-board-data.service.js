@@ -9,6 +9,7 @@ import { buildManagementOutlookBoard } from './management-outlook-board.service.
 import { buildPortfolioGuidanceFulfilment, loadGuidanceFulfilmentInputs } from './guidance-fulfilment.service.js';
 import { loadGuidanceHistory } from './guidance-history.service.js';
 import { buildPortfolioTrajectory } from './guidance-trajectory.service.js';
+import { operatingInsightRows } from './operating-insights.service.js';
 
 /**
  * @param {object} database pg pool
@@ -17,12 +18,12 @@ import { buildPortfolioTrajectory } from './guidance-trajectory.service.js';
 export async function assembleOutlookBoard(database, { asOf = new Date().toISOString(), discovery = {}, log = console.warn } = {}) {
   const [evidenceInputs, healthInputs, fulfilmentInputs, reactions] = await Promise.all([
     loadPortfolioEvidenceInputs(database), loadThesisHealthInputs(database), loadGuidanceFulfilmentInputs(database, { asOf }),
-    loadEarningsReactionBoard(database).then(report => report.stocks || []).catch(err => {
+    loadEarningsReactionBoard(database, { now: new Date(asOf) }).then(report => report.stocks || []).catch(err => {
       log(`[MANAGEMENT OUTLOOK] Market reaction unavailable: ${err.message}`);
       return [];
     })
   ]);
-  const evidence = buildPortfolioEvidenceBook(evidenceInputs);
+  const evidence = buildPortfolioEvidenceBook({ ...evidenceInputs, generatedAt: asOf });
   const health = buildThesisHealthReport({ ...healthInputs, reactions });
   for (const [ticker, slot] of Object.entries(fulfilmentInputs.byTicker)) {
     if (discovery[ticker]) Object.assign(slot, { discovered: discovery[ticker].discovered, discoveryCoverage: discovery[ticker].coverage });
@@ -31,6 +32,14 @@ export async function assembleOutlookBoard(database, { asOf = new Date().toISOSt
   const board = buildManagementOutlookBoard({ evidence, health, fulfilment, generatedAt: asOf });
   // 2-year guidance trajectory and delivery record (absent until the history tables exist)
   const hasHistory = (await database.query("SELECT to_regclass('public.guidance_history_documents') AS t")).rows[0]?.t;
-  board.trajectory = hasHistory ? buildPortfolioTrajectory({ ...(await loadGuidanceHistory(database)), asOf }) : [];
+  const history = hasHistory ? await loadGuidanceHistory(database) : { documents: [], jobs: [] };
+  board.trajectory = buildPortfolioTrajectory({ ...history, stocks: evidenceInputs.stocks,
+    integratedResults: evidenceInputs.integratedResults, asOf });
+  const cutoff = Date.parse(asOf);
+  const recentOperating = history.documents.filter(doc => doc.status === 'COMPLETE' && Date.parse(doc.filing_date) <= cutoff &&
+    Date.parse(doc.filing_date) >= cutoff - 120 * 86400000);
+  const outlook = new Map(operatingInsightRows(board.stocks.map(row => row.ticker), [], recentOperating)
+    .map(row => [row.ticker, row.leads]));
+  for (const row of board.stocks) row.operatingOutlook = outlook.get(row.ticker) || [];
   return { board, evidence, health };
 }

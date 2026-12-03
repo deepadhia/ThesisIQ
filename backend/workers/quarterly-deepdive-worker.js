@@ -22,7 +22,8 @@ import { classifyFilingForWorker, looksLikeStatementFiling, unchangedResultsResu
 import { runLlm } from "../services/llm.service.js";
 import { decideLlmFailureAction, backoffDelayMs, audioBackoffDelayMs, quotaPauseMs, isQuotaPaused, batchSizeAfterPause } from "../services/retry-policy.service.js";
 import { dbStore } from "../services/llm-health.service.js";
-import { extractDeterministicFinancials, detectDocumentUnit, quarterEndBefore } from "../services/financial-validator.service.js";
+import { extractDeterministicFinancials, detectDocumentUnit, quarterEndBefore, reportedProfit } from "../services/financial-validator.service.js";
+import { extractCommercialDevelopments } from '../services/operating-insights.service.js';
 import { extractOrderBookMetrics } from "../services/orderbook-parser.service.js";
 import { resolveXbrlFinancialsForFiling, reconcileOrEnrichFinancials } from "../services/xbrl-alert-bridge.service.js";
 import {
@@ -49,6 +50,7 @@ import {
   repeatsEarlierCallWriteup,
   buildPriceContextLine,
   formatThesisDigestMessage,
+  formatCommercialDevelopments,
   dedupeNearDuplicates,
   dropRestatedFigures,
   tokenSet,
@@ -365,12 +367,13 @@ Be extremely decisive, objective, and evidence-driven. Zero fluff allowed.`;
 
   let verifiedFinCtx = "";
   if (finData && finData.revenue) {
+    const { patBasis, patCr } = reportedProfit(finData);
     verifiedFinCtx = `
 ── Machine-Verified Financials & Unit Scaling (Ground Truth) ──
-• Statement Scope: ${finData.statementScope || 'CONSOLIDATED'}
+• Statement Scope: ${finData.statementScope || 'UNKNOWN'}
 • Table Unit in Filing: ${finData.unit || 'CRORES'}
-• Verified Consolidated Revenue: ₹${finData.revenue} Cr (${finData.revenueYoYGrowthPct !== null && finData.revenueYoYGrowthPct !== undefined ? `${finData.revenueYoYGrowthPct >= 0 ? '+' : ''}${finData.revenueYoYGrowthPct}% YoY` : 'N/A'})
-• Verified Attributable PAT: ₹${finData.patAttributable || finData.patConsolidated} Cr (${finData.patYoYGrowthPct !== null && finData.patYoYGrowthPct !== undefined ? `${finData.patYoYGrowthPct >= 0 ? '+' : ''}${finData.patYoYGrowthPct}% YoY` : 'N/A'})
+• Revenue: ₹${finData.revenue} Cr (${finData.revenueYoYGrowthPct !== null && finData.revenueYoYGrowthPct !== undefined ? `${finData.revenueYoYGrowthPct >= 0 ? '+' : ''}${finData.revenueYoYGrowthPct}% YoY` : 'N/A'})
+• Verified PAT (${patBasis || 'reported'} basis): ₹${patCr ?? 'N/A'} Cr (${finData.patYoYGrowthPct !== null && finData.patYoYGrowthPct !== undefined ? `${finData.patYoYGrowthPct >= 0 ? '+' : ''}${finData.patYoYGrowthPct}% YoY` : 'N/A'})
 ${finData.ebitda ? `• Verified EBITDA: ₹${finData.ebitda} Cr (${finData.ebitdaMarginPct || 'N/A'}% margin)` : ''}
 CRITICAL: The figures above are in ₹ Crores. If quoting revenue or profit in your verdict_summary, you MUST use ₹ Crores. NEVER quote unscaled numbers from Lakhs/Millions tables as Crores!
 `;
@@ -939,12 +942,14 @@ async function loadPreviousView(ticker, excludeIds = []) {
               event_analysis->'institutional_verdict'->'concall_highlights'->'multi_year_targets' AS multi_year_targets,
               event_analysis->'institutional_verdict'->'concall_highlights'->'growth_initiatives' AS growth_initiatives,
               event_analysis->'institutional_verdict'->'concall_highlights'->'operational_highlights' AS operational_highlights,
+              event_analysis->'institutional_verdict'->'commercial_developments' AS commercial_developments,
               event_analysis->'institutional_verdict'->'guidance_pacing' AS pacing,
               COALESCE(filing_date, created_at) AS judged_at,
               (event_analysis->'institutional_verdict'->'verified_financials') IS NOT NULL AS has_fin,
               'previous_view' AS tag
        FROM corporate_announcements
        WHERE ticker = $1 AND NOT (id = ANY($2::uuid[])) AND deep_dive_status = 'completed'
+         AND COALESCE(event_analysis->>'foreign_filing', 'false') <> 'true'
          AND event_analysis->'institutional_verdict'->>'final_action' IS NOT NULL
          AND COALESCE(filing_date, created_at) > NOW() - INTERVAL '120 days'
        ORDER BY COALESCE(filing_date, created_at) DESC
@@ -984,6 +989,7 @@ async function loadPreviousView(ticker, excludeIds = []) {
         .flatMap(r => Array.isArray(r.growth_initiatives) ? r.growth_initiatives : []),
       operations: rows.filter(r => Date.now() - new Date(r.judged_at).getTime() < 21 * 86400000)
         .flatMap(r => Array.isArray(r.operational_highlights) ? r.operational_highlights : []),
+      commercialDevelopments: rows.flatMap(r => Array.isArray(r.commercial_developments) ? r.commercial_developments : []),
       // the newest pacing reading on file (a filing without one does not erase an earlier reading)
       pacing: (rows.find((r) => Array.isArray(r.pacing) && r.pacing.length)?.pacing) || [],
       ageHours: (Date.now() - new Date(last.judged_at).getTime()) / 3600000,
@@ -1447,11 +1453,12 @@ export function buildVerifiedFinancialsBlock(fin, { carried = false, periodLabel
       lines.push(`• *Margin:* ${fin.ebitdaMarginPct}%${bps}`);
     }
   }
-  const patVal = fin.patAttributable ?? fin.patConsolidated;
-  if (patVal !== null && patVal !== undefined) {
+  const { patCr, patBasis } = reportedProfit(fin);
+  if (patCr !== null) {
     const pat = [fmtPct(fin.patYoYGrowthPct) && `${fmtPct(fin.patYoYGrowthPct)} YoY`, fmtPct(fin.patQoQGrowthPct) && `${fmtPct(fin.patQoQGrowthPct)} QoQ`].filter(Boolean).join(" | ");
     const turn = fin.patTurnaround === "LOSS_TO_PROFIT" ? " (turnaround from loss)" : fin.patTurnaround === "PROFIT_TO_LOSS" ? " (swing to loss)" : "";
-    lines.push(`• *PAT (owners):* ₹${patVal} Cr${pat ? ` (${pat})` : ""}${turn}`);
+    const label = patBasis === 'OWNERS' ? 'PAT (owners)' : patBasis === 'GROUP' ? 'PAT (group)' : patBasis === 'STANDALONE' ? 'PAT (standalone)' : 'Reported PAT';
+    lines.push(`• *${label}:* ₹${patCr} Cr${pat ? ` (${pat})` : ""}${turn}`);
   }
   const ob = orderBook || fin.orderBook;
   if (ob && (ob.line || ob.orderBookTotalCr)) {
@@ -1901,6 +1908,7 @@ export function buildStage1Message({ item, verdict, activeFin, finSource, carrie
     summary?.trim(),
     finBlock?.trim(),
     obSec?.trim(),
+    formatCommercialDevelopments([{ url: verdict.source_document?.extracted_url || item.attachment_url, commercialDevelopments: verdict.commercial_developments }]),
     formatReactionContext(verdict.market_reaction),
     clarifications?.trim(),
     gateSec?.trim(),
@@ -2769,6 +2777,11 @@ async function processOneDeepDive(item, ctx) {
   // completing it with only a generic verdict would permanently skip a guidance change in the presentation.
   const isDeckDoc = !isTranscriptDoc && !looksLikeStatementDoc && !classification.isAudio && hasDocText && docText.length >= 300 &&
     digestKindFor(item.title) !== "OTHER";
+  delete verdict.commercial_developments;
+  if (!audioTranscriptDoc && hasDocText && (isTranscriptDoc || isDeckDoc || looksLikeStatementDoc)) {
+    const developments = extractCommercialDevelopments(docText);
+    if (developments.length) verdict.commercial_developments = developments;
+  }
   if (isDeckDoc && deadlineAt && deadlineAt - Date.now() <= 60000) {
     console.log(`[WORKER] ${item.ticker}: presentation highlights need a fresh time budget; leaving the filing queued.`);
     return { success: false, deferred: true };
@@ -2893,6 +2906,7 @@ async function processOneDeepDive(item, ctx) {
       hurdleStatus: verdict.thesis_gate_result?.thesisGate?.status || null,
       assessment: verdict.thesis_driver_assessment || [],
       guidanceChanges: verdict.concall_highlights?.guidance_changes || [],
+      commercialDevelopments: verdict.commercial_developments || [],
       pacing: verdict.guidance_pacing || [],
       llmFailed: Boolean(verdict._llm_failed),
       unverifiedResults,
@@ -3135,6 +3149,7 @@ async function flushThesisDigestsOnce({ now = Date.now() } = {}) {
           guidance: items.flatMap(i => i.guidance || []),
           growthInitiatives: items.flatMap(i => i.growthInitiatives || []),
           operations: items.flatMap(i => i.operations || []),
+          commercialDevelopments: items.flatMap(i => i.commercialDevelopments || []),
           commitmentFlags: items.flatMap(i => i.commitmentFlags || []),
           pacing: [...new Map(items.flatMap(i => i.pacing || []).map(p => [p.key, p])).values()],
           llmFailed: items.some(i => i.llmFailed),

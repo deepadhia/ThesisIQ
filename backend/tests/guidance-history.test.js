@@ -8,7 +8,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { EXTRACTOR_VERSION, classifyHistoryFiling, compactStatement, ensureBackfillJobs, historyWindowStart, ingestPendingShares, readHistoryDocument, requiredWindowDays,
   runGuidanceHistoryBackfill } from '../services/guidance-history.service.js';
-import { buildShareTrajectory, deliveryRecord, statementsByPeriod, trajectoryMarkdown } from '../services/guidance-trajectory.service.js';
+import { buildPortfolioTrajectory, buildShareTrajectory, deliveryRecord, statementsByPeriod, trajectoryMarkdown } from '../services/guidance-trajectory.service.js';
 import { insideNightWindowIst } from '../scripts/guidance-history-backfill.js';
 
 const fixture = name => fs.readFileSync(path.resolve(process.cwd(), 'backend/tests/fixtures', name), 'utf8');
@@ -54,6 +54,18 @@ describe('which filings are read', () => {
     expect(extract).toHaveBeenCalledWith(childUrl, { allowOcr: false });
     expect(result).toMatchObject({ status: 'INCOMPLETE', sourceUrl: childUrl, acceptedCount: 0 });
     expect(result.lastError).toMatch(/possible forward target/i);
+  });
+
+  it('skips a recording-only cover mislabeled as a call update without trying the transcript archive', async () => {
+    const cover = 'Intimation of audio recording for the earnings conference call. The transcript will be uploaded to the company website. ' +
+      'The audio recording is available here: https://issuer.example/investor/financials-results/';
+    const source = doc({ title: 'Analysts/Institutional Investor Meet/Con. Call Updates', attachment_url: 'https://exchange.example/Intimationforaudiorecording.pdf' });
+    const resolveArchiveTranscript = vi.fn();
+    const callLlm = vi.fn();
+    const result = await readHistoryDocument(source, { extract: async () => cover, resolveArchiveTranscript, callLlm });
+    expect(result).toMatchObject({ status: 'SKIPPED', skipReason: 'AUDIO_RECORDING_NOTICE' });
+    expect(resolveArchiveTranscript).not.toHaveBeenCalled();
+    expect(callLlm).not.toHaveBeenCalled();
   });
 
   it('uses opt-in OCR to classify an image-only call cover without sending the cover to a model', async () => {
@@ -126,6 +138,20 @@ describe('which filings are read', () => {
     expect(writes).toHaveLength(2);                           // the capped quarter is left due, not stored as "no statement"
   });
 
+  it('keeps a combined statement due when only its standalone table was readable', async () => {
+    const filing = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
+      filing_date: '2027-05-20T10:00:00.000Z' });
+    const standalone = fixture('q4-five-column-synthetic.txt').replace('Consolidated Financial Results', 'Standalone Financial Results');
+    const unreadableConsolidated = standalone + '\n\nAudited Consolidated Financial Results\nUnreadable scan';
+    expect(await readHistoryDocument(filing, { extract: async () => unreadableConsolidated, ocrFullYear: false }))
+      .toMatchObject({ status: 'NO_STATEMENT', ocrWanted: true });
+    expect(await readHistoryDocument(filing, { extract: async () => unreadableConsolidated,
+      extractDetailed: async () => ({ text: standalone, reason: null }) }))
+      .toMatchObject({ status: 'NO_STATEMENT', skipReason: 'CONSOLIDATED_STATEMENT_UNREADABLE' });
+    expect(await readHistoryDocument(filing, { extract: async () => standalone }))
+      .toMatchObject({ status: 'COMPLETE' });
+  });
+
   it('a daylight pilot can read text statements while leaving OCR-dependent results due without OCR calls', async () => {
     const annual = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
       filing_date: '2027-05-20T10:00:00.000Z' });
@@ -140,6 +166,31 @@ describe('which filings are read', () => {
     expect(extractDetailed).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ waitingForOcr: 1, read: 0 });
   });
+
+  it.each(['OCR_UNAVAILABLE', 'OCR_PARTIAL', 'OCR_RATE_LIMITED', 'OCR_BUSY'])(
+    'keeps OCR processing bounded after %s and preserves attempts during quota or partial deferrals',
+    async reason => {
+      const first = doc({ title: 'Outcome of Board Meeting - Financial Results', filing_date: '2026-05-20T10:00:00.000Z' });
+      const second = doc({ id: 'a2222222-2222-4222-8222-222222222222',
+        title: first.title, filing_date: '2026-08-10T10:00:00.000Z' });
+      const native = doc({ id: 'a3333333-3333-4333-8333-333333333333',
+        title: first.title, filing_date: '2026-11-10T10:00:00.000Z', attachment_url: 'https://example.test/native.pdf' });
+      const writes = [];
+      const database = { query: async (sql, params) => {
+        if (/FROM corporate_announcements/.test(sql)) return { rows: [first, second, native] };
+        if (/INSERT INTO guidance_history_documents/.test(sql)) writes.push(params);
+        return { rows: [] };
+      } };
+      const statement = fixture('q4-five-column-synthetic.txt');
+      const extractDetailed = vi.fn().mockResolvedValueOnce({ text: '', reason }).mockResolvedValue({ text: statement, reason: null });
+      await runGuidanceHistoryBackfill({ database, tickers: ['AAA'], apply: true, maxOcrDocs: 1,
+        extract: async url => url === native.attachment_url ? statement : '', extractDetailed, callLlm: vi.fn(), log: () => {} });
+      const sharedPause = ['OCR_RATE_LIMITED', 'OCR_BUSY'].includes(reason);
+      expect(extractDetailed).toHaveBeenCalledTimes(sharedPause ? 1 : 2);
+      expect(writes.some(params => params[2] === first.id)).toBe(reason === 'OCR_UNAVAILABLE');
+      expect(writes.some(params => params[2] === native.id && params[9] === 'COMPLETE')).toBe(true);
+    },
+  );
 
   it('re-reads an old-version result without treating its own saved hash as a duplicate', async () => {
     const annual = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting', filing_date: '2027-05-20T10:00:00.000Z' });
@@ -296,12 +347,12 @@ describe('which filings are read', () => {
     expect(requiredWindowDays(new Date('2026-12-02T00:00:00Z'))).toBeGreaterThan(970);
   });
 
-  it('syncs a share whose stored filings start after the window start, at most maxSyncs per run, and remembers it', async () => {
+  it('syncs unswept windows even if an old filing exists, limits each run, and stores the successful sync date', async () => {
     const now = new Date('2026-12-02T00:00:00Z');
     const calls = [];
     const database = { query: async (sql, params) => {
       calls.push({ sql, params });
-      if (/FROM guidance_backfill_jobs j WHERE/.test(sql)) return { rows: [
+      if (/SELECT j.stock_id, j.ticker/.test(sql)) return { rows: [
         { stock_id: 's1', ticker: 'OLD', window_days: 730, filings_ingested_at: '2026-12-01', first_filing: '2024-11-04T00:00:00Z' },
         { stock_id: 's2', ticker: 'DEEP', window_days: 730, filings_ingested_at: '2026-12-01', first_filing: '2024-04-05T00:00:00Z' },
         { stock_id: 's3', ticker: 'NEW1', window_days: 730, filings_ingested_at: null, first_filing: null },
@@ -310,16 +361,31 @@ describe('which filings are read', () => {
     } };
     const sync = vi.fn(async () => ({ saved: 3 }));
     const out = await ingestPendingShares(database, { sync, now, maxSyncs: 2, log: () => {} });
-    expect(out.map((o) => `${o.ticker}:${o.action}`)).toEqual(['OLD:SYNC_TO_WINDOW_START', 'DEEP:COVERED', 'NEW1:SYNC_TO_WINDOW_START', 'NEW2:SYNC_NEXT_RUN']);
-    expect(sync).toHaveBeenCalledWith('s1', 'OLD', requiredWindowDays(now));
-    expect(calls.filter((c) => /window_days=\$2/.test(c.sql)).map((c) => c.params[1])).toEqual([requiredWindowDays(now), requiredWindowDays(now), requiredWindowDays(now)]);
+    expect(out.map((o) => `${o.ticker}:${o.action}`)).toEqual(['OLD:SYNC_TO_WINDOW_START', 'DEEP:SYNC_TO_WINDOW_START', 'NEW1:SYNC_NEXT_RUN', 'NEW2:SYNC_NEXT_RUN']);
+    expect(sync).toHaveBeenCalledWith('s1', 'OLD', requiredWindowDays(now), { historical: true });
+    expect(sync).toHaveBeenCalledWith('s2', 'DEEP', requiredWindowDays(now), { historical: true });
+    expect(calls[0].sql).toContain("j.filings_ingested_at - j.window_days * INTERVAL '24 hours' > $1::timestamptz");
+    expect(calls[0].params[0]).toEqual(historyWindowStart(now));
+    expect(calls.filter(c => /window_days=\$2/.test(c.sql)).map(c => c.params)).toEqual([
+      ['s1', requiredWindowDays(now), now], ['s2', requiredWindowDays(now), now]
+    ]);
+  });
+
+  it('records a failed historical sync without advancing its coverage and can explicitly resweep a completed job', async () => {
+    const database = { query: vi.fn(async sql => ({ rows: /SELECT j.stock_id, j.ticker/.test(sql)
+      ? [{ stock_id: 's1', ticker: 'AAA' }] : [] })) };
+    const sync = vi.fn(async () => { throw new Error('Dated NSE archive returned HTTP 429'); });
+    const result = await ingestPendingShares(database, { tickers: ['AAA'], resyncSources: true, sync, log: () => {} });
+    expect(result).toEqual([{ ticker: 'AAA', action: 'SYNC_FAILED', error: 'Dated NSE archive returned HTTP 429' }]);
+    expect(database.query.mock.calls[0][1].slice(1)).toEqual([['AAA'], true]);
+    expect(database.query.mock.calls.some(([sql]) => /window_days=\$2/.test(sql))).toBe(false);
   });
 
   it('a ticker-scoped run creates and syncs jobs for that ticker only', async () => {
     const calls = [];
     const database = { query: async (sql, params) => {
       calls.push({ sql, params });
-      if (/FROM guidance_backfill_jobs j WHERE/.test(sql)) return { rows: [
+      if (/SELECT j.stock_id, j.ticker/.test(sql)) return { rows: [
         { stock_id: 's1', ticker: 'AAA', window_days: 730, first_filing: null },
         { stock_id: 's2', ticker: 'BBB', window_days: 730, first_filing: null }] };
       return { rows: [], rowCount: 0 };
@@ -330,7 +396,7 @@ describe('which filings are read', () => {
     expect(calls[0].params).toEqual([['AAA']]);
     expect(calls[1].params[1]).toEqual(['AAA']);
     expect(sync).toHaveBeenCalledTimes(1);
-    expect(sync).toHaveBeenCalledWith('s1', 'AAA', expect.any(Number));
+    expect(sync).toHaveBeenCalledWith('s1', 'AAA', expect.any(Number), { historical: true });
     expect(out).toHaveLength(1);
   });
 
@@ -343,6 +409,53 @@ describe('which filings are read', () => {
 describe('guidance trajectory and delivery', () => {
   const fyStatement = { ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2027-05-20T10:00:00.000Z', source_url: 'https://example.test/fy27.pdf',
     statement: { quarterEnded: '2027-03-31', fyEnded: '2027-03-31', fyRevenue: 3100, fyRevenuePrior: 2600, fyRevenueYoYGrowthPct: 19.23, statementScope: 'CONSOLIDATED', revenue: 900 } };
+
+  const annual = (year, revenueCr, extra = {}) => ({
+    stock_id: 'stock-a',
+    published_at: `${year}-05-20T10:00:00Z`,
+    first_verified_at: `${year}-05-23T10:00:00Z`,
+    content_sha256: String(revenueCr),
+    statement: {
+      basis: 'consolidated', periodEnd: `${year}-03-31`,
+      xbrlUrl: `https://nsearchives.nseindia.in/corporate/xbrl/${year}.xml`,
+      ytd: { start: `${year - 1}-04-01`, end: `${year}-03-31`, revenueCr, groupPatCr: 300 },
+      ...extra
+    }
+  });
+  const originalGuide = callDoc('2026-05-20T10:00:00Z', [claim()]);
+  const asOf = '2027-06-01T00:00:00Z';
+
+  it('uses verified exchange annual revenue for the right stock without inflating document coverage or corroboration', () => {
+    const integratedResults = [annual(2026, 2600), annual(2027, 3100), { ...annual(2027, 1800), stock_id: 'stock-b' }];
+    const [share] = buildPortfolioTrajectory({ documents: [originalGuide], asOf, integratedResults, stocks: [{ id: 'stock-a', ticker: 'AAA' }] });
+    expect(share.coverage.RESULTS).toEqual({});
+    expect(share.tracks[0]).toMatchObject({
+      state: 'JUDGED', outcomeOnOriginal: { status: 'MET' },
+      fullYearStatementUrl: integratedResults[1].statement.xbrlUrl,
+      evidence: { status: 'SINGLE_STATEMENT', sourceKind: 'EXCHANGE_XBRL', comparisonUrl: integratedResults[0].statement.xbrlUrl }
+    });
+  });
+
+  it('holds conflicting, wrong-scope and period-mismatched XML, and keeps an existing consolidated statement', () => {
+    const prior = annual(2026, 2600);
+    const current = annual(2027, 3100);
+    const build = (integratedResults, documents = [originalGuide], cutoff = asOf) =>
+      buildShareTrajectory({ ticker: 'AAA', documents, integratedResults, asOf: cutoff }).tracks[0];
+    expect(build([prior, current, annual(2027, 1700)]).fullYearStatementUrl).toBeNull();
+    expect(build([prior, { ...current, statement: { ...current.statement, basis: 'standalone' } }]).fullYearStatementUrl).toBeNull();
+    expect(build([prior, { ...current, statement: { ...current.statement, ytd: { ...current.statement.ytd, start: '2027-01-01' } } }]).fullYearStatementUrl).toBeNull();
+    expect(build([prior, current], [originalGuide], '2027-05-21T00:00:00Z').fullYearStatementUrl).toBeNull();
+    expect(build([prior, annual(2027, 1700)], [originalGuide, fyStatement]).fullYearStatementUrl).toBe(fyStatement.source_url);
+    expect(build([current]).state).toBe('NOT_COMPARABLE');
+  });
+
+  it('does not use a standalone guide to start or revise a consolidated revenue trajectory', () => {
+    const standalone = claim({ accountingScope: 'STANDALONE', sourceQuote: 'we expect standalone revenue growth of 25% to 30%',
+      targetLow: 25, targetHigh: 30 });
+    const docs = [callDoc('2026-05-10T10:00:00Z', [standalone]), originalGuide, callDoc('2026-11-20T10:00:00Z', [standalone])];
+    const result = buildShareTrajectory({ ticker: 'AAA', documents: docs, asOf, integratedResults: [annual(2026, 2600), annual(2027, 3100)] });
+    expect(result.tracks[0]).toMatchObject({ versions: [{ lo: 15, hi: 20, change: 'INITIAL' }], outcomeOnOriginal: { status: 'MET' } });
+  });
 
   it('does not grade a claim from a partially read call as an original promise', () => {
     const partial = callDoc('2026-05-20T10:00:00Z', [claim()], { status: 'INCOMPLETE' });
@@ -382,6 +495,18 @@ describe('guidance trajectory and delivery', () => {
     expect(track.outcomeOnOriginal.status).toBe('MET');     // +19.2% vs original floor 15%
     expect(track.outcomeOnFinal.status).toBe('MET');        // +19.2% vs raised floor 18%
     expect(t.delivery).toMatchObject({ judged: 1, met: 1, raises: 1, label: 'ONE_GUIDE_JUDGED_MET' });
+  });
+
+  it('paces a historical result against the guide available at its filing and excludes future sources from replays', () => {
+    const half = { ...fyStatement, filing_date: '2026-11-07T10:00:00Z', source_url: 'https://example.test/half.pdf',
+      statement: { quarterEnded: '2026-09-30', ytdMonths: 6, ytdRevenue: 1180, ytdRevenuePrior: 1000, fyPriorRevenue: 2600,
+        statementScope: 'CONSOLIDATED' } };
+    const documents = [callDoc('2026-05-20T10:00:00Z', [claim()]), half,
+      callDoc('2026-11-07T12:00:00Z', [claim({ targetLow: 25, targetHigh: 30, sourceQuote: 'We raise our revenue growth target to 25% to 30% this year.' })]), fyStatement];
+    const early = buildShareTrajectory({ ticker: 'AAA', documents, asOf: '2026-11-07T11:00:00Z' });
+    expect(early.tracks[0]).toMatchObject({ outcomeOnOriginal: null, versions: [{ lo: 15, hi: 20 }] });
+    const later = buildShareTrajectory({ ticker: 'AAA', documents, asOf: '2027-06-01T00:00:00Z' });
+    expect(later.tracks[0].pacing[0]).toMatchObject({ guideDate: '2026-05-20', guideText: '15–20%', asOf: '2026-09-30' });
   });
 
   it('a guide that was cut and then missed is MISSED on the original: the cut does not rescue it', () => {

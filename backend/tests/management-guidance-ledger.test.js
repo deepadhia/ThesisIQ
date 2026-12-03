@@ -30,6 +30,8 @@ describe('source-linked management credibility ledger', () => {
     expect(judgeManagementGuidance(claim, { ...outcome, businessScope: 'CDMO' }).verdict).toBe('UNKNOWN');
     expect(judgeManagementGuidance(claim, { ...outcome, accountingScope: 'STANDALONE' }).verdict).toBe('UNKNOWN');
     expect(judgeManagementGuidance(claim, { ...outcome, periodEnd: '2026-09-30' }).verdict).toBe('PENDING');
+    expect(judgeManagementGuidance(claim, { ...outcome, periodEnd: '2028-03-31' }).verdict).toBe('UNKNOWN');
+    expect(judgeManagementGuidance(claim, { ...outcome, value: null }).verdict).toBe('UNKNOWN');
   });
   it('keeps conditional, aspirational and unresolved claims out of a delivery score', () => {
     const claim = prepareManagementGuidanceClaim(base);

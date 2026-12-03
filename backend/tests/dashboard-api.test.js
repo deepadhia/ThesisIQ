@@ -75,6 +75,16 @@ describe('dashboard read model', () => {
     expect(shareDetail(input, 'AAA', stocks).guidance).toMatchObject({ reviewedDelivery: pastPromises, trajectory: [{ kind: 'REVENUE_GROWTH' }] });
   });
 
+  it('surfaces source-grounded operating targets that the automated trajectory does not grade', () => {
+    const item = { quote: 'The composites business could reach INR4,000 crore in five years.', url: 'https://x/call.pdf',
+      metric: 'COMPOSITES_REVENUE', accountingScope: 'UNRESOLVED', businessScope: 'COMPOSITES', modality: 'ASPIRATIONAL',
+      targetPeriod: 'FIVE_YEARS', filingDate: '2026-11-07', sourceGrounded: true, reviewStatus: 'CANDIDATE' };
+    const input = { ...bundle, board: { ...bundle.board, stocks: [{ ...bundle.board.stocks[0], ledgerClaims: [item,
+      { ...item, quote: 'Unsupported forecast', reviewStatus: 'REJECTED' }] }] } };
+    const targets = shareDetail(input, 'AAA', stocks).guidance.operatingOutlook;
+    expect(targets).toEqual([expect.objectContaining({ quote: item.quote, modality: 'ASPIRATIONAL', reviewStatus: 'CANDIDATE' })]);
+  });
+
   it('alert state is the most specific fact on the row', () => {
     expect(alertState({ foreign: 'true', sent_to_telegram: true })).toBe('FOREIGN_SET_ASIDE');
     expect(alertState({ alert_pending: 'true', sent_to_telegram: false })).toBe('PARKED_RETRYING');
