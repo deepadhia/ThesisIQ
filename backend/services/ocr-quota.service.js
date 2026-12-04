@@ -33,7 +33,7 @@ export function ocrRetryAfterMs(headers, body, now = Date.now()) {
 }
 
 /** Atomic row leases work with Supabase transaction pooling; a killed process's lease expires. */
-export function postgresOcrStore(db) {
+export function postgresOcrStore(db, quotaKey = OCR_QUOTA_KEY) {
   return {
     async acquire(owner, busyUntil, now) {
       const { rows } = await db.query(
@@ -43,18 +43,18 @@ export function postgresOcrStore(db) {
          WHERE COALESCE((system_settings.value->>'until')::bigint, 0) <= $5::bigint
            AND COALESCE((system_settings.value->>'busyUntil')::bigint, 0) <= $5::bigint
          RETURNING value`,
-        [OCR_QUOTA_KEY, JSON.stringify({ owner, busyUntil, until: 0, count: 0 }), owner, busyUntil, now]);
+        [quotaKey, JSON.stringify({ owner, busyUntil, until: 0, count: 0 }), owner, busyUntil, now]);
       return rows[0]?.value || null;
     },
     async get() {
-      const { rows } = await db.query("SELECT value FROM system_settings WHERE key = $1", [OCR_QUOTA_KEY]);
+      const { rows } = await db.query("SELECT value FROM system_settings WHERE key = $1", [quotaKey]);
       return rows[0]?.value || {};
     },
     async finish(owner, state) {
       await db.query(
         `UPDATE system_settings SET value = $2::jsonb, updated_at = NOW()
          WHERE key = $1 AND value->>'owner' = $3`,
-        [OCR_QUOTA_KEY, JSON.stringify(state), owner]);
+        [quotaKey, JSON.stringify(state), owner]);
     }
   };
 }
@@ -101,3 +101,52 @@ export function createOcrQuotaGate({ store, now = Date.now }) {
 }
 
 export const geminiOcrQuotaGate = createOcrQuotaGate({ store: postgresOcrStore(pool) });
+const fallbackSlots = [
+  { env: "GEMINI_API_KEY2", quotaKey: "gemini_ocr_quota_secondary" },
+  { env: "GEMINI_API_KEY3", quotaKey: "gemini_ocr_quota_third" }
+].map(slot => ({ ...slot, gate: createOcrQuotaGate({ store: postgresOcrStore(pool, slot.quotaKey) }) }));
+
+export function geminiOcrFallbacks(primaryKey = process.env.GEMINI_API_KEY) {
+  if (!primaryKey) return [];
+  const seen = new Set([primaryKey.trim()]);
+  return fallbackSlots.flatMap(({ env, quotaKey, gate }) => {
+    const key = process.env[env]?.trim();
+    if (!key || seen.has(key)) return [];
+    seen.add(key);
+    return [{ key, quotaKey, gate }];
+  });
+}
+
+/** The history worker pauses only while every configured project is cooling down. */
+export async function geminiOcrCooldownUntil(db, { fallbackSlots: keys = geminiOcrFallbacks().map(slot => slot.quotaKey),
+  now = Date.now() } = {}) {
+  const primary = Number((await postgresOcrStore(db).get()).until) || 0;
+  if (primary <= now) return 0;
+  const fallbacks = await Promise.all(keys.map(async quotaKey => Number((await postgresOcrStore(db, quotaKey).get()).until) || 0));
+  const firstReady = Math.min(primary, ...fallbacks);
+  return firstReady > now ? firstReady : 0;
+}
+
+/** Try independent OCR projects after primary quota exhaustion, all within one deadline. */
+export async function runGeminiOcrWithFallback({ primaryKey, fallbacks = [],
+  primaryGate = geminiOcrQuotaGate, totalMs, minMs = 5000, now = Date.now }, work) {
+  const deadline = now() + totalMs;
+  const credentials = [{ key: primaryKey, gate: primaryGate }, ...fallbacks];
+  const usedKeys = new Set();
+  let soonest = null;
+  for (const { key, gate } of credentials) {
+    if (usedKeys.has(key)) continue;
+    const remaining = deadline - now();
+    if (soonest && remaining < minMs) break;
+    usedKeys.add(key);
+    try {
+      return await gate.run(remaining, () => work(key, deadline));
+    } catch (error) {
+      if (error.code !== "OCR_RATE_LIMITED" && !(soonest && error.code === "OCR_BUSY")) throw error;
+      const retryAt = now() + error.retryAfterMs;
+      if (!soonest || retryAt < soonest.retryAt) soonest = { error, retryAt };
+    }
+  }
+  soonest.error.retryAfterMs = Math.max(1000, soonest.retryAt - now());
+  throw soonest.error;
+}

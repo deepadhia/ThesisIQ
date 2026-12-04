@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('../db/pool.js', () => ({ pool: { query: vi.fn() } }));
-import { createOcrQuotaGate, ocrDeferred, ocrRetryAfterMs } from '../services/ocr-quota.service.js';
+import { createOcrQuotaGate, geminiOcrCooldownUntil, ocrDeferred, ocrRetryAfterMs, runGeminiOcrWithFallback } from '../services/ocr-quota.service.js';
 
 function harness() {
   let time = 1000000000;
@@ -18,6 +18,60 @@ function harness() {
 }
 
 describe('shared OCR quota', () => {
+  it('uses the fallback after a 429 and keeps the primary cooldown after fallback success', async () => {
+    const primary = harness();
+    const secondary = harness();
+    const work = vi.fn(key => {
+      if (key === 'primary') throw ocrDeferred('OCR_RATE_LIMITED', 1200000, '429');
+      return 'accepted';
+    });
+    const route = () => runGeminiOcrWithFallback({ primaryKey: 'primary',
+      primaryGate: primary.gate(), fallbacks: [{ key: 'secondary', gate: secondary.gate() }], totalMs: 80000, minMs: 5000 }, work);
+    await expect(route()).resolves.toBe('accepted');
+    expect(primary.state().count).toBe(1);
+    expect(secondary.state().count).toBe(0);
+    await expect(route()).rejects.toMatchObject({ code: 'OCR_BUSY' });
+    expect(work.mock.calls.map(([key]) => key)).toEqual(['primary', 'secondary']);
+    secondary.advance(15001);
+    await expect(route()).resolves.toBe('accepted');
+    expect(work.mock.calls.map(([key]) => key)).toEqual(['primary', 'secondary', 'secondary']);
+  });
+
+  it('keeps fallback off for duplicate keys, a busy primary, or an exhausted total budget', async () => {
+    let time = 100000;
+    const failed = code => ({ run: vi.fn(async () => { throw ocrDeferred(code, 15000, code); }) });
+    const secondary = { run: vi.fn() };
+    const opts = { primaryKey: 'primary', fallbacks: [{ key: 'secondary', gate: secondary }],
+      totalMs: 10000, minMs: 5000, now: () => time };
+    const work = vi.fn();
+    await expect(runGeminiOcrWithFallback({ ...opts, primaryGate: failed('OCR_BUSY') }, work)).rejects.toMatchObject({ code: 'OCR_BUSY' });
+    await expect(runGeminiOcrWithFallback({ ...opts, primaryGate: failed('OCR_RATE_LIMITED'), fallbacks: [{ key: 'primary', gate: secondary }] }, work))
+      .rejects.toMatchObject({ code: 'OCR_RATE_LIMITED' });
+    const slow = { run: async () => { time += 7000; throw ocrDeferred('OCR_RATE_LIMITED', 15000, '429'); } };
+    await expect(runGeminiOcrWithFallback({ ...opts, primaryGate: slow }, work)).rejects.toMatchObject({ code: 'OCR_RATE_LIMITED' });
+    expect(secondary.run).not.toHaveBeenCalled();
+  });
+
+  it('lets backfill continue when a configured fallback is available', async () => {
+    const secondary = 'gemini_ocr_quota_secondary';
+    const third = 'gemini_ocr_quota_third';
+    const cooldowns = { gemini_ocr_quota: 2000, [secondary]: 1100, [third]: 3000 };
+    const db = { query: vi.fn(async (_sql, [key]) => ({ rows: [{ value: { until: cooldowns[key] } }] })) };
+    await expect(geminiOcrCooldownUntil(db, { fallbackSlots: [], now: 1000 })).resolves.toBe(2000);
+    await expect(geminiOcrCooldownUntil(db, { fallbackSlots: [secondary, third], now: 1000 })).resolves.toBe(1100);
+    await expect(geminiOcrCooldownUntil(db, { fallbackSlots: [secondary, third], now: 1500 })).resolves.toBe(0);
+    expect(db.query.mock.calls.map(([, [key]]) => key)).toContain(third);
+  });
+
+  it('uses the third project when the first is throttled and the second is being paced', async () => {
+    const busy = code => ({ run: async () => { throw ocrDeferred(code, 60000, code); } });
+    const third = harness();
+    const work = vi.fn(key => key === 'third' ? 'accepted' : null);
+    await expect(runGeminiOcrWithFallback({ primaryKey: 'primary', primaryGate: busy('OCR_RATE_LIMITED'),
+      fallbacks: [{ key: 'secondary', gate: busy('OCR_BUSY') }, { key: 'third', gate: third.gate() }],
+      totalMs: 80000, minMs: 5000 }, work)).resolves.toBe('accepted');
+    expect(work.mock.calls.map(([key]) => key)).toEqual(['third']);
+  });
   it('two processes cannot OCR together; a replacement process observes the persisted pacing window', async () => {
     const h = harness();
     let release;

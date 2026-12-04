@@ -15,7 +15,7 @@ import { detectDocumentUnit, extractDeterministicFinancials, quarterEndBefore } 
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
 import { discoverManagementGuidanceCandidates } from './management-guidance-discovery.service.js';
 import { archiveTranscriptPageFromCover, resolveIssuerTranscriptArchive } from './issuer-transcript-archive.service.js';
-import { postgresOcrStore } from './ocr-quota.service.js';
+import { geminiOcrCooldownUntil } from './ocr-quota.service.js';
 
 // .2: full-year (March-quarter) results re-read with page OCR when the text layer fails; only those rows are re-read (see `due`)
 // .3: every quarter's results statement may be OCR'd (bounded per run), and the parser builds cumulative EBITDA on PBT before
@@ -28,7 +28,9 @@ export const HISTORY = { minDeckChars: 3000, maxAttempts: 5, retryMinutes: 45 };
 const FINAL = new Set(['COMPLETE', 'SKIPPED', 'UNREADABLE', 'DUPLICATE', 'NO_STATEMENT']);
 
 /** What a filing is, from its exchange title. XBRL attachments and recordings are not read here. */
-export function classifyHistoryFiling({ title = '' } = {}) {
+export function classifyHistoryFiling({ title = '', attachment_url = '' } = {}) {
+  // NSE uses a dash for a notice with no document. Its archive URL returns 404.
+  if (/^https:\/\/nsearchives\.nseindia\.(?:com|in)\/corporate\/-(?:[?#]|$)/i.test(attachment_url)) return null;
   const t = String(title);
   if (/\bxbrl\b/i.test(t) || /\baudio\b|\brecording\b/i.test(t)) return null;
   if (/presentation/i.test(t)) return 'DECK';
@@ -276,8 +278,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   let ocrAllowed = true;
   if (apply && allowOcr && results.length) {
     try {
-      const quota = await postgresOcrStore(database).get();
-      if (Number(quota.until) > Date.now()) {
+      if (await geminiOcrCooldownUntil(database) > Date.now()) {
         ocrAllowed = false;
         log('[GUIDANCE HISTORY] Gemini OCR is already cooling down');
       }

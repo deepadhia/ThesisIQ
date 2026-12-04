@@ -9,7 +9,7 @@ import { backoffDelayMs } from "./retry-policy.service.js";
 import { getGeminiModelNames } from "./llm.service.js";
 import { findStatementPages, looksGarbled, capDocumentText } from "./statement-pages.service.js";
 import { rankScannedTablePages, rotateOcrImages } from "./scanned-statement-pages.service.js";
-import { geminiOcrQuotaGate, ocrDeferred, ocrRetryAfterMs } from "./ocr-quota.service.js";
+import { geminiOcrFallbacks, geminiOcrQuotaGate, ocrDeferred, ocrRetryAfterMs, runGeminiOcrWithFallback } from "./ocr-quota.service.js";
 import { extractDeterministicFinancials, detectDocumentUnit } from "./financial-validator.service.js";
 import { ocrCacheKey, ocrTextCache } from "./ocr-cache.service.js";
 
@@ -1916,7 +1916,9 @@ export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = f
     console.log(`[GEMINI OCR] Reused ${cached.length} characters from the content-verified transcription cache.`);
     return cached;
   }
-  const text = await quotaGate.run(totalMs, async () => {
+  const configuredPrimary = GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  const fallbacks = quotaGate === geminiOcrQuotaGate && apiKey === configuredPrimary ? geminiOcrFallbacks(apiKey) : [];
+  const text = await runGeminiOcrWithFallback({ primaryKey: apiKey, fallbacks, primaryGate: quotaGate, totalMs, minMs }, async (activeKey, ocrDeadline) => {
   const docParts = haveImages
     ? images.map((img) => ({ inline_data: { mime_type: "image/png", data: Buffer.from(img).toString("base64") } }))
     : [{ inline_data: { mime_type: "application/pdf", data: Buffer.from(uint8Buffer).toString("base64") } }];
@@ -1929,7 +1931,6 @@ export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = f
   // The pipeline is restarted every 5 minutes, so OCR gets one bounded budget across all model attempts. Each model
   // is also capped to its own slice: a model that answers "503 high demand" only after ~60 s used to consume the whole
   // budget and leave the fallback 5-24 s, so scanned results PDFs could not be read at all.
-  const ocrDeadline = Date.now() + totalMs;
 
   for (const model of models) {
     const msLeft = ocrDeadline - Date.now();
@@ -1937,10 +1938,10 @@ export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = f
     const sliceMs = Math.min(msLeft, perModelMs);
     console.log(`[GEMINI OCR] ${statementsOnly ? "Statements" : "Full-document"} transcription with ${model} (${haveImages ? `${images.length} page image(s), ` : ""}${sizeKb} KB, ${Math.round(sliceMs / 1000)}s slice, ${Math.round(msLeft / 1000)}s total left)...`);
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
         signal: AbortSignal.timeout(sliceMs),
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": activeKey },
         body: JSON.stringify({
           contents: [{
             parts: [

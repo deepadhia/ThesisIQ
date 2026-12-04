@@ -30,6 +30,13 @@ describe('which filings are read', () => {
     expect(classifyHistoryFiling({ title: 'Pendency of Litigation(s)/dispute(s)' })).toBeNull();
   });
 
+  it('does not queue NSE notices without an attachment, even when the title mentions results', () => {
+    const title = 'Clarification - Financial Results';
+    expect(classifyHistoryFiling({ title, attachment_url: 'https://nsearchives.nseindia.com/corporate/-' })).toBeNull();
+    expect(classifyHistoryFiling({ title, attachment_url: 'https://nsearchives.nseindia.in/corporate/-?ref=history' })).toBeNull();
+    expect(classifyHistoryFiling({ title, attachment_url: 'https://nsearchives.nseindia.com/corporate/clarification.pdf' })).toBe('RESULTS');
+  });
+
   it('an invitation is skipped without any AI call; a twin copy is a DUPLICATE; an image-only PDF is UNREADABLE', async () => {
     const callLlm = vi.fn();
     const invite = await readHistoryDocument(doc(), { extract: async () => 'The company will hold an earnings call on 20 May. Dial-in details below.', callLlm });
