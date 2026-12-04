@@ -108,7 +108,7 @@ describe('which filings are read', () => {
   it('other quarters are OCR\'d only when the run allows it; otherwise the filing is flagged ocrWanted (left due, never stored final)', async () => {
     const scanned = 'Statement of Unaudited Financial Results for the quarter ended 30 September. Reverue fom opeatons 228 260998 241757';
     const nov = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results', filing_date: '2026-11-10T10:00:00.000Z' });
-    const extractDetailed = vi.fn(async () => ({ text: fixture('q4-five-column-synthetic.txt'), reason: null }));
+    const extractDetailed = vi.fn(async () => ({ text: fixture('skipper-q2fy27-statement-ocr.txt'), reason: null }));
     const read = await readHistoryDocument(nov, { extract: async () => scanned, extractDetailed, ocrQuarters: true, callLlm: vi.fn() });
     expect(extractDetailed).toHaveBeenCalledWith('https://example.test/a.pdf', expect.objectContaining({ forceOcr: true }));
     expect(read).toMatchObject({ status: 'COMPLETE', ocrUsed: true, statement: { figuresFromOcr: true } });
@@ -159,6 +159,44 @@ describe('which filings are read', () => {
       .toMatchObject({ status: 'COMPLETE' });
   });
 
+  it('keeps a stale statement out when both the native read and OCR return an older comparison table', async () => {
+    const filing = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
+      filing_date: '2027-05-20T10:00:00.000Z' });
+    const stale = fixture('q4-five-column-synthetic.txt').replace(/202[567]/g, year => String(Number(year) - 2));
+    const extractDetailed = vi.fn(async (_url, { acceptOcr }) => {
+      expect(acceptOcr(stale)).toBe(false);
+      return { text: stale, reason: null };
+    });
+    expect(await readHistoryDocument(filing, { extract: async () => stale, extractDetailed }))
+      .toMatchObject({ status: 'INCOMPLETE', skipReason: 'REPORTING_PERIOD_MISMATCH' });
+    expect(extractDetailed).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens a completed row with a stale period and excludes it from the delivery trajectory', async () => {
+    const filing = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
+      filing_date: '2027-05-20T10:00:00.000Z' });
+    const old = { announcement_id: filing.id, doc_kind: 'RESULTS', status: 'COMPLETE', extractor_version: EXTRACTOR_VERSION,
+      statement_period: '2025-03-31', attempts: 1, filing_date: filing.filing_date,
+      statement: { quarterEnded: '2025-03-31', fyEnded: '2025-03-31', revenue: 100, fyRevenue: 400 } };
+    const database = { query: async sql => {
+      if (/FROM corporate_announcements/.test(sql)) return { rows: [filing] };
+      if (/FROM guidance_history_documents WHERE ticker/.test(sql)) return { rows: [old] };
+      return { rows: [] };
+    } };
+    expect(await runGuidanceHistoryBackfill({ database, tickers: ['AAA'], callLlm: vi.fn(), log: () => {} }))
+      .toMatchObject({ due: 1 });
+    expect(statementsByPeriod([old])).toHaveLength(0);
+  });
+
+  it('can select the actual statement when a separate stale comparative block also parses', async () => {
+    const filing = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
+      filing_date: '2027-05-20T10:00:00.000Z' });
+    const current = fixture('q4-five-column-synthetic.txt');
+    const stale = current.replace(/202[567]/g, year => String(Number(year) - 2));
+    expect(await readHistoryDocument(filing, { extract: async () => stale + '\n' + current }))
+      .toMatchObject({ status: 'COMPLETE', statement: { quarterEnded: '2027-03-31' } });
+  });
+
   it('a daylight pilot can read text statements while leaving OCR-dependent results due without OCR calls', async () => {
     const annual = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
       filing_date: '2027-05-20T10:00:00.000Z' });
@@ -191,9 +229,10 @@ describe('which filings are read', () => {
         return { rows: [] };
       } };
       const statement = fixture('q4-five-column-synthetic.txt');
+      const nativeStatement = fixture('skipper-q2fy27-statement-ocr.txt');
       const extractDetailed = vi.fn().mockResolvedValueOnce({ text: '', reason }).mockResolvedValue({ text: statement, reason: null });
       await runGuidanceHistoryBackfill({ database, tickers: ['AAA'], apply: true, maxOcrDocs: 1,
-        extract: async url => url === native.attachment_url ? statement : '', extractDetailed, callLlm: vi.fn(), log: () => {} });
+        extract: async url => url === native.attachment_url ? nativeStatement : '', extractDetailed, callLlm: vi.fn(), log: () => {} });
       const sharedPause = ['OCR_RATE_LIMITED', 'OCR_BUSY'].includes(reason);
       expect(extractDetailed).toHaveBeenCalledTimes(sharedPause ? 1 : 2);
       expect(writes.some(params => params[2] === first.id)).toBe(reason === 'OCR_UNAVAILABLE');
@@ -204,7 +243,7 @@ describe('which filings are read', () => {
   );
 
   it('remembers OCR-only results during a shared cooldown and still reads uncached filings', async () => {
-    const scanned = doc({ title: 'Outcome of Board Meeting', filing_date: '2026-05-20T10:00:00Z',
+    const scanned = doc({ title: 'Outcome of Board Meeting', filing_date: '2027-05-20T10:00:00Z',
       attachment_url: 'https://example.test/scanned.pdf' });
     const native = doc({ ...scanned, id: 'a3333333-3333-4333-8333-333333333333', attachment_url: 'https://example.test/native.pdf' });
     const queries = [];
@@ -232,6 +271,33 @@ describe('which filings are read', () => {
     expect(await run()).toMatchObject({ waitingForOcr: 0, knownOcrWaits: 0, byStatus: { COMPLETE: 2 } });
     expect(ocr).toHaveBeenCalledTimes(1);
     expect(ocr.mock.calls[0][0]).toBe(scanned.attachment_url);
+  });
+
+  it('resumes OCR within the same batch after a temporary shared pacing window', async () => {
+    const first = doc({ title: 'Outcome of Board Meeting', filing_date: '2027-05-16T10:00:00Z', attachment_url: 'https://x/first.pdf' });
+    const native = doc({ ...first, id: 'a3333333-3333-4333-8333-333333333333', filing_date: '2027-05-17T10:00:00Z',
+      attachment_url: 'https://x/native.pdf' });
+    const later = doc({ ...first, id: 'a4444444-4444-4444-8444-444444444444', filing_date: '2027-05-18T10:00:00Z',
+      attachment_url: 'https://x/later.pdf' });
+    const database = { query: async sql => ({ rows: /FROM corporate_announcements/.test(sql) ? [first, native, later] : [] }) };
+    const statement = fixture('q4-five-column-synthetic.txt');
+    let now = Date.parse('2027-05-19T01:30:00Z');
+    const time = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const ocr = vi.fn().mockResolvedValueOnce({ text: '', reason: 'OCR_BUSY', retryAfterMs: 15000 })
+      .mockResolvedValueOnce({ text: statement, reason: null });
+    try {
+      const run = await runGuidanceHistoryBackfill({ database, tickers: ['AAA'], apply: true,
+        extract: async url => {
+          if (url !== native.attachment_url) return '';
+          now += 16000;
+          return statement;
+        },
+        extractDetailed: ocr, callLlm: vi.fn(), log: () => {} });
+      expect(run).toMatchObject({ waitingForOcr: 1, read: 2, byStatus: { COMPLETE: 2 } });
+      expect(ocr.mock.calls.map(([url]) => url)).toEqual([first.attachment_url, later.attachment_url]);
+    } finally {
+      time.mockRestore();
+    }
   });
 
   it('re-reads an old-version result without treating its own saved hash as a duplicate', async () => {

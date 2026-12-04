@@ -7,7 +7,7 @@
  */
 import { assembleOutlookBoard } from './outlook-board-data.service.js';
 import { evaluatePipelineHealth, gatherHealthSnapshot } from './pipeline-health.service.js';
-import { reportedProfit } from './financial-validator.service.js';
+import { isPlausibleResultPeriod, reportedProfit } from './financial-validator.service.js';
 import { isOperatingGuidanceMetric } from './operating-insights.service.js';
 
 export const BOARD_TTL_MS = 5 * 60 * 1000;
@@ -223,6 +223,7 @@ export async function listStatements(database, { ticker }) {
   const statements = [];
   for (const r of rows) {
     const s = r.statement || {};
+    if (!isPlausibleResultPeriod(s.quarterEnded, r.filing_date)) continue;
     const key = `${s.quarterEnded || r.filing_date}|${s.statementScope || ''}`;
     if (seen.has(key)) continue;   // a later filing of the same period and scope (a revision) wins: rows are newest first
     seen.add(key);

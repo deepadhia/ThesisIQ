@@ -772,7 +772,7 @@ export function extractSegmentRedFlags(lines, totalRevenueYoyBase, scope = null,
  * @param {string} pdfText Raw text extracted from PDF
  * @returns {object|null} Financial metrics object, or null when no full statement table is present
  */
-export function extractDeterministicFinancials(pdfText = "", { periodEndHint = null, declaredUnit = null } = {}) {
+export function extractDeterministicFinancials(pdfText = "", { periodEndHint = null, declaredUnit = null, acceptPeriodEnd = null } = {}) {
   if (!pdfText || typeof pdfText !== "string") {
     return null;
   }
@@ -787,9 +787,20 @@ export function extractDeterministicFinancials(pdfText = "", { periodEndHint = n
   // (the standalone table of the same filing): try the blocks in order and return the first that holds up.
   for (const primary of orderBlocks(blocks)) {
     const result = buildResult(primary, standaloneFor(primary, blocks), lines, { periodEndHint });
-    if (result) return result;
+    if (result && (!acceptPeriodEnd || acceptPeriodEnd(result.quarterEnded))) return result;
   }
   return null;
+}
+
+/** Allow an ordinary late filing. Older comparisons and very late restatements require separate review. */
+export function isPlausibleResultPeriod(periodEnd, filingDate) {
+  if (!periodEnd || !filingDate) return true;
+  const period = Date.parse(`${periodEnd}T00:00:00.000Z`);
+  const filing = new Date(filingDate);
+  if (!Number.isFinite(period) || !Number.isFinite(filing.getTime()) || new Date(period).toISOString().slice(0, 10) !== periodEnd) return false;
+  const filingDay = new Date(filing.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const ageDays = (Date.parse(filingDay) - period) / 86400000;
+  return ageDays >= 0 && ageDays <= 160;
 }
 
 /**

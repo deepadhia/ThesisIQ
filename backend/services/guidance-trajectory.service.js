@@ -11,7 +11,7 @@
  */
 import { ledgerClaimToGuide } from './guidance-fulfilment.service.js';
 import { paceStructuredGuide } from './guidance-pacing.service.js';
-import { quarterEndBefore } from './financial-validator.service.js';
+import { isPlausibleResultPeriod, quarterEndBefore } from './financial-validator.service.js';
 import { latestConsolidatedRevisions } from './xbrl/integratedStatementReplay.js';
 
 export const DELIVERY = { minJudged: 2, deliversShare: 0.75, overPromisesShare: 0.34, changeTolerancePct: 0.02 };
@@ -36,7 +36,7 @@ export function statementsByPeriod(documents = []) {
     if (d.doc_kind !== 'RESULTS' || d.status !== 'COMPLETE' || !d.statement) continue;
     // a layout whose header dates were unreadable still reports the quarter that ended before its filing (the parser's own hint)
     const s = d.statement.quarterEnded ? d.statement : { ...d.statement, quarterEnded: quarterEndBefore(d.filing_date), quarterEndedInferred: true };
-    if (!s.quarterEnded) continue;
+    if (!s.quarterEnded || !isPlausibleResultPeriod(s.quarterEnded, d.filing_date)) continue;
     const key = `${String(s.fyEnded || s.quarterEnded).slice(0, 10)}|${s.ytdMonths || (s.fyEnded ? 12 : 3)}`;
     const prev = byKey.get(key);
     const better = !prev || (s.statementScope === 'CONSOLIDATED' && prev.fin.statementScope !== 'CONSOLIDATED') ||

@@ -11,7 +11,7 @@
 import { pool as defaultPool } from '../db/pool.js';
 import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, getConcallType, isEarningsConcallInvite, isSubstantiveConcallTranscript, presentationPdfLinkFromCover,
   syncAnnouncementsForTicker, transcriptPdfLinkFromCover } from './announcement.service.js';
-import { detectDocumentUnit, extractDeterministicFinancials, quarterEndBefore } from './financial-validator.service.js';
+import { detectDocumentUnit, extractDeterministicFinancials, isPlausibleResultPeriod, quarterEndBefore } from './financial-validator.service.js';
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
 import { discoverManagementGuidanceCandidates } from './management-guidance-discovery.service.js';
 import { archiveTranscriptPageFromCover, resolveIssuerTranscriptArchive } from './issuer-transcript-archive.service.js';
@@ -95,7 +95,13 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
   if (knownHashes.has(`${doc.doc_kind}|${hash}`)) return { ...common, status: 'DUPLICATE', skipReason: 'SAME_TEXT_ALREADY_READ' };
   if (doc.doc_kind === 'RESULTS') {
     const periodEndHint = quarterEndBefore(doc.filing_date);
-    const parse = t => { try { return extractDeterministicFinancials(t, { periodEndHint, declaredUnit: detectDocumentUnit(t) }); } catch { return null; } };
+    let periodMismatch = false;
+    const acceptPeriodEnd = periodEnd => {
+      const plausible = isPlausibleResultPeriod(periodEnd, doc.filing_date);
+      periodMismatch ||= !plausible;
+      return plausible;
+    };
+    const parse = t => { try { return extractDeterministicFinancials(t, { periodEndHint, declaredUnit: detectDocumentUnit(t), acceptPeriodEnd }); } catch { return null; } };
     let fin = parse(text);
     const printsConsolidated = value => /consolidated\s+(?:un-?audited\s+|audited\s+)?financial\s+results|statement\s+of\s+(?:un-?audited\s+|audited\s+)?consolidated/i.test(value);
     let hasConsolidated = printsConsolidated(text);
@@ -110,17 +116,18 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     // OCR would be tried but this run may not (cap reached, quota deferred): the caller leaves the filing due instead of storing a
     // final "no statement" that would never be retried
     if (needsOcr && !ocrThis) return { ...common, status: 'NO_STATEMENT',
-      skipReason: hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
+      skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
     if (needsOcr && ocrThis) {
       ocrUsed = true;
       const ocr = await extractDetailed(doc.attachment_url, { forceOcr: true, acceptOcr: t => usable(parse(t), t) });
-      if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `results statement OCR deferred: ${ocr.reason}`, ocrDeferred: true, ocrReason: ocr.reason, ocrUsed };
+      if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `results statement OCR deferred: ${ocr.reason}`,
+        ocrDeferred: true, ocrReason: ocr.reason, ocrRetryAfterMs: ocr.retryAfterMs, ocrUsed };
       const ocrFin = ocr.text ? parse(ocr.text) : null;
       hasConsolidated ||= printsConsolidated(ocr.text || '');
       if (usable(ocrFin)) fin = { ...ocrFin, figuresFromOcr: true };
     }
-    if (!usable(fin)) return { ...common, status: 'NO_STATEMENT',
-      skipReason: hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrUsed };
+    if (!usable(fin)) return { ...common, status: periodMismatch ? 'INCOMPLETE' : 'NO_STATEMENT',
+      skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrUsed };
     return { ...common, status: 'COMPLETE', statement: compactStatement(fin), ocrUsed };
   }
   if (doc.doc_kind === 'CALL' && (isEarningsConcallInvite(doc.title, text) || !isSubstantiveConcallTranscript(text))) {
@@ -245,7 +252,8 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const list = tickers?.length ? tickers : (await database.query(`SELECT j.ticker FROM guidance_backfill_jobs j JOIN stocks s ON s.id = j.stock_id
       WHERE s.category IN ('Core','Watchlist') AND j.filings_ingested_at IS NOT NULL ORDER BY j.ticker`)).rows.map(r => r.ticker);
   const filings = await listHistoryFilings(database, { tickers: list });
-  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url
+  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url,
+    statement->>'quarterEnded' AS statement_period
     FROM guidance_history_documents WHERE ticker = ANY($1::text[])`, [list]);
   const state = new Map(done.map(r => [`${r.announcement_id}|${r.doc_kind}`, r]));
   const due = filings.filter(f => {
@@ -253,6 +261,8 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     if (!s) return true;
     const emptyRead = revisitEmpty && f.doc_kind !== 'RESULTS' && s.status === 'COMPLETE' && Number(s.accepted_count) === 0;
     const unreadableCall = revisitUnreadable && f.doc_kind === 'CALL' && s.status === 'UNREADABLE';
+    const staleResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' && !isPlausibleResultPeriod(s.statement_period, f.filing_date);
+    if (staleResult) return true;
     if (FINAL.has(s.status) && s.extractor_version === EXTRACTOR_VERSION && !emptyRead && !unreadableCall) return false;
     const skippedCallCover = revisitSkipped && f.doc_kind === 'CALL' && s.status === 'SKIPPED' && s.skip_reason === 'NOT_A_TRANSCRIPT';
     // an older version's final row is re-read only where the new version can do better: results statements (OCR for every
@@ -276,6 +286,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, ocrDocs: 0, waitingForOcr: 0,
     ocrDeferrals: {}, knownOcrWaits: 0, byStatus: {}, stoppedBy: null };
   let ocrAllowed = true;
+  let ocrBusyUntil = 0;
   if (apply && allowOcr && results.length) {
     try {
       if (await geminiOcrCooldownUntil(database) > Date.now()) {
@@ -292,18 +303,19 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     if (doc.doc_kind !== 'RESULTS' && summary.llmDocs >= maxLlmDocs) { summary.stoppedBy = 'LLM_BUDGET'; break; }
     if (!apply) { summary.byStatus.WOULD_READ = (summary.byStatus.WOULD_READ || 0) + 1; continue; }
     const previous = state.get(`${doc.id}|${doc.doc_kind}`);
+    const ocrReady = ocrAllowed && Date.now() >= ocrBusyUntil;
     const knownOcr = doc.doc_kind === 'RESULTS' && previous?.skip_reason === 'OCR_REQUIRED' &&
       previous.source_url === doc.attachment_url && previous.extractor_version === EXTRACTOR_VERSION;
-    if (knownOcr && (!allowOcr || !ocrAllowed || (!isFullYear(doc) && summary.ocrDocs >= maxOcrDocs))) {
+    if (knownOcr && (!allowOcr || !ocrReady || (!isFullYear(doc) && summary.ocrDocs >= maxOcrDocs))) {
       summary.waitingForOcr++;
       summary.knownOcrWaits++;
       continue;
     }
     let result;
     try {
-      result = await readHistoryDocument(doc, { extract, extractDetailed, ocrFullYear: allowOcr && ocrAllowed,
+      result = await readHistoryDocument(doc, { extract, extractDetailed, ocrFullYear: allowOcr && ocrReady,
         ocrQuarters: allowOcr && summary.ocrDocs < maxOcrDocs,
-        ocrUnreadableCall: revisitUnreadable && allowOcr && ocrAllowed && summary.ocrDocs < maxOcrDocs,
+        ocrUnreadableCall: revisitUnreadable && allowOcr && ocrReady && summary.ocrDocs < maxOcrDocs,
         callLlm, knownHashes: hashes.get(doc.ticker) || new Set() });
     } catch (err) {
       result = { stockId: doc.stock_id, ticker: doc.ticker, announcementId: doc.id, docKind: doc.doc_kind, filingDate: doc.filing_date, title: doc.title,
@@ -311,7 +323,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     }
     if (result.ocrWanted) {
       summary.waitingForOcr++;
-      if (allowOcr && !ocrAllowed) await rememberHistoryOcrNeeded(database, doc);
+      if (allowOcr && !ocrReady) await rememberHistoryOcrNeeded(database, doc);
       continue;
     }
     if (result.ocrUsed && !isFullYear(doc)) summary.ocrDocs++;
@@ -319,7 +331,11 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
       const sharedPause = ['OCR_RATE_LIMITED', 'OCR_BUSY'].includes(result.ocrReason);
       summary.ocrDeferrals[result.ocrReason] = (summary.ocrDeferrals[result.ocrReason] || 0) + 1;
       if (sharedPause) {
-        ocrAllowed = false;
+        if (result.ocrReason === 'OCR_BUSY') {
+          ocrBusyUntil = Date.now() + Math.max(1000, Number(result.ocrRetryAfterMs) || 15000);
+        } else {
+          ocrAllowed = false;
+        }
         if (doc.doc_kind === 'RESULTS' && !knownOcr) await rememberHistoryOcrNeeded(database, doc);
       }
       // The quota gate manages shared cooldown; partially read pages are cached. Neither consumed a filing retry.

@@ -3,9 +3,21 @@
  * cache. Synthetic data only; no database access.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { alertState, getBoard, portfolioRows, resetBoardCache, shareDetail, BOARD_TTL_MS } from '../services/dashboard.service.js';
+import { alertState, getBoard, listStatements, portfolioRows, resetBoardCache, shareDetail, BOARD_TTL_MS } from '../services/dashboard.service.js';
 import { validatePatch } from '../routes/dashboard.routes.js';
 import { listIssuerTranscripts, saveIssuerTranscript } from '../services/issuer-history-evidence.service.js';
+
+it('does not show a stale comparative table as a newer revision of a filed result', async () => {
+  const database = { query: vi.fn()
+    .mockResolvedValueOnce({ rows: [{ t: 'guidance_history_documents' }] })
+    .mockResolvedValueOnce({ rows: [
+      { filing_date: '2026-05-29T09:00:00Z', source_url: 'https://x/wrong.pdf', statement: { quarterEnded: '2024-09-30', statementScope: 'CONSOLIDATED', revenue: 102.76 } },
+      { filing_date: '2024-11-08T09:00:00Z', source_url: 'https://x/actual.pdf', statement: { quarterEnded: '2024-09-30', statementScope: 'CONSOLIDATED', revenue: 248.02 } },
+    ] }) };
+  const result = await listStatements(database, { ticker: 'AAA' });
+  expect(result.statements).toHaveLength(1);
+  expect(result.statements[0]).toMatchObject({ periodEnd: '2024-09-30', revenueCr: 248.02, url: 'https://x/actual.pdf' });
+});
 
 const bundle = {
   board: { generatedAt: '2026-12-02T00:00:00Z', note: 'n', stocks: [{
