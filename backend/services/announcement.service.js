@@ -1,6 +1,9 @@
 import crypto from "crypto";
 import https from "https";
 import { execFileSync } from "child_process";
+import { createRequire } from "node:module";
+import { dirname, join, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { pool } from "../db/pool.js";
 import { PDFParse } from "pdf-parse";
 import { sendTelegramMessage } from "./telegram.service.js";
@@ -2096,8 +2099,17 @@ export async function extractTextFromPdfUrl(url, options = {}) {
   return result.reason?.startsWith('OCR_') ? '' : result.text;
 }
 
-async function withPdfParser(bytes, read) {
-  const parser = new PDFParse(bytes);
+// Resolve the assets from the same PDF.js installation used by pdf-parse.
+const pdfAdapterPath = createRequire(import.meta.url).resolve("pdf-parse");
+const pdfJsDir = dirname(createRequire(pdfAdapterPath).resolve("pdfjs-dist/package.json"));
+const pdfJsAssetUrl = name => pathToFileURL(join(pdfJsDir, name) + sep).href;
+const pdfRenderOptions = {
+  wasmUrl: pdfJsAssetUrl("wasm"),
+  standardFontDataUrl: pdfJsAssetUrl("standard_fonts"),
+};
+
+export async function withPdfParser(bytes, read) {
+  const parser = new PDFParse({ data: bytes, ...pdfRenderOptions });
   try { return await read(parser); }
   finally {
     if (typeof parser.destroy === 'function') {
