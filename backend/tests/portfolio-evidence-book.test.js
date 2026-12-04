@@ -42,6 +42,38 @@ describe('source-linked portfolio evidence book', () => {
     expect(result('2026-12-04', [example, { ...example, content_sha256: 'b'.repeat(64) }])).toMatchObject({ patBasis: 'GROUP' });
   });
 
+  it('uses exchange amounts and their own comparison when stored results disagree', () => {
+    const result = { isFinancialResult: true, statementScope: 'CONSOLIDATED', quarterEnded: '2026-09-30',
+      revenue: 2030.22, revenueYoYGrowthPct: 32.33, patAttributable: 103.94, patTotalIncludingMinority: 103.94,
+      ebitdaMarginPct: 11.72, patBasis: 'GROUP' };
+    const sourceUrl = 'https://exchange.example/current.xml';
+    const priorUrl = 'https://exchange.example/prior.xml';
+    const record = (periodEnd, publishedAt, xbrlUrl, quarter) => ({ stock_id: 'alpha', published_at: publishedAt,
+      first_verified_at: '2026-12-03T08:00:00Z', content_sha256: xbrlUrl,
+      statement: { periodEnd, basis: 'consolidated', xbrlUrl, quarter } });
+    const latest = record('2026-09-30', '2026-11-05T15:21:18Z', sourceUrl, {
+      revenueCr: 2056.27, groupPatCr: 104, ownersPatCr: 103.94, ownersPatStatus: 'RECONCILED' });
+    const prior = record('2025-09-30', '2025-11-05T15:21:18Z', priorUrl, {
+      revenueCr: 1600, groupPatCr: 100, ownersPatCr: 100, ownersPatStatus: 'RECONCILED' });
+    const inputs = { stocks: [{ ...stocks[0], id: 'alpha' }],
+      filings: [filing('q2', 'AAA', '2026-11-05', { result })], generatedAt: '2026-12-04' };
+    const live = buildPortfolioEvidenceBook({ ...inputs, integratedResults: [latest, prior] }).stocks[0].result;
+    expect(live).toMatchObject({ revenueCr: 2056.27, revenueYoYPct: 28.52, patBasis: 'OWNERS',
+      patCr: 103.94, patYoYPct: 3.94, patComparisonSourceUrl: priorUrl, url: sourceUrl, filingId: null });
+    expect(live.ebitdaMarginPct).toBeNull();
+  });
+
+  it('shows group profit when exchange owners attribution fails even if the legacy row claimed owners profit', () => {
+    const result = { isFinancialResult: true, statementScope: 'CONSOLIDATED', quarterEnded: '2026-09-30',
+      revenue: 272.53, patAttributable: 42.44, patTotalIncludingMinority: 63.33, patBasis: 'OWNERS', patYoYGrowthPct: 74.44 };
+    const exchange = { stock_id: 'alpha', published_at: '2026-11-05T15:21:18Z', first_verified_at: '2026-12-03T08:00:00Z',
+      content_sha256: 'a'.repeat(64), statement: { periodEnd: '2026-09-30', basis: 'consolidated', xbrlUrl: 'https://exchange.example/current.xml',
+        quarter: { revenueCr: 272.53, groupPatCr: 63.33, ownersPatCr: null, ownersPatStatus: 'ATTRIBUTION_MISMATCH' } } };
+    const report = buildPortfolioEvidenceBook({ stocks: [{ ...stocks[0], id: 'alpha' }],
+      filings: [filing('q2', 'AAA', '2026-11-05', { result })], integratedResults: [exchange], generatedAt: '2026-12-04' });
+    expect(report.stocks[0].result).toMatchObject({ revenueCr: 272.53, patCr: 63.33, patBasis: 'GROUP', patYoYPct: null });
+  });
+
   it('keeps mixed guidance directions and new initiatives attached to their own filing', () => {
     const rows = [filing('a1', 'AAA', '2026-11-05', {
       changes: ['Revenue outlook 2x -> 1.5x (cut)', 'Margin outlook 25% -> 27% (raised)'],

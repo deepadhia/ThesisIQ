@@ -116,16 +116,18 @@ function mergeIntegratedResults(results, records, asOf) {
   const latest = latestConsolidatedRevisions(records, asOf);
   const growth = (current, prior) => Number.isFinite(current) && Number.isFinite(prior) && prior > 0
     ? Math.round((current / prior - 1) * 10000) / 100 : null;
+  const agrees = (pdfValue, exchangeValue) => Number.isFinite(pdfValue) && Number.isFinite(exchangeValue) &&
+    Math.abs(pdfValue - exchangeValue) <= 0.015;
   for (const [periodEnd, { record, conflict }] of latest) {
     if (conflict) continue;
     const { quarter, priorQuarter, ixbrlUrl, xbrlUrl } = record.statement;
     const pdf = byPeriod.get(periodEnd);
     const url = ixbrlUrl || xbrlUrl;
-    if (pdf && (pdf.revenueCr === null || Math.abs(pdf.revenueCr - quarter.revenueCr) > 0.015 ||
-        (pdf.groupPatCr !== null && Math.abs(pdf.groupPatCr - quarter.groupPatCr) > 0.015))) continue;
-    const pdfHasOwners = pdf?.patBasis === 'OWNERS';
     const hasOwners = quarter.ownersPatStatus === 'RECONCILED' && Number.isFinite(quarter.ownersPatCr);
-    if (pdfHasOwners || (pdf && !hasOwners)) continue;
+    // Keep supplemental PDF metrics and the result-score connection only when the underlying result agrees.
+    const corroboratedPdf = pdf && agrees(pdf.revenueCr, quarter.revenueCr) &&
+      (pdf.groupPatCr === null || agrees(pdf.groupPatCr, quarter.groupPatCr)) &&
+      (pdf.patBasis !== 'OWNERS' || (hasOwners && agrees(pdf.patCr, quarter.ownersPatCr))) ? pdf : null;
     const patCr = hasOwners ? quarter.ownersPatCr : quarter.groupPatCr;
     const yearAgo = (Number(periodEnd.slice(0, 4)) - 1) + periodEnd.slice(4);
     const priorRecord = latest.get(yearAgo);
@@ -135,10 +137,13 @@ function mergeIntegratedResults(results, records, asOf) {
     const priorPat = comparativePat ?? previouslyFiledPat;
     const patComparisonSourceUrl = comparativePat != null ? url
       : previouslyFiledPat != null ? previousStatement.ixbrlUrl || previousStatement.xbrlUrl : null;
-    byPeriod.set(periodEnd, { ...(pdf || { periodEnd, revenueCr: quarter.revenueCr, groupPatCr: quarter.groupPatCr,
-      revenueYoYPct: growth(quarter.revenueCr, priorQuarter?.revenueCr), url, filingDate: record.published_at,
-      filingId: null, sourceStatus: 'EXCHANGE_XBRL' }),
-    patCr, patYoYPct: growth(patCr, priorPat), patBasis: hasOwners ? 'OWNERS' : 'GROUP', patSourceUrl: url, patComparisonSourceUrl });
+    byPeriod.set(periodEnd, { periodEnd, revenueCr: quarter.revenueCr, groupPatCr: quarter.groupPatCr,
+      revenueYoYPct: growth(quarter.revenueCr, priorQuarter?.revenueCr ?? previousStatement?.quarter.revenueCr),
+      ebitdaMarginPct: corroboratedPdf?.ebitdaMarginPct ?? null,
+      ebitdaMarginBpsDelta: corroboratedPdf?.ebitdaMarginBpsDelta ?? null,
+      url, filingDate: corroboratedPdf?.filingDate ?? record.published_at,
+      filingId: corroboratedPdf?.filingId ?? null, sourceStatus: 'EXCHANGE_XBRL',
+      patCr, patYoYPct: growth(patCr, priorPat), patBasis: hasOwners ? 'OWNERS' : 'GROUP', patSourceUrl: url, patComparisonSourceUrl });
   }
   return [...byPeriod.values()].sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).slice(0, 4);
 }
