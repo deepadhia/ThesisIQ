@@ -9,7 +9,7 @@
  * at the first rate-limit exhaustion and the document is retried on a later run.
  */
 import { pool as defaultPool } from '../db/pool.js';
-import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, getConcallType, isEarningsConcallInvite, isSubstantiveConcallTranscript, presentationPdfLinkFromCover,
+import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, getConcallType, isEarningsConcallInvite, isSubstantiveConcallTranscript, needsCoverLinkOcr, presentationPdfLinkFromCover,
   syncAnnouncementsForTicker, transcriptPdfLinkFromCover } from './announcement.service.js';
 import { detectDocumentUnit, extractDeterministicFinancials, isPlausibleResultPeriod, quarterEndBefore } from './financial-validator.service.js';
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
@@ -27,14 +27,31 @@ const RESULTS_REREAD_BEFORE = new Set(['NO_STATEMENT', 'UNREADABLE', 'COMPLETE',
 export const HISTORY = { minDeckChars: 3000, maxAttempts: 5, retryMinutes: 45 };   // window: historyWindowStart()
 const FINAL = new Set(['COMPLETE', 'SKIPPED', 'UNREADABLE', 'DUPLICATE', 'NO_STATEMENT']);
 
-/** What a filing is, from its exchange title. XBRL attachments and recordings are not read here. */
-export function classifyHistoryFiling({ title = '', attachment_url = '' } = {}) {
+/** What a filing is, from its exchange title, attachment URL, category, and extracted summary. XBRL and pure audio-titled notices are skipped. */
+export function classifyHistoryFiling({ title = '', attachment_url = '', filing_category = '', summary = '' } = {}) {
   // NSE uses a dash for a notice with no document. Its archive URL returns 404.
   if (/^https:\/\/nsearchives\.nseindia\.(?:com|in)\/corporate\/-(?:[?#]|$)/i.test(attachment_url)) return null;
   const t = String(title);
-  if (/\bxbrl\b/i.test(t) || /\baudio\b|\brecording\b/i.test(t)) return null;
+  if (/\bxbrl\b/i.test(t) || (/\baudio\b|\brecording\b/i.test(t) && !/\btranscript\b/i.test(t))) return null;
+  const urlPath = String(attachment_url || '').split(/[?#]/)[0];
+  const isProceduralNotice = /investor[-_ ]?complaints|grievance|shareholding|voting[-_ ]?results?|scrutinizer|postal[-_ ]?ballot|newspaper|agm[-_ ]?notice|notice[-_ ]?of[-_ ]?agm/i.test(`${t} ${urlPath}`);
+  if (isProceduralNotice) return null;
+
+  const sum = String(summary || '');
+  const isGenericUpdate = /^(?:updates?|general\s+updates?|press\s+release|shareholders\s+meeting|announcement\s+under\s+regulation\s+30\s*\(lodr\)-?updates?)$/i.test(t.trim());
+
   if (/presentation/i.test(t)) return 'DECK';
+  if (/(?:investor|earnings|results|corporate)[-_ ]?presentation|(?:investor|earnings)[-_ ]?deck/i.test(urlPath)) return 'DECK';
+  if (isGenericUpdate && /(?:investor|earnings|results)\s+presentation/i.test(sum)) return 'DECK';
+
   if (/transcript|con[^a-z0-9]{0,3}call|earnings call|investor meet|analyst/i.test(t)) return 'CALL';
+  if (/(?:^|[^a-z])(?:transcript|concall|con[-_ ]?call|earnings[-_ ]?call|investor[-_ ]?meet|agm[-_ ]?transcript)/i.test(urlPath)) return 'CALL';
+  if (isGenericUpdate && (
+    /(?:video|audio)[-_ ]?recor(?:d)?ing|webcast/i.test(urlPath) ||
+    /(?:transcript|earnings\s+call|conference\s+call)/i.test(sum) ||
+    (filing_category === 'AGM_DISCLOSURE' && /(?:recording|transcript|video|call)/i.test(urlPath))
+  )) return 'CALL';
+
   if (/financial results|outcome of (?:the )?board meeting|board meeting outcome|\bresults\b/i.test(t)) return 'RESULTS';
   return null;
 }
@@ -74,6 +91,22 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
   text = text || '';
   if (doc.doc_kind !== 'RESULTS') {
     let child = transcriptPdfLinkFromCover(text) || presentationPdfLinkFromCover(text);
+    const hasTranscriptArchive = doc.doc_kind === 'CALL' && archiveTranscriptPageFromCover(text);
+    if (!child && !hasTranscriptArchive && needsCoverLinkOcr(text)) {
+      if (!ocrUnreadableCall && !(ocrFullYear && ocrQuarters)) {
+        return { ...base, status: 'INCOMPLETE', ocrWanted: true };
+      }
+      const coverOcr = await extractDetailed(doc.attachment_url, { forceOcr: true, ocrMode: 'cover' });
+      base.ocrUsed = true;
+      if (/^OCR_/.test(coverOcr.reason || '')) {
+        return { ...base, status: 'INCOMPLETE', lastError: 'cover link OCR deferred: ' + coverOcr.reason, ocrDeferred: true,
+          ocrReason: coverOcr.reason, ocrRetryAfterMs: coverOcr.retryAfterMs };
+      }
+      if (coverOcr.text?.trim()) {
+        text = coverOcr.text;
+        child = transcriptPdfLinkFromCover(text) || presentationPdfLinkFromCover(text);
+      }
+    }
     if (!child && doc.doc_kind === 'CALL' && !isSubstantiveConcallTranscript(text) &&
         getConcallType(doc.title, text, doc.attachment_url) === 'audio') {
       return { ...base, textSha256: documentContentHash(text), textChars: text.length, status: 'SKIPPED', skipReason: 'AUDIO_RECORDING_NOTICE' };
@@ -157,7 +190,8 @@ export const requiredWindowDays = (now = new Date()) => Math.ceil((now.getTime()
 
 /** Classified filings in the history window, oldest first (original guides before their revisions). */
 export async function listHistoryFilings(database, { tickers, since = historyWindowStart() }) {
-  const { rows } = await database.query(`SELECT ca.id, ca.stock_id, ca.ticker, ca.title, ca.filing_date, ca.attachment_url
+  const { rows } = await database.query(`SELECT ca.id, ca.stock_id, ca.ticker, ca.title, ca.filing_date, ca.attachment_url,
+      ca.filing_category, COALESCE(NULLIF(BTRIM(ca.summary), ''), ca.event_analysis->>'summary', '') AS summary
     FROM corporate_announcements ca JOIN stocks s ON s.ticker = ca.ticker
     WHERE ca.ticker = ANY($1::text[]) AND ca.filing_date >= $2::timestamptz
       AND ca.attachment_url IS NOT NULL AND COALESCE(ca.event_analysis->>'foreign_filing','false') <> 'true'

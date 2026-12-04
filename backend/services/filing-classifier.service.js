@@ -105,6 +105,7 @@ export function classifyFilingCategory(title = "", text = "", attachmentUrl = ""
     attachLower.includes("transcript") || 
     attachLower.includes("calltranscript") || 
     titleLower.includes("audio recording") ||
+    /video\s+recor(?:d)?ing/i.test(titleLower) ||
     titleLower.includes("earnings recording") ||
     attachLower.includes("audio") ||
     attachLower.includes("recording") ||
@@ -118,8 +119,10 @@ export function classifyFilingCategory(title = "", text = "", attachmentUrl = ""
     combined.includes("earnings call transcript") ||
     combined.includes("concall transcript") ||
     combined.includes("audio recording of the") ||
+    /video\s+recor(?:d)?ing\s+of\s+the/i.test(combined) ||
     combined.includes("link of audio recording") ||
     combined.includes("link for audio recording") ||
+    combined.includes("video link") ||
     combined.includes("recording of the concall") ||
     combined.includes("recording of the earnings call") ||
     combined.includes("recording of earnings call");
@@ -853,7 +856,7 @@ export function classifyFilingForWorker({
   const transcriptTextSignal = (() => {
     if (!/transcript/.test(textLower.slice(0, 6000))) return false;
     if (docText.length >= 3500 && /moderator|question[\s-]+and[\s-]+answer|q\s*&\s*a session|management\s*:|operator\s*:/.test(textLower.slice(0, 20000))) return true;
-    const m = textLower.match(/transcript\s+(?:of|for)\s+(?:the\s+)?(?:earnings|conference|con\.?\s?call|concall|q[1-4]|investor|analyst)|earnings\s+call\s+transcript|concall\s+transcript/);
+    const m = textLower.match(/transcript\s+(?:of|for)\s+(?:the\s+)?(?:(?:\d+(?:st|nd|rd|th)\s+)?(?:annual\s+general\s+meeting|agm)|earnings|conference|con\.?\s?call|concall|q[1-4]|investor|analyst)|earnings\s+call\s+transcript|concall\s+transcript/);
     if (!m) return false;
     const ctx = textLower.slice(Math.max(0, m.index - 140), m.index + m[0].length + 140);
     return !/(?:will|shall|would|to)\s+be\s+(?:made\s+)?(?:available|uploaded|hosted|published|posted|shared)|available\s+on\s+(?:the\s+)?(?:company|our|website)|in\s+due\s+course|within\s+\d+\s+(?:working\s+)?days/.test(ctx);
@@ -866,18 +869,21 @@ export function classifyFilingForWorker({
     urlLower.includes("calltranscript") ||
     transcriptTextSignal;
 
-  // 3. Audio check:
+  // 3. Audio / Video recording check:
   // Must NOT be a transcript. Must have indication of recording or media link.
   const audioCandidate =
     !isTranscript && (
       deepDiveStatus === "pending_audio" ||
       tLower.includes("audio recording") ||
+      /video\s+recor(?:d)?ing/i.test(tLower) ||
       tLower.includes("earnings recording") ||
       urlLower.includes("audio") ||
       urlLower.includes("recording") ||
       textLower.includes("audio recording of the") ||
+      /video\s+recor(?:d)?ing\s+of\s+the/i.test(textLower) ||
       textLower.includes("link of audio recording") ||
       textLower.includes("link for audio recording") ||
+      textLower.includes("video link") ||
       (tLower.includes("con. call") && textLower.includes("audio recording"))
     );
 

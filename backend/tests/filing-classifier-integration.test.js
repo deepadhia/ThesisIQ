@@ -134,6 +134,27 @@ describe('Unified Filing Classifier & Dead-Letter Invariant Tests', () => {
     expect(category).toBe("QUARTERLY_EARNINGS");
   });
 
+  test('General Updates AGM video recording filing classifies as QUARTERLY_EARNINGS and STAGE_2_AUDIO regardless of attachment filename', () => {
+    const title = "General Updates";
+    const attachmentUrl = "https://www.bseindia.com/xml-data/corpfiling/AttachLive/22222222-3333-4444-5555-666666666666.pdf";
+    const docText = `
+      SUB: VIDEO RECORDING OF THE 40TH ANNUAL GENERAL MEETING HELD ON SEPTEMBER 26, 2026
+      In this regard, you are informed that the video recording of the annual general meeting has been uploaded:
+      Video link https://issuer.example/reports/agm/company_agm_2026_720s.mp4
+    `;
+    expect(classifyFilingCategory(title, docText, attachmentUrl)).toBe("QUARTERLY_EARNINGS");
+    const res = classifyFilingForWorker({
+      title,
+      attachmentUrl,
+      docText,
+      filingCategory: "QUARTERLY_EARNINGS",
+      deepDiveStatus: "pending_audio"
+    });
+    expect(res.isAudio).toBe(true);
+    expect(res.stage).toBe("STAGE_2_AUDIO");
+    expect(res.audioUrl).toBe("https://issuer.example/reports/agm/company_agm_2026_720s.mp4");
+  });
+
   // Test 7: Telegram alert formatting renders rich concall guidance, capacity, and margins
   test('formatAnnouncementMessage renders all concall sections when audio_analysis is passed', () => {
     const msg = formatAnnouncementMessage({

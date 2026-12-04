@@ -2103,7 +2103,7 @@ async function processOneDeepDive(item, ctx) {
         throw new Error('Filing is a transcript cover or incomplete transcript; no substantive speaker turns were read');
       }
     }
-    if (!transcriptTextBudget && item.deep_dive_status === 'pending_stage1' && /presentation/i.test(String(item.title || ''))) {
+    if (!transcriptTextBudget && !transcriptLink && item.deep_dive_status === 'pending_stage1') {
       const linkedUrl = presentationPdfLinkFromCover(docText);
       if (linkedUrl) {
         const linked = await extractPdfTextDetailed(linkedUrl);

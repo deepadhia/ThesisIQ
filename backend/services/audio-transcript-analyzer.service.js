@@ -5,7 +5,7 @@ import https from "https";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { getGeminiModelNames, runLlm } from "./llm.service.js";
-import {isSubstantiveConcallTranscript} from './announcement.service.js';
+import { isSubstantiveConcallTranscript, unwrapPdfUrls } from './announcement.service.js';
 
 /** Summary-to-summary comparison cannot prove a corporate omission. */
 export function canCompareConcallSources({audioId, writtenId, audioText, writtenText}) {
@@ -68,23 +68,9 @@ function isJoiningLink(url) {
  * Extracts candidate media or webcast URLs from filing PDF text or attachment URL.
  */
 export function extractAudioUrlFromFiling(pdfText = "", attachmentUrl = "") {
-  // Reconnect URLs wrapped across line breaks in PDF layout (e.g. "https://example.com/path-\nsubpath" or "https://example.com/path/\nsubpath")
-  // The next line continues the link only when it is the rest of the link: the WHOLE line, or a piece that looks like part of a
-  // URL (it holds a dot, slash or query character). A plain word that starts a sentence ("Once registered, ...") is not a
-  // continuation: POLICYBZR's Zoom link was glued to "Once" and sent to the downloader as an "audio" URL (404).
-  const isLinkRest = (rest, after) => /^[a-zA-Z0-9_\-\.\/?&=%#]+$/.test(rest) && (/[.\/?&=%#]/.test(rest) || /^[ \t]*(?:\r?\n|$)/.test(after));
-  const unwrappedText = (pdfText || "")
-    .replace(/(https?:\/\/[^\s"'<>]+)-\r?\n([a-zA-Z0-9_\-\.\/?&=%#]+)(?=([\s\S]{0,3}))/gi, (match, p1, p2, after) => (isLinkRest(p2, after) ? `${p1}-${p2}` : match))
-    .replace(/(https?:\/\/[^\s"'<>\-]+)\r?\n([a-zA-Z0-9_\-\.\/?&=%#]+)(?=([\s\S]{0,3}))/gi, (match, p1, p2, after) => {
-      if (/\.(?:html?|pdf|php|aspx?)$/i.test(p1)) return match;
-      if (isLinkRest(p2, after) && !/^(To|From|Dear|Date|Subject|The|Ref|Yours|For|National|BSE|NSE|You|Please|Kindly|With)\b/i.test(p2)) {
-        return `${p1}${p2}`;
-      }
-      return match;
-    });
-
+  const unwrappedText = unwrapPdfUrls(pdfText || "");
   const combined = `${attachmentUrl}\n${unwrappedText}`;
-  
+
   // 1. Look for direct audio/video links
   const directMatch = combined.match(/https?:\/\/[^\s"'<>]+\.(?:mp3|mp4|m4a|wav|aac|ogg)(?:\?[^\s"'<>]*)?/i);
   if (directMatch) return directMatch[0].replace(/[.,;)\]]+$/, "");
@@ -106,12 +92,18 @@ export function extractAudioUrlFromFiling(pdfText = "", attachmentUrl = "") {
     .find((u) => !isJoiningLink(u));
   if (genericAudioMatch) return genericAudioMatch;
 
-  // 4. In explicit audio intimation notices, capture any non-exchange corporate landing URL mentioned in the letter
-  const isAudioNotice = /(?:audio recording|recording link|audio link|conference call recording|concall recording)/i.test(pdfText || "");
+  // 4. In explicit audio/video recording notices, capture any non-exchange corporate landing URL mentioned in the letter
+  // (ignoring truncated fragments where scanner OCR broke the filename onto subsequent lines).
+  const isAudioNotice = /(?:audio|video)\s+recor(?:d)?ing|(?:audio|video)\s+link|link\s+(?:of|for)\s+(?:audio|video)|recording\s+link|conference\s+call\s+recording|concall\s+recording|webcast/i.test(pdfText || "");
   if (isAudioNotice) {
     const allUrls = [...unwrappedText.matchAll(/https?:\/\/[a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,}[^\s"'<>]+/gi)]
-      .map(m => m[0].replace(/[.,;)\]]+$/, ""))
-      .filter(u => !/(?:nseindia\.com|bseindia\.com|bse\.com|w3\.org|adobe\.com)/i.test(u) && !isJoiningLink(u));
+      .map(m => ({ url: m[0].replace(/[.,;)\]]+$/, ""), end: m.index + m[0].length }))
+      .filter(({ url, end }) => {
+        if (/(?:nseindia\.com|bseindia\.com|bse\.com|w3\.org|adobe\.com)|\.pdf(?:[?#]|$)/i.test(url) || isJoiningLink(url)) return false;
+        const tail = unwrappedText.slice(end, end + 120);
+        return !/^(?:[ \t]*\r?\n[ \t]*[a-z0-9_.-]{1,30}|[ \t]+[a-z0-9_.-]{1,30}){1,8}\.(?:mp4|mp3|m4a|wav|aac|ogg|pdf)\b/i.test(tail);
+      })
+      .map(x => x.url);
     if (allUrls.length > 0) return allUrls[0];
   }
 

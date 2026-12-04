@@ -87,6 +87,29 @@ Yours faithfully,`;
       `;
       expect(extractAudioUrlFromFiling(text)).toBe("https://ir.company.com/earnings-call-audio");
     });
+
+    it("extracts video links from AGM video recording notices and handles single-slash OCR scheme typos", () => {
+      const agmVideo = `SUB: VIDEO RECORDING OF THE 40TH ANNUAL GENERAL MEETING
+        The video recording has been uploaded on the Company's website:
+        Video link https://issuer.example/reports/agm/co_engg_ltd_agm_2026_720s.mp4`;
+      expect(extractAudioUrlFromFiling(agmVideo)).toBe("https://issuer.example/reports/agm/co_engg_ltd_agm_2026_720s.mp4");
+
+      const singleSlash = "Link for recording: https:/issuer.example/reports/Investor_call_recording_08072024.mp3";
+      expect(extractAudioUrlFromFiling(singleSlash)).toBe("https://issuer.example/reports/Investor_call_recording_08072024.mp3");
+    });
+
+    it("needsCoverLinkOcr flags scanned cover letters with broken URLs, not clean links or linkless notices", async () => {
+      const { needsCoverLinkOcr } = await import("../services/announcement.service.js");
+      const brokenVideo = "SUB: VIDEO RECORDING OF THE 40TH ANNUAL GENERAL MEETING\nVideo link\n https://issuer.example/reports/agm/co\n _engg\n Itd\n agm\n 2026 720s.mp4";
+      const brokenAudio = "Sub: Audio recording of investors call\nLink for recording: https:/issuer.example/reports/Co\n Investor\n call\n recording\n 08072024.mp3";
+      const cleanVideo = "SUB: VIDEO RECORDING OF THE 40TH ANNUAL GENERAL MEETING\nVideo link https://issuer.example/reports/agm/co_engg_ltd_agm_2026_720s.mp4";
+      const linkless = "Subject: Audio recording of the earnings conference call is available on the website of the Company.";
+
+      expect(needsCoverLinkOcr(brokenVideo, { pageCount: 1 })).toBe(true);
+      expect(needsCoverLinkOcr(brokenAudio, { pageCount: 1 })).toBe(true);
+      expect(needsCoverLinkOcr(cleanVideo, { pageCount: 1 })).toBe(false);
+      expect(needsCoverLinkOcr(linkless, { pageCount: 1 })).toBe(false);
+    });
   });
 
   describe("resolveAudioMediaUrl", () => {

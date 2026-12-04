@@ -30,11 +30,75 @@ describe('which filings are read', () => {
     expect(classifyHistoryFiling({ title: 'Pendency of Litigation(s)/dispute(s)' })).toBeNull();
   });
 
+  it('classifies generic Updates/Press Release filings by attachment filename or summary without picking up governance notices', () => {
+    expect(classifyHistoryFiling({
+      title: 'Updates',
+      attachment_url: 'https://nsearchives.nseindia.com/corporate/AAA_22042025_Investor_Presentation_22042025.pdf'
+    })).toBe('DECK');
+    expect(classifyHistoryFiling({
+      title: 'Updates',
+      attachment_url: 'https://nsearchives.nseindia.com/corporate/AAA_18112025_NSEBSE_Transcript.pdf'
+    })).toBe('CALL');
+    expect(classifyHistoryFiling({
+      title: 'Updates',
+      attachment_url: 'https://nsearchives.nseindia.com/corporate/AAA_24082024_AGMTranscriptFY24.pdf'
+    })).toBe('CALL');
+    expect(classifyHistoryFiling({
+      title: 'Updates',
+      attachment_url: 'https://nsearchives.nseindia.com/corporate/AAA_30092025_BSENSEvideorecording.pdf'
+    })).toBe('CALL');
+    expect(classifyHistoryFiling({
+      title: 'Announcement under Regulation 30 (LODR)-Updates',
+      attachment_url: 'https://www.bseindia.com/xml-data/corpfiling/AttachLive/11111111-2222-3333-4444-555555555555.pdf',
+      summary: 'Investor Presentation for Q2 FY27 uploaded.'
+    })).toBe('DECK');
+    expect(classifyHistoryFiling({
+      title: 'Integrated Filing- Governance',
+      attachment_url: 'https://nsearchives.nseindia.com/corporate/AAA_10012025_Disclosure_of_Investor_Complaints.pdf'
+    })).toBeNull();
+  });
+
+  it('uses cover-letter OCR to repair broken URLs on scanned AGM/concall letters and follows the linked transcript PDF', async () => {
+    const brokenCover = 'SUB: VIDEO RECORING OF THE 39TH ANNUAL GENERAL MEETING\n' +
+      'The video recording and transcript of the AGM shall also be uploaded on the website:\n' +
+      'Video link https://issuer.example/reports/agm/co_engi\n Itd\n agm\n call\n 2025\n 240.mp4\n' +
+      'Transcript https://issuer.example/reports/agm/co\n engi\n Itd\n agm\n transcript\n 2025.pdf';
+    const repairedCover = 'SUB: VIDEO RECORDING OF THE 39TH ANNUAL GENERAL MEETING\n' +
+      'Video link https://issuer.example/reports/agm/co_eng_ltd_agm_call_2025_240.mp4\n' +
+      'Transcript https://issuer.example/reports/agm/co_eng_ltd_agm_transcript_2025.pdf';
+    const transcriptUrl = 'https://issuer.example/reports/agm/co_eng_ltd_agm_transcript_2025.pdf';
+    const source = doc({
+      title: 'Updates',
+      attachment_url: 'https://exchange.example/BSENSEvideorecording.pdf'
+    });
+    const extract = vi.fn(async (url) => url === source.attachment_url ? brokenCover : transcript);
+    const extractDetailed = vi.fn(async () => ({ text: repairedCover, ocrUsed: true, reason: null }));
+    const callLlm = vi.fn(async () => JSON.stringify({ claims: [] }));
+
+    const deferred = await readHistoryDocument(source, {
+      extract, extractDetailed, ocrQuarters: true, ocrFullYear: false, callLlm,
+    });
+    expect(deferred).toMatchObject({ status: 'INCOMPLETE', ocrWanted: true });
+    expect(extractDetailed).not.toHaveBeenCalled();
+    expect(callLlm).not.toHaveBeenCalled();
+
+    const res = await readHistoryDocument(source, { extract, extractDetailed, ocrUnreadableCall: true, callLlm });
+    expect(extractDetailed).toHaveBeenCalledWith(source.attachment_url, expect.objectContaining({ forceOcr: true, ocrMode: 'cover' }));
+    expect(extract).toHaveBeenCalledWith(transcriptUrl, { allowOcr: false });
+    expect(res.sourceUrl).toBe(transcriptUrl);
+    expect(res.skipReason).not.toBe('AUDIO_RECORDING_NOTICE');
+  });
+
   it('does not queue NSE notices without an attachment, even when the title mentions results', () => {
     const title = 'Clarification - Financial Results';
     expect(classifyHistoryFiling({ title, attachment_url: 'https://nsearchives.nseindia.com/corporate/-' })).toBeNull();
     expect(classifyHistoryFiling({ title, attachment_url: 'https://nsearchives.nseindia.in/corporate/-?ref=history' })).toBeNull();
     expect(classifyHistoryFiling({ title, attachment_url: 'https://nsearchives.nseindia.com/corporate/clarification.pdf' })).toBe('RESULTS');
+  });
+
+  it('keeps a dual-source notice eligible for its written transcript', () => {
+    expect(classifyHistoryFiling({ title: 'Transcript and video recording of AGM', attachment_url: 'https://exchange.example/opaque.pdf' })).toBe('CALL');
+    expect(classifyHistoryFiling({ title: 'Video recording of AGM', attachment_url: 'https://exchange.example/opaque.pdf' })).toBeNull();
   });
 
   it('an invitation is skipped without any AI call; a twin copy is a DUPLICATE; an image-only PDF is UNREADABLE', async () => {

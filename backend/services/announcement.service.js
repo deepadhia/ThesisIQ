@@ -122,8 +122,11 @@ export function getConcallType(title, rawText = "", attachmentUrl = "") {
     combined.includes("conference call") ||
     combined.includes("earnings call") ||
     combined.includes("audio recording") ||
+    /video\s+recor(?:d)?ing/i.test(combined) ||
     combined.includes("audio link") ||
+    combined.includes("video link") ||
     combined.includes("link of audio") ||
+    combined.includes("link of video") ||
     combined.includes("recording of") ||
     combined.includes("webcast");
 
@@ -133,15 +136,18 @@ export function getConcallType(title, rawText = "", attachmentUrl = "") {
   }
 
   // A call invitation routinely says "the audio recording and transcript will be available on our website".
-  // That is NOT a transcript. Body-only detection requires a full-length document that reads like a call.
+  // That is NOT a transcript. Body-only detection requires a full-length document that reads like a call,
+  // or a cover letter that already contains a concrete transcript PDF link.
+  const coverTranscriptLink = transcriptPdfLinkFromCover(rawText);
   const bodyLooksLikeTranscript = (() => {
     if (!body.includes("transcript")) return false;
+    if (coverTranscriptLink) return true;
     // (a) a full-length document that reads like a call
     if (body.length >= 3500 && /moderator|question[\s-]+and[\s-]+answer|q\s*&\s*a session|management\s*:|operator\s*:/.test(body.slice(0, 20000))) {
       return true;
     }
-    // (b) an explicit "Transcript of the <earnings/conference call>" statement that is not future-tense boilerplate
-    const m = body.match(/transcript\s+(?:of|for)\s+(?:the\s+)?(?:earnings|conference|con\.?\s?call|concall|q[1-4]|investor|analyst)/);
+    // (b) an explicit "Transcript of the <earnings/conference call/AGM>" statement that is not future-tense boilerplate
+    const m = body.match(/transcript\s+(?:of|for)\s+(?:the\s+)?(?:(?:\d+(?:st|nd|rd|th)\s+)?(?:annual\s+general\s+meeting|agm)|earnings|conference|con\.?\s?call|concall|q[1-4]|investor|analyst)/);
     if (!m) return false;
     const ctx = body.slice(Math.max(0, m.index - 140), m.index + m[0].length + 140);
     const futureTense = /(?:will|shall|would|to)\s+be\s+(?:made\s+)?(?:available|uploaded|hosted|published|posted|shared)|available\s+on\s+(?:the\s+)?(?:company|our|website)|in\s+due\s+course|within\s+\d+\s+(?:working\s+)?days/.test(ctx);
@@ -183,19 +189,22 @@ export function getConcallType(title, rawText = "", attachmentUrl = "") {
     return "transcript";
   }
 
-  // 2. Check for Audio Recording / Audio Link (indicates concall or AGM is completed)
+  // 2. Check for Audio / Video Recording / Webcast Link (indicates concall or AGM is completed)
   const isAudioTitleOrAttach =
     t.includes("audio recording") ||
+    /video\s+recor(?:d)?ing/i.test(t) ||
     t.includes("audio link") ||
+    t.includes("video link") ||
     t.includes("link of audio") ||
+    t.includes("link of video") ||
     t.includes("recording of") ||
     t.includes("webcast") ||
     attach.includes("audio") ||
     attach.includes("recording");
 
   const bodyLooksLikeFutureAudio = (() => {
-    if (!body.includes("audio") && !body.includes("recording") && !body.includes("webcast")) return false;
-    const m = body.match(/(?:audio\s+recording|recording|audio\s+link|transcript\s+and\s+audio|audio\s+and\s+transcript)/i);
+    if (!body.includes("audio") && !body.includes("video") && !body.includes("recording") && !body.includes("recoring") && !body.includes("webcast")) return false;
+    const m = body.match(/(?:(?:audio|video)\s+recor(?:d)?ing|recording|(?:audio|video)\s+link|transcript\s+and\s+audio|audio\s+and\s+transcript)/i);
     if (!m) return false;
     const ctx = body.slice(Math.max(0, m.index - 140), m.index + m[0].length + 140);
     return /(?:will|shall|would|to)\s+be\s+(?:made\s+)?(?:available|uploaded|hosted|published|posted|shared)|available\s+on\s+(?:the\s+)?(?:company|our|website)|in\s+due\s+course|within\s+\d+\s+(?:working\s+)?days/i.test(ctx);
@@ -205,8 +214,11 @@ export function getConcallType(title, rawText = "", attachmentUrl = "") {
 
   const hasAudioRelease = (isAudioTitleOrAttach || (
     (combined.includes("audio recording") ||
+     /video\s+recor(?:d)?ing/i.test(combined) ||
      combined.includes("audio link") ||
+     combined.includes("video link") ||
      combined.includes("link of audio") ||
+     combined.includes("link of video") ||
      combined.includes("recording of") ||
      combined.includes("webcast")) && !bodyLooksLikeFutureAudio && !isIntimationTitle
   ));
@@ -2012,14 +2024,62 @@ export function isSubstantiveConcallTranscript(text) {
   return body.length >= 2500 && (body.match(/^[A-Z][A-Za-z .()&'-]{2,90}:\s+\S/gm) || []).length >= 3;
 }
 
+/**
+ * Reconnects URLs wrapped across line breaks in PDF text and repairs OCR single-slash schemes (`https:/host/...`).
+ * Preserves sentence boundaries (e.g. POLICYBZR Zoom link + "Once registered...") cleanly.
+ */
+export function unwrapPdfUrls(text = "") {
+  const isLinkRest = (rest, after) => /^[a-zA-Z0-9_\-\.\/?&=%#]+$/.test(rest) && (/[.\/?&=%#]/.test(rest) || /^[ \t]*(?:\r?\n|$)/.test(after));
+  let out = String(text || "").replace(/\b(https?):\/(?=[a-z0-9-]+\.[a-z]{2,}\/)/gi, "$1://");
+  for (let pass = 0; pass < 3; pass++) {
+    const next = out
+      .replace(/(https?:\/\/[^\s"'<>]+)-\r?\n([a-zA-Z0-9_\-\.\/?&=%#]+)(?=([\s\S]{0,3}))/gi, (match, p1, p2, after) => (isLinkRest(p2, after) ? `${p1}-${p2}` : match))
+      .replace(/(https?:\/\/[^\s"'<>]+(?<!-))\r?\n([a-zA-Z0-9_\-\.\/?&=%#]+)(?=([\s\S]{0,3}))/gi, (match, p1, p2, after) => {
+        if (/\.(?:html?|pdf|php|aspx?)$/i.test(p1)) return match;
+        if (isLinkRest(p2, after) && !/^(To|From|Dear|Date|Subject|The|Ref|Yours|For|National|BSE|NSE|You|Please|Kindly|With)\b/i.test(p2)) {
+          return `${p1}${p2}`;
+        }
+        return match;
+      });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+/** Detect short scanned cover letters whose target link was mangled across spaces/newlines or omitted by a bad text layer. */
+export function needsCoverLinkOcr(text, { pageCount = 1 } = {}) {
+  const raw = String(text || "");
+  if (pageCount > 3 || !raw.trim() || raw.length >= 4000 || isSubstantiveConcallTranscript(raw)) return false;
+  const mentionsTarget = /transcript|(?:investor|earnings|results|corporate)\s+presentation|(?:audio|video)\s+recor(?:d)?ing|(?:video|audio)\s+link|webcast/i.test(raw);
+  if (!mentionsTarget) return false;
+  const unwrapped = unwrapPdfUrls(raw);
+  // A scanned URL broken across lines/spaces leaves a scheme prefix followed (in the same block) by space/newline tokens ending in .pdf/.mp4/.mp3
+  const hasBrokenUrlFragment = /https?:\/+(?![^\s]*\.(?:pdf|mp3|mp4|m4a|wav|aac|ogg|html?)\b)[^\r\n]{1,120}(?:[ \t]*\r?\n[ \t]*[a-z0-9_.-]{1,30}|[ \t]+[a-z0-9_.-]{1,30}){1,8}\.(?:pdf|mp4|mp3|m4a|wav|aac|ogg)\b/i.test(raw);
+  if (hasBrokenUrlFragment) return true;
+  if (!/https?:\/+/i.test(raw)) return false;
+  // A transcript/deck cover that prints a URL yet could not extract any PDF link (and not only a bare exchange link) also needs OCR.
+  if (/transcript/i.test(raw) && !transcriptPdfLinkFromCover(unwrapped) && /transcript[^\n]{0,80}https?:\/\//i.test(unwrapped)) return true;
+  if (/(?:investor|earnings|results|corporate)\s+presentation/i.test(raw) && !presentationPdfLinkFromCover(unwrapped) && /presentation[^\n]{0,80}https?:\/\//i.test(unwrapped)) return true;
+  return false;
+}
+
 export function transcriptPdfLinkFromCover(text) {
-  const body = String(text || '');
-  if (body.length > 4000 || isSubstantiveConcallTranscript(body) || !/transcript/i.test(body) || !/\blink\b|website/i.test(body)) return null;
+  const raw = String(text || '');
+  if (raw.length > 4000 || isSubstantiveConcallTranscript(raw) || !/transcript/i.test(raw) ||
+      (!/\blink\b|website|\bavailable\b|\buploaded\b/i.test(raw) && !/transcript\s*:?\s*https?:\/\//i.test(raw))) return null;
+  const body = unwrapPdfUrls(raw);
   for (const match of body.matchAll(/https?:\/\/[^\s<>"']+?\.pdf(?:\?[^\s<>"']*)?/gi)) {
     try {
       const url = new URL(match[0]);
       const host = url.hostname.toLowerCase();
-      if (url.protocol === 'https:' && !/^(?:localhost|\d+\.\d+\.\d+\.\d+)$/.test(host) && !host.endsWith('.local')) return url.href;
+      const prefix = body.slice(Math.max(0, match.index - 160), match.index);
+      const labelled = /\btranscript(?:\s+pdf)?(?:\s+link)?\s*:?\s*$/i.test(prefix) ||
+        /\b(?:link\s+(?:of|to|for)(?:\s+accessing)?\s+(?:the\s+)?transcript|transcript\s+is\s+available)\b[^\r\n.!?]{0,85}:?\s*$/i.test(prefix);
+      const future = /\btranscript\b[^.!?\r\n]{0,90}\b(?:will|shall|would|to)\s+be\s+(?:available|uploaded|posted|published|shared|made available)\b/i.test(body);
+      const namedTranscript = /transcript/i.test(url.pathname) && !future;
+      if ((labelled || namedTranscript) && url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+          !/^(?:localhost|\d+\.\d+\.\d+\.\d+|\[.*\])$/.test(host) && !host.endsWith('.local')) return url.href;
     } catch { /* Ignore a malformed printed URL. */ }
   }
   return null;
@@ -2027,9 +2087,10 @@ export function transcriptPdfLinkFromCover(text) {
 
 /** A filing may be only a letter pointing at the actual presentation PDF. */
 export function presentationPdfLinkFromCover(text) {
-  const body = String(text || '');
-  if (body.length > 4000 || !/(?:investor|earnings|results|corporate)\s+presentation/i.test(body) ||
-      !/\blink\b|\bwebsite\b|\bavailable\b/i.test(body)) return null;
+  const raw = String(text || '');
+  if (raw.length > 4000 || !/(?:investor|earnings|results|corporate)\s+presentation/i.test(raw) ||
+      (!/\blink\b|\bwebsite\b|\bavailable\b|\buploaded\b/i.test(raw) && !/presentation\s*:?\s*https?:\/\//i.test(raw))) return null;
+  const body = unwrapPdfUrls(raw);
   for (const match of body.matchAll(/https?:\/\/[^\s<>"']+?\.pdf(?:\?[^\s<>"']*)?/gi)) {
     try {
       const url = new URL(match[0]);
@@ -2129,7 +2190,7 @@ export async function withPdfParser(bytes, read) {
  *   with Gemini vision even when a text layer exists; acceptOcr: a transcription is only taken when this returns true
  * @returns {Promise<{text: string, reason: null|"FETCH_FAILED"|"NO_TEXT"|"OCR_UNAVAILABLE", detail: string, ocrUsed: boolean}>}
  */
-export async function extractPdfTextDetailed(url, { forceOcr = false, acceptOcr = null, allowOcr = true, maxTextChars = null } = {}) {
+export async function extractPdfTextDetailed(url, { forceOcr = false, ocrMode = "auto", acceptOcr = null, allowOcr = true, maxTextChars = null } = {}) {
   let downloadUrl = url;
   if (downloadUrl.includes("drive.google.com/file/d/")) {
     const match = downloadUrl.match(/\/file\/d\/([^\/]+)/);
@@ -2178,14 +2239,26 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, acceptOcr 
       let pageList = [];
       let textTruncated = false;
       try {
-        const data = await withPdfParser(uint8, parser => parser.getText());
+        const { data, info } = await withPdfParser(uint8, async parser => {
+          const parsed = await parser.getText();
+          const pageInfo = Array.isArray(parsed?.pages) && parsed.pages.length > 0 && parsed.pages.length <= 5 &&
+              typeof parser.getInfo === 'function'
+            ? await parser.getInfo({ parsePageInfo: true }).catch(() => null)
+            : null;
+          return { data: parsed, info: pageInfo };
+        });
         if (data && data.text) {
           pageList = Array.isArray(data.pages) ? data.pages : [];
-          const normalised = data.text
+          let normalised = data.text
             .replace(/[^\S\r\n]+/g, ' ')
             .replace(/\r\n/g, '\n')
             .replace(/\n{3,}/g, '\n\n')
             .trim();
+          const hyperlinkUrls = [...new Set((info?.pages || []).flatMap(p => (p?.links || []).map(l => String(l?.url || '').trim())))]
+            .filter(href => /^https?:\/\//i.test(href) && !/(?:nseindia\.com|bseindia\.com|w3\.org|adobe\.com)/i.test(href) && !normalised.includes(href));
+          if (hyperlinkUrls.length && normalised.length <= 6000) {
+            normalised = `${normalised}\n\n[embedded links]\n${hyperlinkUrls.join('\n')}`.trim();
+          }
           // A long combined filing (letter + press release + deck + statements) is capped, but the statement pages are kept:
           // POLICYBZR's statements start at character 91,000 of a 143-page file, past the old 60,000-character cut.
           // A call transcript is NOT a combined filing: its Q&A is the second half, and a 60,000-character cut lost it (POLICYBZR's
@@ -2288,10 +2361,13 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, acceptOcr 
         return { text: joined, reason: null, detail: '', ocrUsed: true, ocrAttempted: true, textTruncated };
       }
 
+      const isCoverOcr = ocrMode === "cover" || (!forceOcr && needsCoverLinkOcr(cleanText, { pageCount: pageList.length || 1 }));
+      const runStatementTargetedOcr = forceOcr || !isCoverOcr;
+
       // Statement pages whose text layer is garbled (a scan with broken labels): re-read ONLY those few pages by vision, not the
       // whole filing (143 pages of POLICYBZR never fitted the OCR budget). Any failure here keeps the text as it is.
       let targetedOcrAttempted = false;
-      if (activeGeminiKey && pageList.length) {
+      if (runStatementTargetedOcr && activeGeminiKey && pageList.length) {
         let stmtPages = findStatementPages(pageList, 3);
         // An image-only results packet can have blank text on every statement page. Find ruled tables in a bounded
         // low-resolution scan before spending the OCR budget on the entire PDF.
@@ -2337,17 +2413,18 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, acceptOcr 
         }
       }
 
-      if (forceOcr && !activeGeminiKey) {
+      if ((forceOcr || isCoverOcr) && !activeGeminiKey) {
         console.warn(`[PDF OCR] Vision OCR requested but GEMINI_API_KEY is not configured; keeping the embedded text layer.`);
       }
-      if (!targetedOcrAttempted && (forceOcr || cleanText.length < 100 || mixedUnreadable) && activeGeminiKey) {
+      if (!targetedOcrAttempted && (forceOcr || isCoverOcr || cleanText.length < 100 || mixedUnreadable) && activeGeminiKey) {
         try {
-          console.log(`[PDF OCR] ${forceOcr ? "Forced re-read of" : "Native parse yielded"} ${cleanText.length} chars. Invoking Gemini Multimodal Document OCR...`);
+          console.log(`[PDF OCR] ${forceOcr || isCoverOcr ? (isCoverOcr ? "Cover-link OCR re-read of" : "Forced re-read of") : "Native parse yielded"} ${cleanText.length} chars. Invoking Gemini Multimodal Document OCR...`);
           // `bytes` (the download buffer), NOT `uint8`: pdf.js takes ownership of the array it parses and leaves it empty.
           ocrAttempted = true;
+          const statementsOnly = Boolean(forceOcr && !isCoverOcr);
           const ocrText = await ocrPdfWithGemini(bytes, activeGeminiKey, {
-            statementsOnly: forceOcr,
-            accept: (t) => isOcrUnitConsistent(cleanText, t) && (!acceptOcr || acceptOcr(t))
+            statementsOnly,
+            accept: (t) => (statementsOnly ? isOcrUnitConsistent(cleanText, t) : hasSubstantivePdfText(t)) && (!acceptOcr || acceptOcr(t))
           });
           if (ocrText && hasSubstantivePdfText(ocrText)) {
             ocrUsed = true;

@@ -1,15 +1,25 @@
 import {describe, expect, it} from 'vitest';
-import {transcriptPdfLinkFromCover, presentationPdfLinkFromCover, isSubstantiveConcallTranscript} from '../services/announcement.service.js';
+import {getConcallType, transcriptPdfLinkFromCover, presentationPdfLinkFromCover, isSubstantiveConcallTranscript} from '../services/announcement.service.js';
 import {canCompareConcallSources} from '../services/audio-transcript-analyzer.service.js';
 
 const cover = `Sub: Transcript of the Conference Call held on November 06, 2026\nPlease find the link of the transcript on the Company's website:\nhttps://www.example-company.com/reports/q2-transcript.pdf\nThanking you, Company Secretary`;
 const transcript = `Moderator: Welcome to the results call.\n${'Analyst: What changed in guidance?\nManagement: The published target remains in force.\n'.repeat(100)}`;
 
 describe('concall source integrity', () => {
-  it('resolves a public HTTPS PDF linked from a cover letter, but not ordinary prose or private URLs', () => {
+  it('resolves a public HTTPS PDF linked from a cover letter, including line-wrapped URLs and AGM video+transcript covers', () => {
     expect(transcriptPdfLinkFromCover(cover)).toBe('https://www.example-company.com/reports/q2-transcript.pdf');
     expect(transcriptPdfLinkFromCover(transcript)).toBeNull();
     expect(transcriptPdfLinkFromCover(cover.replace('www.example-company.com', 'localhost'))).toBeNull();
+    const wrapped = 'Sub: Transcript of the Conference Call.\nLink: https://www.example-company.com/reports/\nq2-transcript.pdf\nThank you.';
+    expect(transcriptPdfLinkFromCover(wrapped)).toBe('https://www.example-company.com/reports/q2-transcript.pdf');
+    const agmDual = 'SUB: VIDEO RECORDING OF THE 39TH ANNUAL GENERAL MEETING\nVideo link https://www.example-company.com/agm.mp4\nTranscript https://www.example-company.com/agm-transcript.pdf';
+    expect(transcriptPdfLinkFromCover(agmDual)).toBe('https://www.example-company.com/agm-transcript.pdf');
+  });
+  it('keeps a call invitation with a deck link out of the transcript queue', () => {
+    const invitation = 'Earnings conference call scheduled for January 12 to discuss financial results. The transcript will be uploaded on our website after the call. Investor presentation link: https://issuer.example/releases/investor-deck.pdf';
+    expect(transcriptPdfLinkFromCover(invitation)).toBeNull();
+    expect(getConcallType('Earnings conference call invitation', invitation)).toBe('scheduled');
+    expect(transcriptPdfLinkFromCover('The written transcript is available. Transcript: https://issuer.example/releases/opaque-id.pdf')).toBe('https://issuer.example/releases/opaque-id.pdf');
   });
   it('a covering letter is not substantive call content', () => {
     expect(isSubstantiveConcallTranscript(cover)).toBe(false);
