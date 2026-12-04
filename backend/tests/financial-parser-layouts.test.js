@@ -17,6 +17,40 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const doc = (name) => fs.readFileSync(path.resolve(here, `fixtures/real-layouts/${name}.txt`), 'utf8');
 const { parseRow } = __testing;
 
+describe('operating revenue disclosed on two lines', () => {
+  const statement = `
+Statement of consolidated financial results for the quarter ended June 30, 2026
+All amounts in Rs. Crores
+Particulars | Quarter Ended 30-06-2026 | Quarter Ended 31-03-2026 | Quarter Ended 30-06-2025 | Year Ended 31-03-2026
+I Revenue from operations | 1,702.45 | 1,831.48 | 1,637.06 | 6,779.98
+II Other operating revenue | 33.58 | 32.01 | 22.78 | 100.16
+III Other income | 16.63 | 10.91 | 11.40 | 49.07
+IV Total income (I+II+III) | 1,752.66 | 1,874.40 | 1,671.24 | 6,929.21
+Finance costs | 55.72 | 54.05 | 49.55 | 218.68
+Depreciation & amortisation | 19.49 | 19.59 | 14.62 | 66.37
+Profit before tax | 144.01 | 143.82 | 146.83 | 566.96
+Profit for the period | 107.88 | 96.82 | 105.19 | 403.92
+Profit for the period attributable to:
+Owners of the company | 107.88 | 96.82 | 105.19 | 403.92
+`;
+  it('includes separately reported operating revenue and excludes other income', () => {
+    const result = extractDeterministicFinancials(statement);
+    expect(result).toMatchObject({ revenue: 1736.03, patAttributable: 107.88, quarterEnded: '2026-06-30' });
+    expect(result.revenueYoYGrowthPct).toBeCloseTo((1736.03 / 1659.84 - 1) * 100, 1);
+  });
+
+  it('does not count an operating revenue breakdown twice', () => {
+    const result = extractDeterministicFinancials(statement.replace(
+      '1,702.45 | 1,831.48 | 1,637.06 | 6,779.98', '1,736.03 | 1,863.49 | 1,659.84 | 6,880.14',
+    ));
+    expect(result?.revenue).toBe(1736.03);
+  });
+
+  it('retains the filed revenue row when the additional line does not reconcile', () => {
+    expect(extractDeterministicFinancials(statement.replace('33.58 | 32.01', '38.58 | 32.01'))?.revenue).toBe(1702.45);
+  });
+});
+
 describe('row tokenizer: repairs the text-layer damage seen in real filings', () => {
   it('strips table characters glued to numbers and restores a dropped decimal when every sibling has one', () => {
     const r = parseRow('Revenue from operations. 786.91| 860,13} 852.20| 1,647.04) 1,702.98 348137', 6);

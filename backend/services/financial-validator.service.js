@@ -83,7 +83,9 @@ const EXC_ROW = /exceptional\s+(?:item|gain|loss|income|expense)s?/i;
 // not "other comprehensive income", not "total income".
 const OTHER_INCOME_ROW = /^\W*(?:[ivx]+\.?\s+|\d+\.?\s+|[a-z]\)\s+)?(?:\S{1,3}\s+)?o\s?t\s?[a-z0-9]{0,3}\s?e\s?r\s+i\s?n\s?c\s?o\s?m\s?e\b(?!\s+(?:tax|for|attrib))/i;
 const OTHER_INCOME_EXCLUDE = /operating|comprehensive|total|before|expense/i;
+const OTHER_OPERATING_REVENUE_ROW = /^\W*(?:[ivx]+\.?\s+|\d+\.?\s+|[a-z]\)\s+)?other\s+operating\s+(?:revenue|income)\b/i;
 const OWNERS_ROW = /(?:owners|ownets|equity\s+holders|shareholders)\s+of\s+the|owners\s+of\s+[a-z]/i;
+const incomeIdentityTolerance = total => Math.max(0.0001 * total, 0.03);
 
 const SEGMENT_EXCLUDE_LABEL = /total|less|inter|unallocable|unallocated|eliminat|capital\s+employed|assets|liabilit|tax|interest|finance|other\s+income|profit|net\b|exceptional|depreciation|expenses?|income\b|revenue\s+from\s+operations|segment\s+(?:results?|revenue|information)/i;
 
@@ -619,11 +621,25 @@ function locateBlocks(lines, declaredUnit = null) {
     const otherIncomeUsed = otherIncome && (!totalIncome || otherIncome.idx < totalIncome.idx);
     const otherIncomeKept = otherIncomeUsed ? inScale(otherIncome.row) : null;
 
+    const otherOperating = findRow(OTHER_OPERATING_REVENUE_ROW, { startFrom: idx + 1, endBefore: idx + 2 });
+    const hasSeparateOperatingRow = Boolean(otherOperating && otherIncome?.idx === idx + 2 && totalIncome?.idx === idx + 3);
+    // Add the operating line only if it reconciles to total income and the base revenue alone does not.
+    const reconciledOperatingRevenue = hasSeparateOperatingRow ? revRowFixed.values.map((base, column) => {
+      const extra = otherOperating.row.values[column];
+      const nonOperating = otherIncomeKept?.[column];
+      const total = totalIncome.row.values[column];
+      if ([base, extra, nonOperating, total].some(value => !Number.isFinite(value))) return null;
+      const tolerance = incomeIdentityTolerance(total);
+      if (Math.abs(base + nonOperating - total) <= tolerance) return base;
+      return Math.abs(base + extra + nonOperating - total) <= tolerance ? base + extra : null;
+    }) : null;
+    const operatingRevenue = Number.isFinite(reconciledOperatingRevenue?.[0]) ? reconciledOperatingRevenue : revRowFixed.values;
+
     const isFull = Boolean(dep || fin) && Boolean(pat || pbt);
     blocks.push({
       anchorIdx: idx,
       cols,
-      revenue: revRowFixed.values,
+      revenue: operatingRevenue,
       totalIncome: totalIncome?.row.values || null,
       pbt: inScale(pbt?.row),
       pbtBefore: inScale(pbtBefore?.row),
@@ -634,9 +650,9 @@ function locateBlocks(lines, declaredUnit = null) {
       otherIncome: otherIncomeKept,
       misread: { fin: misread(fin, finKept), dep: misread(dep, depKept), otherIncome: otherIncomeUsed ? misread(otherIncome, otherIncomeKept) : null },
       associate: associate ? inScale(associate.row) : null,
-      // revenue, other income and total income on consecutive lines: only then is "revenue + other income = total income" a fact
-      // (another income line between them, e.g. "other operating revenue", makes the sum differ legitimately).
-      incomeRowsConsecutive: Boolean(otherIncome && totalIncome && otherIncome.idx === idx + 1 && totalIncome.idx === otherIncome.idx + 1),
+      // Validate the income identity when all of its rows are adjacent and recognized.
+      incomeRowsConsecutive: operatingRevenue === reconciledOperatingRevenue ||
+        Boolean(otherIncome && totalIncome && otherIncome.idx === idx + 1 && totalIncome.idx === idx + 2),
       exc: exc?.row || null,
       isFull,
       hasStatement: Boolean(pbt || pat),
@@ -917,7 +933,7 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
     // text ("total income 6", a stray note number), so it proves nothing about the revenue cell. Unknown, not a failure.
     if (t < r * 0.999 || t > r * 1.5) return null;
     // Printed rows round at cell precision. A 1.5% allowance let ordinary digit errors pass as verified.
-    const tol = Math.max(0.0001 * t, 0.03);
+    const tol = incomeIdentityTolerance(t);
     if (Math.abs(r + o - t) <= tol) return true;
     // If other income lost a decimal point in the PDF text layer (e.g. 14449 instead of 144.49),
     // check if scaling it by 0.01 satisfies the fundamental identity:
