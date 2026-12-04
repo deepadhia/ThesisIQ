@@ -15,6 +15,7 @@ import { detectDocumentUnit, extractDeterministicFinancials, quarterEndBefore } 
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
 import { discoverManagementGuidanceCandidates } from './management-guidance-discovery.service.js';
 import { archiveTranscriptPageFromCover, resolveIssuerTranscriptArchive } from './issuer-transcript-archive.service.js';
+import { postgresOcrStore } from './ocr-quota.service.js';
 
 // .2: full-year (March-quarter) results re-read with page OCR when the text layer fails; only those rows are re-read (see `due`)
 // .3: every quarter's results statement may be OCR'd (bounded per run), and the parser builds cumulative EBITDA on PBT before
@@ -179,6 +180,17 @@ export async function ensureBackfillJobs(database, { tickers = null } = {}) {
   return rowCount;
 }
 
+/** Remember a confirmed text-layer failure without completing the filing or spending an attempt. */
+async function rememberHistoryOcrNeeded(database, doc) {
+  await database.query(`INSERT INTO public.guidance_history_documents AS h
+    (stock_id, ticker, announcement_id, doc_kind, filing_date, title, source_url, status, skip_reason, extractor_version)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING','OCR_REQUIRED',$8)
+    ON CONFLICT (announcement_id, doc_kind) DO UPDATE SET skip_reason=EXCLUDED.skip_reason, updated_at=now()
+    WHERE h.source_url=EXCLUDED.source_url AND h.extractor_version=EXCLUDED.extractor_version
+      AND h.status IN ('PENDING','INCOMPLETE','FAILED') AND h.skip_reason IS DISTINCT FROM EXCLUDED.skip_reason`,
+  [doc.stock_id, doc.ticker, doc.id, doc.doc_kind, doc.filing_date, doc.title, doc.attachment_url, EXTRACTOR_VERSION]);
+}
+
 /**
  * Sync an unchecked fiscal history window and record the date and depth of the completed sweep.
  * Process at most maxSyncs shares per run. Recovered announcements are stored as historical.
@@ -231,7 +243,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const list = tickers?.length ? tickers : (await database.query(`SELECT j.ticker FROM guidance_backfill_jobs j JOIN stocks s ON s.id = j.stock_id
       WHERE s.category IN ('Core','Watchlist') AND j.filings_ingested_at IS NOT NULL ORDER BY j.ticker`)).rows.map(r => r.ticker);
   const filings = await listHistoryFilings(database, { tickers: list });
-  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count
+  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url
     FROM guidance_history_documents WHERE ticker = ANY($1::text[])`, [list]);
   const state = new Map(done.map(r => [`${r.announcement_id}|${r.doc_kind}`, r]));
   const due = filings.filter(f => {
@@ -260,13 +272,32 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const results = due.filter(f => f.doc_kind === 'RESULTS');
   const ordered = [...results.filter(isFullYear), ...results.filter(f => !isFullYear(f)), ...due.filter(f => f.doc_kind !== 'RESULTS')];
   const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, ocrDocs: 0, waitingForOcr: 0,
-    ocrDeferrals: {}, byStatus: {}, stoppedBy: null };
+    ocrDeferrals: {}, knownOcrWaits: 0, byStatus: {}, stoppedBy: null };
   let ocrAllowed = true;
+  if (apply && allowOcr && results.length) {
+    try {
+      const quota = await postgresOcrStore(database).get();
+      if (Number(quota.until) > Date.now()) {
+        ocrAllowed = false;
+        log('[GUIDANCE HISTORY] Gemini OCR is already cooling down');
+      }
+    } catch (err) {
+      log('[GUIDANCE HISTORY] Could not read OCR cooldown: ' + err.message);
+    }
+  }
   const finishedThisRun = [];
   for (const doc of ordered) {
     if (deadline && Date.now() >= deadline) { summary.stoppedBy = 'DEADLINE'; break; }
     if (doc.doc_kind !== 'RESULTS' && summary.llmDocs >= maxLlmDocs) { summary.stoppedBy = 'LLM_BUDGET'; break; }
     if (!apply) { summary.byStatus.WOULD_READ = (summary.byStatus.WOULD_READ || 0) + 1; continue; }
+    const previous = state.get(`${doc.id}|${doc.doc_kind}`);
+    const knownOcr = doc.doc_kind === 'RESULTS' && previous?.skip_reason === 'OCR_REQUIRED' &&
+      previous.source_url === doc.attachment_url && previous.extractor_version === EXTRACTOR_VERSION;
+    if (knownOcr && (!allowOcr || !ocrAllowed || (!isFullYear(doc) && summary.ocrDocs >= maxOcrDocs))) {
+      summary.waitingForOcr++;
+      summary.knownOcrWaits++;
+      continue;
+    }
     let result;
     try {
       result = await readHistoryDocument(doc, { extract, extractDetailed, ocrFullYear: allowOcr && ocrAllowed,
@@ -277,12 +308,19 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
       result = { stockId: doc.stock_id, ticker: doc.ticker, announcementId: doc.id, docKind: doc.doc_kind, filingDate: doc.filing_date, title: doc.title,
         sourceUrl: doc.attachment_url, extractorVersion: EXTRACTOR_VERSION, status: 'FAILED', lastError: err.message };
     }
-    if (result.ocrWanted) { summary.waitingForOcr++; continue; }   // left due: OCR'd by a later run, never stored as final
+    if (result.ocrWanted) {
+      summary.waitingForOcr++;
+      if (allowOcr && !ocrAllowed) await rememberHistoryOcrNeeded(database, doc);
+      continue;
+    }
     if (result.ocrUsed && !isFullYear(doc)) summary.ocrDocs++;
     if (result.ocrReason) {
       const sharedPause = ['OCR_RATE_LIMITED', 'OCR_BUSY'].includes(result.ocrReason);
       summary.ocrDeferrals[result.ocrReason] = (summary.ocrDeferrals[result.ocrReason] || 0) + 1;
-      if (sharedPause) ocrAllowed = false;
+      if (sharedPause) {
+        ocrAllowed = false;
+        if (doc.doc_kind === 'RESULTS' && !knownOcr) await rememberHistoryOcrNeeded(database, doc);
+      }
       // The quota gate manages shared cooldown; partially read pages are cached. Neither consumed a filing retry.
       if (sharedPause || result.ocrReason === 'OCR_PARTIAL') {
         summary.waitingForOcr++;

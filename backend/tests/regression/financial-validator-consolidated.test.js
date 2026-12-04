@@ -1,7 +1,60 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { extractDeterministicFinancials } from '../../services/financial-validator.service.js';
 
 describe('Financial Validator: Consolidated-First & Stress Invariant Suite', () => {
+
+  const fixtureDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../fixtures');
+  const parseOcrFixture = (name) => extractDeterministicFinancials(
+    readFileSync(resolve(fixtureDirectory, `${name}-q2fy27-statement-ocr.txt`), 'utf8'),
+    { periodEndHint: '2026-09-30' },
+  );
+
+  it('reads operating costs and other income after an OCR row-number column', () => {
+    // Filed amounts in lakhs: PBT 19,769 + finance 1,504 + depreciation 5,229 - other income 191.
+    expect(parseOcrFixture('timetechno')).toMatchObject({
+      quarterEnded: '2026-09-30',
+      revenue: 1994.19,
+      patBasis: 'OWNERS',
+      patAttributable: 146.13,
+      ebitda: 263.11,
+      ebitdaMarginPct: 13.19,
+    });
+  });
+
+  it('uses the pre-exceptional PBT subtotal after joint venture profit', () => {
+    // PBT is 782.11 million both before and after exceptional items. The earlier subtotal of 776.20 excludes JV profit.
+    const financials = parseOcrFixture('skipper');
+    expect(financials).toMatchObject({ quarterEnded: '2026-09-30', patBasis: 'GROUP', ebitda: 145.4 });
+    expect(financials.exceptionalGain).toBeUndefined();
+    expect(financials.normalisedPat).toBeNull();
+  });
+
+  it.each([
+    ['Profit for the period/ year attributable to: | | |', 'Owners of the Holding Company'],
+    ['Net Profit attributable to', 'Owners'],
+  ])('reads owners PAT from the OCR layout %s', (heading, ownerLabel) => {
+    const financials = extractDeterministicFinancials(`
+STATEMENT OF CONSOLIDATED UNAUDITED FINANCIAL RESULTS
+(Rs. in Crores)
+Particulars | Quarter Ended 30-09-2026 | Quarter Ended 30-06-2026 | Quarter Ended 30-09-2025
+Revenue from operations | 1427.35 | 1475.06 | 1035.50
+Profit before tax | 124.21 | 131.28 | 111.28
+Profit for the period | 102.03 | 106.37 | 95.97
+${heading}
+${ownerLabel} | 102.01 | 106.39 | 95.99
+Total comprehensive income attributable to:
+${ownerLabel} | 97.40 | 95.30 | 97.21
+`, { periodEndHint: '2026-09-30' });
+
+    expect(financials).toMatchObject({
+      patAttributable: 102.01,
+      patTotalIncludingMinority: 102.03,
+      patBasis: 'OWNERS',
+    });
+  });
 
   const multiSectionFilingCrores = `
 COMPANY ABC LIMITED

@@ -507,18 +507,24 @@ function locateBlocks(lines, declaredUnit = null) {
     const rawRev = parseRow(lines[idx]);
     if (!rawRev) continue;
 
-    const rowFinder = (cols) => (regex, { exclude = null, startFrom = idx } = {}) => {
-      for (let i = startFrom; i < end; i++) {
+    const rowFinder = (cols) => (regex, { exclude = null, startFrom = idx, endBefore = end, preferLast = false } = {}) => {
+      let match = null;
+      for (let i = startFrom; i < endBefore; i++) {
         const l = lines[i];
-        if (!regex.test(l)) continue;
-        if (exclude && exclude.test(l)) continue;
+        // OCR may emit the printed item number or letter as a separate table cell.
+        const label = l.replace(/^(?:\d{1,3}|[a-z]|[ivxlcdm]{1,5})\s*\|\s*/i, "");
+        if (!regex.test(label)) continue;
+        if (exclude && exclude.test(label)) continue;
         let row = parseRow(l, cols);
         // A long row label often wraps ("Profit before tax, share of profit in associates and jointly" / "controlled
         // entities (3+4) 187.78 ..."): when the label line carries no numbers, its figures are on the next line.
-        if (!row && i + 1 < end) row = parseRow(lines[i + 1], cols);
-        if (row && row.values.length === cols) return { idx: i, row };
+        if (!row && i + 1 < endBefore) row = parseRow(lines[i + 1], cols);
+        if (row && row.values.length === cols) {
+          match = { idx: i, row };
+          if (!preferLast) return match;
+        }
       }
-      return null;
+      return match;
     };
 
     // Choose the column count that the most statement rows agree on
@@ -549,8 +555,10 @@ function locateBlocks(lines, declaredUnit = null) {
     if (!revRowFixed || revRowFixed.values.length !== cols) continue;
 
     const findRow = rowFinder(cols);
-    const pbt = findRow(PBT_ROW, { exclude: /exceptional/i });
-    const pbtBefore = findRow(PBT_BEFORE_EXC_ROW);
+    const pbtAfter = findRow(PBT_ROW, { exclude: /exceptional|before\s+share\s+of/i });
+    const pbt = pbtAfter || findRow(PBT_ROW, { exclude: /exceptional/i });
+    // The subtotal nearest PBT includes any intervening share of joint venture profit.
+    const pbtBefore = findRow(PBT_BEFORE_EXC_ROW, { endBefore: pbtAfter?.idx ?? end, preferLast: Boolean(pbtAfter) });
     const patStart = pbt ? pbt.idx + 1 : idx + 1;
     const pat = findRow(PAT_ROW, { exclude: PAT_EXCLUDE, startFrom: patStart });
     const fin = findRow(FIN_ROW);
@@ -568,13 +576,14 @@ function locateBlocks(lines, declaredUnit = null) {
     let owners = null;
     const startLooking = pat ? pat.idx + 1 : (pbt ? pbt.idx + 1 : idx + 1);
       for (let i = startLooking; i < Math.min(end, startLooking + 30); i++) {
-        if (/(?:(?:profit|l'?rofic)(?:\s+for\s+the\s+(?:period|quarter|year))?\s+attributable\s+to|attributable\s+to\s*:?\s*$)/i.test(lines[i]) && !/comprehensive/i.test(lines[i])) {
+        const heading = lines[i].replace(TABLE_JUNK, " ");
+        if (/(?:(?:profit|l'?rofic)(?:\s+for\s+the\s+(?:period|quarter|year))?\s+attributable\s+to|attributable\s+to\s*:?\s*$)/i.test(heading) && !/comprehensive/i.test(heading)) {
           for (let j = i; j < Math.min(end, i + 5); j++) {
             // A "...comprehensive income attributable to:" heading starts a different split (OCI / total comprehensive income):
             // its owners' row is not the profit. When the profit's own owners' row is unreadable, no owners' row is better than that one.
             if (j > i && /comprehensive/i.test(lines[j])) break;
             // Some statements label the first attribution row simply "Owners".
-            const bareOwners = j === i + 1 && /^\s*owners[.:]?\s+(?=[\d(-])/i.test(lines[j]);
+            const bareOwners = j === i + 1 && /^\s*owners[.:]?\s+(?=[\d(-])/i.test(lines[j].replace(TABLE_JUNK, " "));
             if (OWNERS_ROW.test(lines[j]) || bareOwners) {
               const row = parseRow(lines[j], cols);
               if (row && row.values.length === cols) { owners = { idx: j, row }; break; }

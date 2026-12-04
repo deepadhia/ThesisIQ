@@ -1,0 +1,34 @@
+STATEMENT OF UNAUDITED CONSOLIDATED FINANCIAL RESULTS FOR THE QUARTER & HALF YEAR ENDED 30TH SEPTEMBER 2026
+( in Lakhs)
+Sr. No. | Particulars | Quarter Ended 30.09.2026 (Unaudited) | Quarter Ended 30.06.2026 (Unaudited) | Quarter Ended 30.09.2025 (Unaudited) | Half Year Ended 30.09.2026 (Unaudited) | Half Year Ended 30.09.2025 (Unaudited) | Year Ended 31.03.2026 (Audited)
+1 | Income | | | | | |
+a | Revenue from Operations | 1,99,419 | 1,69,271 | 1,51,111 | 3,68,691 | 2,86,376 | 6,10,520
+b | Other Income | 191 | 109 | 109 | 299 | 202 | 920
+| Total Income (a+b) | 1,99,610 | 1,69,380 | 1,51,220 | 3,68,990 | 2,86,578 | 6,11,440
+2 | Expenditure :- | | | | | |
+a | Cost of Materials Consumed | 1,50,980 | 1,24,878 | 1,08,367 | 2,75,859 | 2,04,502 | 4,41,529
+b | Change in inventories of finished goods &, work-in-progress | (1,424) | 412 | (543) | (1,012) | 166 | (5,809)
+c | Employees Benefits Expenses | 8,198 | 7,754 | 7,312 | 15,952 | 14,053 | 30,336
+d | Finance Costs | 1,504 | 1,688 | 2,150 | 3,191 | 4,332 | 7,978
+e | Depreciation and amortisation expense | 5,229 | 5,099 | 4,573 | 10,328 | 9,037 | 18,333
+f | Other Expenses | 15,354 | 13,792 | 13,700 | 29,146 | 25,894 | 55,251
+| Total Expenditure | 1,79,841 | 1,53,623 | 1,35,559 | 3,33,464 | 2,57,984 | 5,47,618
+3 | Profit before Exceptional Items & tax (1-2) | 19,769 | 15,757 | 15,661 | 35,526 | 28,595 | 63,822
+4 | Exceptional Items | - | - | - | - | - | -
+5 | Profit Before Tax (3+4) | 19,769 | 15,757 | 15,661 | 35,526 | 28,595 | 63,822
+6 | Tax Expenses | 4,938 | 3,971 | 3,937 | 8,909 | 7,216 | 16,161
+7 | Net Profit After Tax (5-6) | 14,831 | 11,786 | 11,723 | 26,617 | 21,378 | 47,661
+8 | Extraordinary Item (Net of Tax Expenses) | - | - | - | - | - | -
+9 | Net Profit For the period (7 + 8) | 14,831 | 11,786 | 11,723 | 26,617 | 21,378 | 47,661
+10 | Other Comprehensive Income (Net of Tax) | 145 | - | (46) | 145 | (46) | 394
+11 | Total Comprehensive Income (9+10) | 14,976 | 11,786 | 11,678 | 26,762 | 21,332 | 48,056
+12 | Net Profit attributable to | | | | | |
+| Owners | 14,613 | 11,622 | 11,544 | 26,235 | 21,054 | 46,872
+| Non Controlling Interests | 218 | 164 | 179 | 382 | 324 | 789
+| Other Comprehensive Income attributable to | | | | | |
+| Owners | 145 | - | (46) | 145 | (46) | 393
+| Non Controlling Interests | - | - | - | - | - | 1
+| Total Comprehensive income attributable to | | | | | |
+| Owners | 14,758 | 11,622 | 11,499 | 26,380 | 21,008 | 47,266
+| Non Controlling Interests | 218 | 164 | 179 | 382 | 324 | 790
+13 | Paid-up equity share capital (Face Value of 1/- each) | 4,936 | 4,936 | 4,539 | 4,936 | 4,539 | 4,936

@@ -176,9 +176,11 @@ describe('which filings are read', () => {
       const native = doc({ id: 'a3333333-3333-4333-8333-333333333333',
         title: first.title, filing_date: '2026-11-10T10:00:00.000Z', attachment_url: 'https://example.test/native.pdf' });
       const writes = [];
+      const ocrMarkers = [];
       const database = { query: async (sql, params) => {
         if (/FROM corporate_announcements/.test(sql)) return { rows: [first, second, native] };
         if (/INSERT INTO guidance_history_documents/.test(sql)) writes.push(params);
+        if (/INSERT INTO public.guidance_history_documents/.test(sql)) ocrMarkers.push({ sql, params });
         return { rows: [] };
       } };
       const statement = fixture('q4-five-column-synthetic.txt');
@@ -189,8 +191,41 @@ describe('which filings are read', () => {
       expect(extractDetailed).toHaveBeenCalledTimes(sharedPause ? 1 : 2);
       expect(writes.some(params => params[2] === first.id)).toBe(reason === 'OCR_UNAVAILABLE');
       expect(writes.some(params => params[2] === native.id && params[9] === 'COMPLETE')).toBe(true);
+      expect(ocrMarkers.map(entry => entry.params[2])).toEqual(sharedPause ? [first.id, second.id] : []);
+      expect(ocrMarkers.every(entry => !/attempts|statement=/.test(entry.sql))).toBe(true);
     },
   );
+
+  it('remembers OCR-only results during a shared cooldown and still reads uncached filings', async () => {
+    const scanned = doc({ title: 'Outcome of Board Meeting', filing_date: '2026-05-20T10:00:00Z',
+      attachment_url: 'https://example.test/scanned.pdf' });
+    const native = doc({ ...scanned, id: 'a3333333-3333-4333-8333-333333333333', attachment_url: 'https://example.test/native.pdf' });
+    const queries = [];
+    let cooling = true;
+    const database = { query: async (sql, params) => {
+      queries.push([sql, params]);
+      if (/FROM corporate_announcements/.test(sql)) return { rows: [scanned, native] };
+      if (/FROM system_settings/.test(sql)) return { rows: [{ value: { until: cooling ? Date.now() + 60_000 : 0 } }] };
+      if (/FROM guidance_history_documents WHERE ticker/.test(sql)) return { rows: [pending] };
+      return { rows: [] };
+    } };
+    const pending = { announcement_id: scanned.id, doc_kind: 'RESULTS', ticker: 'AAA', source_url: scanned.attachment_url,
+      skip_reason: 'OCR_REQUIRED', status: 'PENDING', extractor_version: EXTRACTOR_VERSION, attempts: 0 };
+    const statement = fixture('q4-five-column-synthetic.txt');
+    const extract = vi.fn(async url => url === native.attachment_url ? statement : '');
+    const ocr = vi.fn(async () => ({ text: statement, reason: null }));
+    const run = () => runGuidanceHistoryBackfill({ database, tickers: ['AAA'], apply: true, extract, extractDetailed: ocr,
+      callLlm: vi.fn(), log: () => {} });
+    expect(await run()).toMatchObject({ read: 1, waitingForOcr: 1, byStatus: { COMPLETE: 1 } });
+    expect(extract.mock.calls.map(([url]) => url)).toEqual([native.attachment_url]);
+    expect(ocr).not.toHaveBeenCalled();
+    expect(JSON.parse(queries.find(([sql]) => /UPDATE guidance_backfill_jobs/.test(sql))[1][0]))
+      .toEqual([{ ticker: 'AAA', total: 2, done: 1 }]);
+    cooling = false;
+    expect(await run()).toMatchObject({ waitingForOcr: 0, knownOcrWaits: 0, byStatus: { COMPLETE: 2 } });
+    expect(ocr).toHaveBeenCalledTimes(1);
+    expect(ocr.mock.calls[0][0]).toBe(scanned.attachment_url);
+  });
 
   it('re-reads an old-version result without treating its own saved hash as a duplicate', async () => {
     const annual = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting', filing_date: '2027-05-20T10:00:00.000Z' });
