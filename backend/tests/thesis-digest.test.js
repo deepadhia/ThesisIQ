@@ -23,6 +23,26 @@ const drivers = [
 const a = (driver, status, evidence) => ({ driver, status, evidence, grounded: true, materiality: drivers.find(d => d.name === driver).materiality });
 const NO = (driver) => a(driver, 'NO_EVIDENCE', 'No new evidence in this filing');
 
+it('leads with a filed press development and keeps earlier commitments out of its guidance', () => {
+  const announcement = 'Announced a proposed ₹500 crore investment MoU for space-sector manufacturing.';
+  const item = buildDigestItem({
+    kind: 'PRESS', title: 'Press / Media Release', url: 'https://example.com/filing.pdf',
+    verdict: {
+      commitments: [{ statement: 'Complete the prior U.S. space project by March 2028', status: 'ON_TRACK' }],
+      concall_highlights: { key_takeaway: announcement, growth_initiatives: [announcement] }
+    }
+  });
+  expect(item.guidance).toEqual([]);
+  const message = formatThesisDigestMessage({
+    ticker: 'EXAMPLE',
+    items: [item],
+    financialsBlock: 'LATEST VERIFIED RESULTS'
+  });
+  expect(message).toContain(`*NEW COMPANY UPDATE*\n• ${announcement} [Filing](https://example.com/filing.pdf)`);
+  expect(message.indexOf(announcement)).toBeLessThan(message.indexOf('LATEST VERIFIED RESULTS'));
+  expect(message).not.toContain('March 2028');
+});
+
 describe('routeAlert', () => {
   it('verified statement filings go out immediately; transcripts, decks, audio and press releases are digested', () => {
     expect(routeAlert({ isStatementFiling: true, isTranscript: false, isAudio: false })).toBe('immediate');

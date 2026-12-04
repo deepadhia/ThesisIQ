@@ -221,6 +221,9 @@ export function buildPriceContextLine(md, now = Date.now()) {
 }
 
 const asList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim().length > 3) : []);
+const disclosedGuidance = (highlights = {}) => [
+  ...asList(highlights.quarterly_guidance), ...asList(highlights.annual_guidance), ...asList(highlights.multi_year_targets)
+];
 
 /** The gate outcome in the small form stored on a digest item (so the digest can explain the signal without re-deriving it). */
 function compactGate(g) {
@@ -244,6 +247,7 @@ export function buildDigestItem({ kind, title, url = null, filedAt, queuedAt = n
   const summaryRaw = String(verdict.verdict_summary || verdict.summary || "");
   const positives = asList(ch.key_positives).length ? asList(ch.key_positives) : asList(verdict.key_positives);
   const concerns = asList(ch.key_challenges || ch.key_risks).length ? asList(ch.key_challenges || ch.key_risks) : asList(verdict.key_concerns_and_drags);
+  const disclosed = disclosedGuidance(ch);
   const flags = (Array.isArray(verdict.commitments) ? verdict.commitments : [])
     .filter((c) => /delayed|missed/i.test(String(c?.status || "")) && c.statement)
     .map((c) => ({ statement: String(c.statement), status: /missed/i.test(c.status) ? "Missed" : "Delayed", reason: String(c.blockers_and_risks || "") }));
@@ -259,8 +263,8 @@ export function buildDigestItem({ kind, title, url = null, filedAt, queuedAt = n
     summary: failed || LLM_FILLER.test(summaryRaw) ? "" : summaryRaw,
     positives: positives.slice(0, 4),
     concerns: concerns.slice(0, 4),
-    guidance: ([...asList(ch.quarterly_guidance), ...asList(ch.annual_guidance), ...asList(ch.multi_year_targets)].length
-      ? [...asList(ch.quarterly_guidance), ...asList(ch.annual_guidance), ...asList(ch.multi_year_targets)]
+    guidance: (disclosed.length || kind === "PRESS"
+      ? disclosed
       : (Array.isArray(verdict.commitments) ? verdict.commitments : [])
           .filter((c) => c && c.statement && !/delayed|missed/i.test(String(c.status || "")))
           .map((c) => c.target_value ? `${c.metric || 'Target'}: ${c.target_value}${c.timeline ? ` by ${c.timeline}` : ''} (${c.statement})` : c.statement)
@@ -645,6 +649,11 @@ export function formatThesisDigestMessage({ ticker, companyName, items = [], boa
     KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) ||
     Number(x.source === "audio") - Number(y.source === "audio"));
   const developments = formatCommercialDevelopments(ordered, fresh);
+  const pressHeadlines = ordered
+    .filter(it => it.kind === "PRESS" && !it.llmFailed && /^https:\/\//i.test(it.url || ""))
+    .flatMap(it => fresh(asList([it.highlights?.key_takeaway]))
+      .map(headline => `• ${clip(headline, 260)} [Filing](${it.url})`))
+    .slice(0, 2);
   const hasCallBlock = [...ordered].some((it) => it.kind === "CONCALL" || it.source === "audio");
   // A call with highlights is rendered as the analyst write-up (it replaces the generic per-filing bullets) and leads the message.
   const callBlocks = new Map();
@@ -669,6 +678,7 @@ export function formatThesisDigestMessage({ ticker, companyName, items = [], boa
   signalLines.push(`🧭 *THESIS STATUS:* ${status.emoji} ${status.label}${tally ? `\n   _(${tally})_` : ""}`);
 
   let msg = `${headerLines.join("\n")}\n${divider}\n${signalLines.join("\n\n")}\n${divider}`;
+  if (pressHeadlines.length > 0) msg += `\n\n*NEW COMPANY UPDATE*\n${pressHeadlines.join("\n")}`;
   const revisions = items.filter(i => i?.sourceRevision?.changedCount !== undefined);
   for (const revision of revisions) {
     const changed = (revision.sourceRevision.changed || []).slice(0, 3).map(line => `• ${plain(line)}`);
