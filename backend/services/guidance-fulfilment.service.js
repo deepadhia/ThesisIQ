@@ -17,6 +17,7 @@
  * Pure, except loadGuidanceFulfilmentInputs (read-only SELECTs). No ticker-specific logic.
  */
 import { computeGuidancePacing, paceStructuredGuide, pacingSeverity } from './guidance-pacing.service.js';
+import { statedRevenueBasis } from './guidance-measure-basis.service.js';
 
 /** Outlook thresholds (percent growth guided for the company as a whole). One documented, generic config. */
 export const OUTLOOK = { strongGrowthPct: 20, growthPct: 12, lookbackDays: 200 };
@@ -117,7 +118,7 @@ const KIND_OF_LEDGER = claim => {
   if (/EBITDA.*MARGIN|OPERATING.*MARGIN/.test(metric) && unit === 'PCT') return 'EBITDA_MARGIN';
   if (/\bPAT\b|PROFIT/.test(metric.replace(/_/g, ' ')) && /GROWTH/.test(metric) && unit === 'PCT') return 'PAT_GROWTH';
   if (/EBITDA/.test(metric) && /GROWTH/.test(metric) && !/MARGIN/.test(metric) && unit === 'PCT') return 'EBITDA_GROWTH';
-  if (/REVENUE|SALES|TOPLINE|TURNOVER/.test(metric)) {
+  if (/REVENUE|SALES|TOPLINE|TURNOVER|TOTAL[\s_]*INCOME/.test(metric)) {
     if (/GROWTH/.test(metric) && unit === 'PCT') return 'REVENUE_GROWTH';
     if (unit === 'INR_CR' && !/GROWTH/.test(metric)) return 'REVENUE_ABS';
   }
@@ -188,7 +189,10 @@ export function ledgerClaimToGuide(claim, { currentFy = null } = {}) {
   const lo = num(c.target_low ?? c.targetLow), hi = num(c.target_high ?? c.targetHigh);
   const low = lo ?? hi;
   if (!(low > 0)) return { skip: 'NO_NUMERIC_TARGET' };
-  return { kind, lo: low, hi: hi ?? low, fy: read.fy, accountingScope: read.scope, statement: read.quote, flags: read.flags,
+  // a rupee revenue target keeps the measure it names and the year-to-date figure cited beside it (judged like-for-like)
+  const measure = kind === 'REVENUE_ABS' ? { measureBasis: c.measureBasis ?? statedRevenueBasis({ quote: read.quote, metricKey: c.metric_key ?? c.metricKey }),
+    ytdAnchorCr: num(c.ytdAnchorCr ?? c.ytd_anchor_cr) } : {};
+  return { kind, lo: low, hi: hi ?? low, fy: read.fy, accountingScope: read.scope, statement: read.quote, flags: read.flags, ...measure,
     source: { tier: c.tier || (read.status === 'REVIEWED' ? 'REVIEWED_LEDGER' : 'LEDGER_CANDIDATE'), claimId: c.id ?? null,
       filingId: c.source_announcement_id ?? c.sourceAnnouncementId ?? null, url: c.source_url ?? c.sourceUrl ?? null } };
 }

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { EXTRACTOR_VERSION, classifyHistoryFiling, compactStatement, ensureBackfillJobs, historyWindowStart, ingestPendingShares, readHistoryDocument, requiredWindowDays,
+import { EXTRACTOR_VERSION, annotateStoredMeasures, classifyHistoryFiling, compactStatement, ensureBackfillJobs, historyWindowStart, ingestPendingShares, readHistoryDocument, requiredWindowDays,
   runGuidanceHistoryBackfill } from '../services/guidance-history.service.js';
 import { buildPortfolioTrajectory, buildShareTrajectory, deliveryRecord, statementsByPeriod, trajectoryMarkdown } from '../services/guidance-trajectory.service.js';
 import { insideNightWindowIst } from '../scripts/guidance-history-backfill.js';
@@ -125,6 +125,48 @@ describe('which filings are read', () => {
     const first = await readHistoryDocument(doc(), { extract: async () => transcript, callLlm: async () => JSON.stringify({ claims: [] }) });
     const twin = await readHistoryDocument(doc(), { extract: async () => transcript, callLlm, knownHashes: new Set([`CALL|${first.textSha256}`]) });
     expect(twin.status).toBe('DUPLICATE');
+  });
+
+  // the year-to-date figure management cites beside a rupee target is kept with the claim (the transcript text itself is not stored)
+  it('keeps the measure and the cited year-to-date figure with a rupee revenue target', async () => {
+    const text = transcript.replace('For this year we expect revenue growth of 15% to 20% for the company.',
+      'So far, we have achieved around INR 971 crores and our target numbers are around INR 1,350 crores for this year.');
+    const rupee = claim({ sourceQuote: 'our target numbers are around INR 1,350 crores for this year.', metricKey: 'revenue', unit: 'INR_CRORES',
+      targetLow: 1350, targetHigh: 1350, targetPeriod: 'this year' });
+    const result = await readHistoryDocument(doc(), { extract: async () => text, callLlm: async () => JSON.stringify({ claims: [rupee] }) });
+    expect(result.claims).toEqual([expect.objectContaining({ targetLow: 1350, measureBasis: null, ytdAnchorCr: 971 })]);
+  });
+
+  // calls read before the measure was kept are annotated from their text again, without any AI call; each is done once
+  it('annotates stored rupee revenue claims from the re-read text, once, and leaves everything else alone', async () => {
+    const text = 'CFO: So far, we have achieved around INR 971 crores and our target numbers are around INR 1,350 crores for this year.';
+    const rupee = claim({ sourceQuote: 'our target numbers are around INR 1,350 crores for this year.', metricKey: 'revenue', unit: 'INR_CRORES', targetLow: 1350, targetHigh: 1350 });
+    const rows = [
+      { id: 'a', ticker: 'AAA', source_url: 'https://example.test/a.pdf', claims: [claim(), rupee] },
+      { id: 'b', ticker: 'AAA', source_url: 'https://example.test/b.pdf', claims: [claim()] },                                  // nothing to annotate
+      { id: 'c', ticker: 'AAA', source_url: 'https://example.test/c.mp3', claims: [{ ...rupee, sourceQuote: 'INR 900 crores this year' }] },  // text gone
+      { id: 'd', ticker: 'AAA', source_url: 'https://example.test/d.pdf', claims: [{ ...rupee, measureBasis: null, ytdAnchorCr: null }] }       // done before
+    ];
+    const updates = [];
+    const database = { query: vi.fn(async (sql, params) => {
+      if (/^SELECT/.test(sql.trim())) return { rows };
+      if (/UPDATE guidance_history_documents SET claims/.test(sql)) { updates.push({ id: params[0], claims: JSON.parse(params[1]) }); return { rowCount: 1 }; }
+      return { rows: [] };
+    }) };
+    const extract = vi.fn(async url => (url.endsWith('a.pdf') ? text : ''));
+    const callLlm = vi.fn();
+    const summary = await annotateStoredMeasures({ database, apply: true, extract, log: () => {} });
+    expect(callLlm).not.toHaveBeenCalled();
+    expect(extract).toHaveBeenCalledTimes(2);
+    expect(summary).toMatchObject({ candidates: 2, annotated: 2, anchors: 1, noText: 1, failed: 0 });
+    expect(updates.find(u => u.id === 'a').claims).toEqual([claim(), expect.objectContaining({ measureBasis: null, ytdAnchorCr: 971 })]);
+    // a claim whose text cannot be read again is still marked, so it is not downloaded every night
+    expect(updates.find(u => u.id === 'c').claims[0]).toMatchObject({ ytdAnchorCr: null });
+    // a dry run reads but writes nothing
+    updates.length = 0;
+    const dry = await annotateStoredMeasures({ database, apply: false, extract, log: () => {} });
+    expect(dry).toMatchObject({ candidates: 2, anchors: 1 });
+    expect(updates).toHaveLength(0);
   });
 
   it('reads a unique issuer-hosted transcript linked through a short exchange cover and archive page', async () => {
@@ -661,6 +703,71 @@ describe('guidance trajectory and delivery', () => {
     expect(build([prior, current], [originalGuide], '2027-05-21T00:00:00Z').fullYearStatementUrl).toBeNull();
     expect(build([prior, annual(2027, 1700)], [originalGuide, fyStatement]).fullYearStatementUrl).toBe(fyStatement.source_url);
     expect(build([current]).state).toBe('NOT_COMPARABLE');
+  });
+
+  // SKIPPER / LUMAXTECH / SBCL FY25 (2026-12-05): the exchange annual XML carries no prior-year column and FY24 predates the integrated
+  // filing, so a growth guide could never be judged; the year's own nine-month statement prints last year's full-year revenue
+  it('takes last year revenue for an exchange annual figure from the same scope statement of that year that prints it', () => {
+    const nineMonths = (scope, fyPriorRevenue = 2600) => ({ ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2027-02-10T10:00:00.000Z',
+      source_url: `https://example.test/9m-${scope}.pdf`, statement: { quarterEnded: '2026-12-31', ytdMonths: 9, ytdRevenue: 2300, ytdRevenuePrior: 1900,
+        fyPriorRevenue, statementScope: scope, revenue: 800 } });
+    const build = docs => buildShareTrajectory({ ticker: 'AAA', documents: [originalGuide, ...docs], integratedResults: [annual(2027, 3100)], asOf }).tracks[0];
+    expect(build([nineMonths('CONSOLIDATED')])).toMatchObject({ state: 'JUDGED', outcomeOnOriginal: { status: 'MET' },
+      evidence: { sourceKind: 'EXCHANGE_XBRL', comparisonUrl: 'https://example.test/9m-CONSOLIDATED.pdf' } });
+    expect(build([nineMonths('CONSOLIDATED')]).outcomeOnOriginal.line).toMatch(/\+19\.2%.*₹3,100 Cr vs ₹2,600 Cr/);
+    // another entity's prior year never stands in, and the exchange's own prior-year figure wins when it exists
+    expect(build([nineMonths('STANDALONE', 900)]).state).toBe('NOT_COMPARABLE');
+    const both = buildShareTrajectory({ ticker: 'AAA', documents: [originalGuide, nineMonths('CONSOLIDATED', 2500)],
+      integratedResults: [annual(2026, 2600), annual(2027, 3100)], asOf }).tracks[0];
+    expect(both.evidence.comparisonUrl).toBe(annual(2026, 2600).statement.xbrlUrl);
+  });
+
+  // Like-for-like: a rupee target is judged on the measure management named. INOX India's real figures, moved to FY27: on the Q3 call
+  // "so far, we have achieved around INR 971 crores and our target numbers are around INR 1,350 crores for this year"; 9M revenue
+  // 936.6 + other income 34.6 = 971.2 total income; the year closed at revenue 1,306.0 + other income 40.67 = 1,346.67 total income.
+  describe('a rupee target is judged on the measure management named', () => {
+    const target = (extra = {}) => callDoc('2027-02-10T10:00:00Z', [claim({ sourceQuote: 'our target numbers are around INR 1,350 crores for this year.',
+      metricKey: 'revenue', unit: 'INR_CRORES', targetLow: 1350, targetHigh: 1350, comparison: 'AT_LEAST', measureBasis: null, ytdAnchorCr: 971, ...extra })]);
+    const nineMonths = (extra = {}) => ({ ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2027-02-07T10:00:00.000Z',
+      source_url: 'https://example.test/9m.pdf', statement: { quarterEnded: '2026-12-31', ytdMonths: 9, ytdRevenue: 936.6, ytdRevenuePrior: 856.83,
+        fyPriorRevenue: 1133.34, ytdOtherIncome: 34.6, ytdOtherIncomePrior: 20.1, fyPriorOtherIncome: 31.31, statementScope: 'CONSOLIDATED', revenue: 333.63, ...extra } });
+    const yearEnd = (ytd = { otherIncomeCr: 40.67, totalIncomeCr: 1346.67 }) => {
+      const record = annual(2027, 1306);
+      return { ...record, statement: { ...record.statement, ytd: { ...record.statement.ytd, ...ytd } } };
+    };
+    const build = (docs, records = [yearEnd()]) => buildShareTrajectory({ ticker: 'AAA', documents: docs, integratedResults: records, asOf }).tracks
+      .find(t => t.kind === 'REVENUE_ABS');
+
+    it('the year-to-date figure management cited is total income, so the year is judged on total income', () => {
+      const track = build([nineMonths(), target()]);
+      expect(track).toMatchObject({ state: 'JUDGED', measure: 'TOTAL_INCOME', outcomeOnOriginal: { status: 'MET' } });
+      expect(track.outcomeOnOriginal.line).toMatch(/Total income FY27 guide ₹1,350 Cr: delivered ₹1,347 Cr \(99\.8% of the target, in line with a point target\)/);
+    });
+
+    it('a cited figure that is revenue, or no cited figure, is judged on revenue from operations', () => {
+      const onRevenue = build([nineMonths(), target({ ytdAnchorCr: 936 })]);
+      expect(onRevenue).toMatchObject({ state: 'JUDGED', measure: 'REVENUE', outcomeOnOriginal: { status: 'MISSED' } });
+      expect(onRevenue.outcomeOnOriginal.line).toMatch(/Revenue FY27 guide ₹1,350 Cr: delivered ₹1,306 Cr \(96\.7% of the target\)/);
+      expect(build([nineMonths(), target({ ytdAnchorCr: null })])).toMatchObject({ measure: 'REVENUE', outcomeOnOriginal: { status: 'MISSED' } });
+    });
+
+    it('no verdict when the measure cannot be told apart or its full-year figure was not read', () => {
+      // the cited figure is not revenue, and the statement shows no other income to test total income: unclear, not judged
+      const unclear = build([nineMonths({ ytdOtherIncome: undefined }), target()]);
+      expect(unclear).toMatchObject({ state: 'NOT_COMPARABLE', measure: 'UNCLEAR', outcomeOnOriginal: null });
+      // management said "total income" but the year-end record carries no other income
+      const noFigure = build([nineMonths(), target({ ytdAnchorCr: null, sourceQuote: 'total income of INR 1,350 crores for this year.' })],
+        [yearEnd({ otherIncomeCr: null, totalIncomeCr: null })]);
+      expect(noFigure).toMatchObject({ state: 'NOT_COMPARABLE', measure: 'TOTAL_INCOME', outcomeOnOriginal: null });
+    });
+
+    it('a point target delivered within 2% is in line (met); a range is judged on its lower end', () => {
+      const point = build([nineMonths(), target({ ytdAnchorCr: null, targetLow: 1320, targetHigh: 1320 })]);
+      expect(point.outcomeOnOriginal).toMatchObject({ status: 'MET' });
+      expect(point.outcomeOnOriginal.line).toMatch(/98\.9% of the target, in line with a point target/);
+      const range = build([nineMonths(), target({ ytdAnchorCr: null, targetLow: 1320, targetHigh: 1400, comparison: 'RANGE' })]);
+      expect(range.outcomeOnOriginal).toMatchObject({ status: 'PARTIAL' });
+    });
   });
 
   it('does not use a standalone guide to start or revise a consolidated revenue trajectory', () => {

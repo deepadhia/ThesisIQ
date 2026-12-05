@@ -13,7 +13,9 @@
 import { classifyGuidanceScope } from "../utils/guidance-scope.js";
 
 /** Pacing thresholds in percentage points of required-vs-delivered growth (defaults, tunable). */
-export const PACING = { aheadPts: -5, onTrackPts: 3, stretchPts: 10, marginStretchPts: 1, runRateOnTrackPts: -2, runRateStretchPts: -6, partialGrowthPts: 1.5, partialRupeePct: 97, partialMarginPts: 0.5 };
+export const PACING = { aheadPts: -5, onTrackPts: 3, stretchPts: 10, marginStretchPts: 1, runRateOnTrackPts: -2, runRateStretchPts: -6, partialGrowthPts: 1.5, partialRupeePct: 97, partialMarginPts: 0.5,
+  // a single-figure rupee target ("around ₹1,350 Cr") delivered within this share of it is in line, as the Street reads a point guide
+  inLinePointPct: 2 };
 
 const SEVERITY = { MET: 0, AHEAD: 0, ON_TRACK: 1, PARTIAL: 2, STRETCH: 2, BEHIND: 3, MISSED: 3 };
 export const pacingSeverity = (status) => SEVERITY[status] ?? 1;
@@ -139,7 +141,7 @@ function buildItem({ kind, lo, hi, isRange, fin, fy, ytdLabel, restLabel, statem
     const targetHi = kind === "REVENUE_GROWTH" ? fyPy * (1 + hi / 100) : hi;
     const needLo = targetLo - ytd, needHi = targetHi - ytd;
     const guidedText = kind === "REVENUE_GROWTH" ? `${band(lo, isRange ? hi : null)} growth` : `₹${inr(lo)}${isRange && hi !== lo ? `–${inr(hi)}` : ""} Cr`;
-    const label = kind === "REVENUE_GROWTH" ? "Revenue growth" : "Revenue";
+    const label = kind === "REVENUE_GROWTH" ? "Revenue growth" : fin.measureLabel || "Revenue";
     if (needLo <= 0) {
       return { ...base, guidedText, status: "AHEAD", ytdGrowthPct: ytdGrowth, requiredLowPct: null, requiredHighPct: null, gapPts: null,
         line: `${EMOJI.AHEAD} *AHEAD* — ${label} ${fy} guide ${guidedText}: target already exceeded by ${ytdLabel} (₹${inr(ytd)} Cr)` };
@@ -311,8 +313,11 @@ function buildFinalItem({ kind, lo, hi, isRange, fin, fy, statement }) {
   if (kind === "REVENUE_ABS") {
     const a = fin.fyRevenue;
     if (!(a > 0) || !(fin.fyRevenuePrior > 0) || lo < 0.5 * fin.fyRevenuePrior || lo > 3 * fin.fyRevenuePrior) return null;
-    const status = a >= lo ? "MET" : (a / lo) * 100 >= PACING.partialRupeePct ? "PARTIAL" : "MISSED";
-    return done(status, "Revenue", `₹${inr(lo)}${isRange && hi !== lo ? `–${inr(hi)}` : ""} Cr`, `₹${inr(a)} Cr (${n1((a / lo) * 100)}% of the target)`, { gapPts: n1(((lo - a) / lo) * 100) });
+    const inLine = !(isRange && hi > lo) && a < lo && a >= lo * (1 - PACING.inLinePointPct / 100);
+    const status = a >= lo || inLine ? "MET" : (a / lo) * 100 >= PACING.partialRupeePct ? "PARTIAL" : "MISSED";
+    // the measure management named: revenue from operations, or total income (revenue + other income)
+    return done(status, fin.measureLabel || "Revenue", `₹${inr(lo)}${isRange && hi !== lo ? `–${inr(hi)}` : ""} Cr`,
+      `₹${inr(a)} Cr (${n1((a / lo) * 100)}% of the target${inLine ? ", in line with a point target" : ""})`, { gapPts: n1(((lo - a) / lo) * 100) });
   }
   if (kind === "PAT_GROWTH") {
     const a = fin.fyPatYoYGrowthPct;

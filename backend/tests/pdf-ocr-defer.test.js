@@ -31,6 +31,28 @@ beforeEach(() => {
     : { ok: false, status: 429, headers: { get: () => '1200' }, text: async () => '{}' }));
 });
 
+describe('BSE archive moves', () => {
+  // SHAKTIPUMP monitoring-agency report, 15 Nov 2026: by 5 Dec AttachLive answered 404 and the file was served from AttachHis,
+  // so every retry of the dead letter failed to download it
+  const live = 'https://www.bseindia.com/xml-data/corpfiling/AttachLive/8bd19909-b215-41af-ba5c-8334e7e27ae8.pdf';
+  const archived = live.replace('/AttachLive/', '/AttachHis/');
+  it('a BSE filing no longer under AttachLive is read from AttachHis', async () => {
+    state.text = 'Monitoring agency report on the utilisation of the issue proceeds for the quarter ended September 2026. '.repeat(3);
+    vi.stubGlobal('fetch', vi.fn(async url => String(url) === archived
+      ? { ok: true, arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer }
+      : { ok: false, status: 404 }));
+    const pdf = await extractPdfTextDetailed(live, { allowOcr: false });
+    expect(pdf.text).toContain('Monitoring agency report');
+    expect(fetch.mock.calls.map(([u]) => String(u))).toEqual([live, archived]);
+  });
+  it('other 404s are not retried under another path', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
+    const pdf = await extractPdfTextDetailed('https://nsearchives.nseindia.com/corporate/X_1.pdf', { allowOcr: false });
+    expect(pdf.text).toBe('');
+    expect(new Set(fetch.mock.calls.map(([u]) => String(u)))).toEqual(new Set(['https://nsearchives.nseindia.com/corporate/X_1.pdf']));
+  });
+});
+
 describe('PDF OCR deferral propagation', () => {
   it('a scanned PDF preserves 429 and Retry-After without a second download or model burst', async () => {
     const pdf = await extractPdfTextDetailed(pdfUrl);
@@ -165,6 +187,39 @@ describe('PDF OCR deferral propagation', () => {
     expect((await extractPdfTextDetailed(pdfUrl)).reason).toBe('OCR_PARTIAL');
     expect(rotatedCalls).toBe(2);
     expect(state.ocrCache.size).toBe(2);
+  });
+  // SHAKTIPUMP monitoring-agency report (21 pages, 20 scanned): pages 2 and 3 are blank, so every batch carried [NO READABLE TEXT],
+  // the rotated single page read blank again, and the filing failed "No substantive OCR for scanned page 2" for three weeks
+  const scannedDeck = (blank, pageCount = 12) => {
+    state.text = Array.from({ length: pageCount }, (_, i) => `-- ${i + 1} of ${pageCount} --`).join('\n');
+    state.pages = Array.from({ length: pageCount }, (_, i) => ({ num: i + 1, text: `-- ${i + 1} of ${pageCount} --` }));
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      if (String(url) === pdfUrl) return { ok: true, arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer };
+      const nums = JSON.parse(opts.body).contents[0].parts.filter(p => p.inline_data).map(p => { const b = Buffer.from(p.inline_data.data, 'base64'); return b[b.length - 1]; });
+      const text = nums.map(n => `[PAGE ${n}] ${blank(n) ? '[NO READABLE TEXT]' : `Monitoring agency report, page ${n}: the issue proceeds were used as stated in the offer document.`}`).join('\n');
+      return { ok: true, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] }) };
+    }));
+  };
+  const readAll = async () => {
+    let pdf;
+    for (let cycle = 0; cycle < 40; cycle++) {
+      pdf = await extractPdfTextDetailed(pdfUrl);
+      if (pdf.reason !== 'OCR_PARTIAL') break;
+    }
+    return pdf;
+  };
+  it('a page still blank when read alone and upright is a blank page, not an unreadable filing', async () => {
+    scannedDeck(n => n === 2 || n === 3);
+    const pdf = await readAll();
+    expect(pdf.reason).toBeNull();
+    expect(pdf.text).toContain('Monitoring agency report, page 4');
+    expect(pdf.text).toContain('Monitoring agency report, page 12');
+    expect(pdf.text).not.toMatch(/NO READABLE TEXT/);
+  });
+  it('a filing whose every scanned page is blank stays unreadable', async () => {
+    scannedDeck(() => true);
+    const pdf = await readAll();
+    expect(pdf).toMatchObject({ text: '', reason: 'OCR_UNAVAILABLE' });
   });
   it('page markers alone are NO_TEXT when OCR is unavailable; real short prose and statement labels remain readable', async () => {
     const markers = Array.from({ length: 40 }, (_, i) => `-- ${i + 1} of 40 --`).join('\n');

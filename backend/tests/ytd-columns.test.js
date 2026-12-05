@@ -39,6 +39,14 @@ describe("cumulative columns of a Q2 statement (real SHAKTIPUMP page)", () => {
     expect(fin.ytdEbitdaMarginPriorPct).toBeCloseTo(21.69, 1);    // 279.52 / 1288.85
   });
 
+  // a revenue target can be stated on total income (revenue + other income); the cumulative other income is kept so the target is
+  // judged on the measure management named (INOX FY25: ₹1,350 Cr total income, 2026-12-05)
+  it("keeps the cumulative other income beside revenue", () => {
+    expect(fin.ytdOtherIncome).toBeCloseTo(22.79, 2);
+    expect(fin.ytdOtherIncomePrior).toBeCloseTo(7.44, 2);
+    expect(fin.fyPriorOtherIncome).toBeCloseTo(24.84, 2);
+  });
+
   it("the quarterly figures are unchanged", () => {
     expect(fin.revenue).toBe(746.03);
     expect(fin.patYoYGrowthPct).toBeCloseTo(-57.55, 1);

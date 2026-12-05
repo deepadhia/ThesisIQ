@@ -64,13 +64,28 @@ function exchangeAnnualFallback(statements, records, cutoff) {
   const recovered = [];
   for (const [year, { record, period, revenue, url }] of annual) {
     if (consolidatedYears.has(period)) continue;
-    const prior = annual.get(year - 1);
+    // The exchange annual XML has no prior-year column, and years before the integrated filing (FY24) have no XML: last year's
+    // revenue then comes from a consolidated statement that prints it (last year's annual, or this year's half / nine months).
+    const prior = annual.get(year - 1) || filedPriorYearRevenue(statements, period);
     recovered.push({ filingDate: record.published_at, url, sourceKind: 'EXCHANGE_XBRL', comparisonUrl: prior?.url || null,
       fin: { quarterEnded: period, fyEnded: period, statementScope: 'CONSOLIDATED', fyRevenue: revenue,
+        fyOtherIncome: Number.isFinite(record.statement.ytd.otherIncomeCr) ? record.statement.ytd.otherIncomeCr : null,
         fyRevenuePrior: prior?.revenue ?? null,
         fyRevenueYoYGrowthPct: prior ? Number(((revenue - prior.revenue) / prior.revenue * 100).toFixed(9)) : null } });
   }
   return recovered;
+}
+
+/** Last year's consolidated revenue as a filed statement prints it, for the year ending `period`: its own annual, else this year's YTD. */
+function filedPriorYearRevenue(statements, period) {
+  const fy = fyOfPeriodEnd(period);
+  const prevFy = `FY${String(Number(fy.slice(2)) - 1).padStart(2, '0')}`;
+  const consolidated = statements.filter(s => s.fin.statementScope === 'CONSOLIDATED');
+  const lastAnnual = consolidated.find(s => s.fin.fyEnded && fyOfPeriodEnd(s.fin.fyEnded) === prevFy && s.fin.fyRevenue > 0);
+  if (lastAnnual) return { revenue: Number(lastAnnual.fin.fyRevenue), url: lastAnnual.url || null };
+  const interim = [...consolidated].reverse().find(s => !s.fin.fyEnded && [6, 9].includes(s.fin.ytdMonths) &&
+    fyOfPeriodEnd(s.fin.quarterEnded) === fy && s.fin.fyPriorRevenue > 0);
+  return interim ? { revenue: Number(interim.fin.fyPriorRevenue), url: interim.url || null } : null;
 }
 
 // The figure each guide kind is judged on, and the names a LATER statement uses when it reprints that year as its prior year.
@@ -145,7 +160,8 @@ export function guidesFromDocuments(documents = []) {
       // said after its target year had ended: a description of the past, not a promise ("we had given guidance of ...")
       if (fyEndDate(g.fy) && Date.parse(d.filing_date) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) continue;
       guides.push({ kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate: d.filing_date, docKind: d.doc_kind, quote: g.statement,
-        url: claim.sourceUrl || d.source_url, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: d.status });
+        url: claim.sourceUrl || d.source_url, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: d.status,
+        measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null });
     }
   }
   return guides.sort((a, b) => Date.parse(a.filingDate) - Date.parse(b.filingDate));
@@ -168,9 +184,47 @@ function versionsOf(guides) {
       change = Math.abs(d) <= Math.max(0.05, Math.abs(mid(last)) * DELIVERY.changeTolerancePct) ? 'MAINTAINED' : d > 0 ? 'RAISED' : 'CUT';
     }
     versions.push({ date: iso(g.filingDate), lo: g.lo, hi: g.hi, change, quote: g.quote, url: g.url, docKind: g.docKind,
-      accountingScope: g.accountingScope, flags: g.flags });
+      accountingScope: g.accountingScope, flags: g.flags, measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null });
   }
   return versions;
+}
+
+// a cited year-to-date figure within this share of a filed figure is that figure ("around INR 971 crores" for 971.2)
+const ANCHOR_MATCH_PCT = 1.5;
+
+/**
+ * The measure a rupee revenue guide is judged on, like-for-like with what management named: the measure the quote states, else
+ * the one its cited year-to-date figure matches on the latest half-year / nine-month statement filed by then, else revenue from
+ * operations (the reported top line). UNCLEAR when the cited figure is not revenue and the statement cannot test total income.
+ */
+export function measureOfGuide(version, statements, fy) {
+  if (version.measureBasis) return version.measureBasis;
+  const anchor = Number(version.ytdAnchorCr);
+  if (!(anchor > 0)) return 'REVENUE';
+  const ytd = statements.filter(s => !s.fin.fyEnded && [6, 9].includes(s.fin.ytdMonths) && s.fin.ytdRevenue > 0 &&
+    fyOfPeriodEnd(s.fin.quarterEnded) === fy && iso(s.filingDate) <= version.date).at(-1);
+  if (!ytd) return 'REVENUE';
+  const near = figure => Math.abs(anchor - figure) / figure * 100 <= ANCHOR_MATCH_PCT;
+  if (near(ytd.fin.ytdRevenue)) return 'REVENUE';
+  const otherIncome = ytd.fin.ytdOtherIncome;
+  if (!Number.isFinite(otherIncome)) return 'UNCLEAR';
+  return near(ytd.fin.ytdRevenue + otherIncome) ? 'TOTAL_INCOME' : 'REVENUE';
+}
+
+/** A statement's revenue figures restated as total income (revenue + other income); null when any needed other income is unknown. */
+export function onTotalIncome(fin) {
+  const add = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? a + b : null);
+  if (fin.fyEnded) {
+    const year = add(fin.fyRevenue, fin.fyOtherIncome);
+    if (year === null) return null;
+    // last year's figure only sizes the target; revenue stands in when last year's other income is unknown
+    return { ...fin, measureLabel: 'Total income', fyRevenue: year, fyRevenuePrior: add(fin.fyRevenuePrior, fin.fyOtherIncomePrior) ?? fin.fyRevenuePrior };
+  }
+  const ytd = add(fin.ytdRevenue, fin.ytdOtherIncome), ytdPrior = add(fin.ytdRevenuePrior, fin.ytdOtherIncomePrior);
+  const fyPrior = add(fin.fyPriorRevenue, fin.fyPriorOtherIncome);
+  if (ytd === null || ytdPrior === null || fyPrior === null) return null;
+  return { ...fin, measureLabel: 'Total income', ytdRevenue: ytd, ytdRevenuePrior: ytdPrior, fyPriorRevenue: fyPrior,
+    ytdRevenueYoYGrowthPct: (ytd / ytdPrior - 1) * 100 };
 }
 
 const band = (kind, lo, hi) => {
@@ -221,14 +275,25 @@ export function buildShareTrajectory({ ticker, documents = [], integratedResults
       allStatements.some(s => s.fin.fyEnded && fyOfPeriodEnd(s.fin.fyEnded) === fy && s.fin.statementScope !== 'CONSOLIDATED');
     // a full-year figure contradicted by the next year's filing is not trusted: no verdict rather than a wrong one
     const corroboration = fyStatement ? corroborateFullYear(kind, fyStatement, statements) : null;
-    const judge = v => fyStatement && corroboration.status !== 'CONFLICT' && matchesScope(v, fyStatement.fin.statementScope)
-      ? paceStructuredGuide({ kind, lo: v.lo, hi: v.hi, fy, fin: fyStatement.fin }) : null;
+    // a rupee revenue guide is judged on the measure management named; no verdict when that measure is unclear or unread
+    const measureOf = v => (kind === 'REVENUE_ABS' ? measureOfGuide(v, statements, fy) : null);
+    const onMeasure = (v, fin) => {
+      const measure = measureOf(v);
+      if (measure === 'UNCLEAR') return null;
+      return measure === 'TOTAL_INCOME' ? onTotalIncome(fin) : fin;
+    };
+    const judge = v => {
+      if (!fyStatement || corroboration.status === 'CONFLICT' || !matchesScope(v, fyStatement.fin.statementScope)) return null;
+      const fin = onMeasure(v, fyStatement.fin);
+      return fin ? paceStructuredGuide({ kind, lo: v.lo, hi: v.hi, fy, fin }) : null;
+    };
     const originalOutcome = judge(original), finalOutcome = final === original ? originalOutcome : judge(final);
     const pacing = statements.filter(s => !s.fin.fyEnded && [6, 9].includes(s.fin.ytdMonths) && fyOfPeriodEnd(s.fin.quarterEnded) === fy)
       .map(s => {
         const guide = versionsOf(list.filter(g => matchesScope(g, s.fin.statementScope) &&
           Date.parse(g.filingDate) <= Date.parse(s.filingDate))).at(-1);
-        return { s, guide, item: guide && paceStructuredGuide({ kind, lo: guide.lo, hi: guide.hi, fy, fin: s.fin }) };
+        const fin = guide && onMeasure(guide, s.fin);
+        return { s, guide, item: fin && paceStructuredGuide({ kind, lo: guide.lo, hi: guide.hi, fy, fin }) };
       })
       .filter(x => x.item).map(x => ({ asOf: String(x.s.fin.quarterEnded).slice(0, 10), ytd: x.item.ytdLabel, status: x.item.status,
         line: String(x.item.line || '').replace(/\*/g, ''), url: x.s.url, guideDate: x.guide.date, guideUrl: x.guide.url,
@@ -240,7 +305,7 @@ export function buildShareTrajectory({ ticker, documents = [], integratedResults
     else if (fyNum < curNum) state = fyStatement ? 'NOT_COMPARABLE' : onlyStandaloneFy ? 'ONLY_STANDALONE_STATEMENT_READ' : 'FULL_YEAR_STATEMENT_NOT_READ';
     else if (fyNum === curNum) state = 'IN_PROGRESS';
     else state = 'FUTURE';
-    tracks.push({ kind, fy, label: KIND_TEXT[kind] || kind, versions, originalTiming,
+    tracks.push({ kind, fy, label: KIND_TEXT[kind] || kind, versions, originalTiming, ...(kind === 'REVENUE_ABS' ? { measure: measureOf(original) } : {}),
       original: { date: original.date, text: band(kind, original.lo, original.hi), quote: original.quote, url: original.url },
       final: { date: final.date, text: band(kind, final.lo, final.hi) },
       raised: versions.filter(v => v.change === 'RAISED').length, cut: versions.filter(v => v.change === 'CUT').length,

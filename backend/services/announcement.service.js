@@ -2031,10 +2031,12 @@ export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = f
         console.warn(`[GEMINI OCR] Model ${model} returned an incomplete transcription (finish=${candidate.finishReason}); trying next model.`);
         continue;
       }
-      if (!extractedText || extractedText.length <= 50) {
+      // a caller with its own acceptance check judges a short reply too (a page the model reports blank: "[PAGE 2] [NO READABLE TEXT]")
+      const judgedByCaller = typeof accept === "function" && Boolean(extractedText?.trim());
+      if ((!extractedText || extractedText.length <= 50) && !judgedByCaller) {
         console.warn(`[GEMINI OCR] Model ${model} returned no usable text (finish=${candidate?.finishReason || "none"}, blocked=${data.promptFeedback?.blockReason || "no"}).`);
       }
-      if (extractedText && extractedText.length > 50) {
+      if (extractedText && (extractedText.length > 50 || judgedByCaller)) {
         const cleaned = stripOcrMarkdown(extractedText)
           .replace(/[^\S\r\n]+/g, ' ')
           .replace(/\r\n/g, '\n')
@@ -2179,9 +2181,14 @@ export function presentationPdfLinkFromCover(text) {
  * ("Unexpected whitespace after header value"), which silently turned every BSE PDF into "no text". On such a
  * parser failure we retry through node:https with the lenient HTTP parser.
  */
+/** BSE moves older attachments from AttachLive to AttachHis; the live path then answers 404 (SHAKTIPUMP, 15 Nov 2026 filing, by 5 Dec). */
+const bseArchivedCopy = url => (/^https?:\/\/(?:www\.)?bseindia\.com\/xml-data\/corpfiling\/AttachLive\//i.test(url) ? url.replace(/\/AttachLive\//i, "/AttachHis/") : null);
+
 async function downloadBinary(url, signal) {
   try {
-    const response = await fetch(url, { headers: { "User-Agent": DOWNLOAD_UA }, signal });
+    let response = await fetch(url, { headers: { "User-Agent": DOWNLOAD_UA }, signal });
+    const archived = response.status === 404 ? bseArchivedCopy(url) : null;
+    if (archived) response = await fetch(archived, { headers: { "User-Agent": DOWNLOAD_UA }, signal });
     if (!response.ok) {
       throw new Error(`Failed to download PDF: ${response.status}`);
     }
@@ -2383,6 +2390,15 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, ocrMode = 
             return markers.length === numbers.length && numbers.every(n => markers.filter(m => m === n).length === 1);
           };
           const acceptsBatch = text => acceptsPages(pageNumbers, text);
+          // A batch that reports a page blank is retried page by page, upright (a sideways slide can look blank). A page the model
+          // still reports blank when read alone and upright is a blank page (a cover or signature page); it adds no text, and a
+          // filing whose every scanned page is blank stays unreadable below.
+          const isBlankPage = (n, text) => {
+            const markers = [...String(text || '').matchAll(/\[PAGE\s+(\d+)\]/gi)].map(match => Number(match[1]));
+            return markers.length === 1 && markers[0] === n && /\[NO READABLE TEXT\]/i.test(text) &&
+              !String(text).replace(/\[PAGE\s+\d+\]|\[NO READABLE TEXT\]/gi, '').trim();
+          };
+          const acceptsSingle = (n, text) => acceptsPages([n], text) || isBlankPage(n, text);
           const cached = await ocrTextCache.get(ocrCacheKey({ bytes: null, images, prompt }));
           const validCached = cached && acceptsBatch(cached) ? cached : null;
           if (!validCached && freshBatches >= 1) {
@@ -2394,7 +2410,7 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, ocrMode = 
               const rotated = await rotateOcrImages(images);
               const savedSingles = await Promise.all(pageNumbers.map((n, index) =>
                 ocrTextCache.get(ocrCacheKey({ bytes: null, images: [rotated[index]], prompt: pageBatchPrompt([n]) }))));
-              const validSingles = savedSingles.map((text, index) => text && acceptsPages([pageNumbers[index]], text) ? text : null);
+              const validSingles = savedSingles.map((text, index) => text && acceptsSingle(pageNumbers[index], text) ? text : null);
               if (!cached && !validSingles.some(Boolean)) {
                 batchText = await ocrPdfWithGemini(null, activeGeminiKey, {
                   images, pageNumbers, accept: acceptsBatch, totalMs: 60000, perModelMs: 30000
@@ -2411,23 +2427,26 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, ocrMode = 
                   }
                   if (!pageText) {
                     pageText = await ocrPdfWithGemini(null, activeGeminiKey, {
-                      images: [rotated[j]], pageNumbers: [n], accept: text => acceptsPages([n], text), totalMs: 80000, perModelMs: 35000
+                      images: [rotated[j]], pageNumbers: [n], accept: text => acceptsSingle(n, text), totalMs: 80000, perModelMs: 35000
                     });
                     if (!pageText) {
                       return { text: '', reason: 'OCR_UNAVAILABLE', detail: `No substantive OCR for scanned page ${n}`, retryAfterMs: 300000, ocrUsed: false, ocrAttempted: true };
                     }
                     freshBatches++;
                   }
-                  pieces.push(pageText);
+                  if (!isBlankPage(n, pageText)) pieces.push(pageText);
                 }
                 batchText = pieces.join('\n\n');
               }
             }
-            transcribed.push(`[scanned pages ${pageNumbers.join(', ')}]\n${batchText}`);
+            if (batchText) transcribed.push(`[scanned pages ${pageNumbers.join(', ')}]\n${batchText}`);
           } catch (ocrErr) {
             if (ocrErr.ocrDeferred) return { text: '', reason: ocrErr.code, detail: ocrErr.message, retryAfterMs: ocrErr.retryAfterMs, ocrUsed: false, ocrAttempted: true };
             throw ocrErr;
           }
+        }
+        if (!hasSubstantivePdfText(`${cleanText}\n${transcribed.join('\n')}`.replace(/\[(?:scanned pages [\d, ]+|PAGE\s+\d+)\]/gi, ' '))) {
+          return { text: '', reason: 'OCR_UNAVAILABLE', detail: 'Every scanned page is blank', retryAfterMs: 300000, ocrUsed: false, ocrAttempted: true };
         }
         const joined = `${cleanText}\n\n${transcribed.join('\n\n')}`.trim();
         return { text: joined, reason: null, detail: '', ocrUsed: true, ocrAttempted: true, textTruncated };

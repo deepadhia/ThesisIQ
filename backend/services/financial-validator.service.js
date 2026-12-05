@@ -1035,9 +1035,14 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
   if (cumulative && incomeIdentity(3) !== false) {
     const patCum = primary.owners || primary.pat;
     const rev = (i) => scaled(primary.revenue, i, f);
+    // other income beside revenue: a target stated on total income is judged on revenue + other income (a misread cell is unknown)
+    const otherIncomeAt = (i) => (primary.otherIncome && !isMisread("otherIncome", i) ? scaled(primary.otherIncome, i, f) : null);
     const fill = (prefix, curIdx, priorIdx, fyPriorIdx) => {
       result[`${prefix}Revenue`] = round2(rev(curIdx));
       result[`${prefix}RevenuePrior`] = round2(rev(priorIdx));
+      const oC = otherIncomeAt(curIdx), oP = otherIncomeAt(priorIdx);
+      if (oC !== null) result[`${prefix}OtherIncome`] = round2(oC);
+      if (oP !== null) result[`${prefix}OtherIncomePrior`] = round2(oP);
       result[`${prefix}RevenueYoYGrowthPct`] = pct(rev(curIdx), rev(priorIdx));
       const eC = ebitdaFor(curIdx), eP = ebitdaFor(priorIdx);
       if (eC !== null) { result[`${prefix}Ebitda`] = round2(eC); result[`${prefix}EbitdaMarginPct`] = round2((eC / rev(curIdx)) * 100); }
@@ -1050,6 +1055,8 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
       }
       if (fyPriorIdx !== null) {
         result.fyPriorRevenue = round2(rev(fyPriorIdx));
+        const oF = otherIncomeAt(fyPriorIdx);
+        if (oF !== null) result.fyPriorOtherIncome = round2(oF);
         const eF = ebitdaFor(fyPriorIdx);
         if (eF !== null) result.fyPriorEbitda = round2(eF);
         const pF = patCum ? scaled(patCum, fyPriorIdx, f) : null;

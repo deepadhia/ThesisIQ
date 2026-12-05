@@ -3,6 +3,8 @@ import { parseXbrlFactLedger } from '../xbrl-fact-ledger.service.js';
 import { parseContexts } from './contextParser.js';
 
 const CRORE = 10_000_000;
+// 2: other income and total income read beside revenue. A stored statement of an older version is replayed again (same XML).
+export const REPLAY_VERSION = 2;
 const fiscalStart = end => (Number(end.slice(5, 7)) < 4 ? Number(end.slice(0, 4)) - 1 : Number(end.slice(0, 4))) + '-04-01';
 
 function hasInrUnit(xml) {
@@ -33,14 +35,25 @@ function readRevenueAndProfit(facts, contextRef) {
   const owners = read('profitorlossattributabletoownersofparent');
   const minority = read('profitorlossattributabletononcontrollinginterests');
   const inCrores = fact => fact ? fact.numericValue / CRORE : null;
-  if (!owners) return { revenueCr: inCrores(revenue), groupPatCr: inCrores(group), ownersPatCr: null, ownersPatStatus: 'MISSING' };
+  // Total income = revenue from operations + other income. A company may guide on either; both are kept, and only when the three
+  // filed figures add up (rounding allowed for), so a target is judged on the measure management named.
+  const otherIncome = read('otherincome');
+  const totalIncome = read('income');
+  const roundingOf = facts => facts.reduce((total, fact) => {
+    const decimals = Number(fact?.decimals ?? 'INF');
+    return total + (Number.isInteger(decimals) && decimals >= -7 && decimals <= 7 ? 0.5 * 10 ** -decimals : 0);
+  }, 0);
+  const incomeAddsUp = revenue && otherIncome && totalIncome &&
+    Math.abs(revenue.numericValue + otherIncome.numericValue - totalIncome.numericValue) <= Math.max(1000, roundingOf([revenue, otherIncome, totalIncome]));
+  const income = { otherIncomeCr: incomeAddsUp ? inCrores(otherIncome) : null, totalIncomeCr: incomeAddsUp ? inCrores(totalIncome) : null };
+  if (!owners) return { revenueCr: inCrores(revenue), ...income, groupPatCr: inCrores(group), ownersPatCr: null, ownersPatStatus: 'MISSING' };
   const tolerance = [group, owners, minority].reduce((total, fact) => {
     const decimals = Number(fact?.decimals ?? 'INF');
     return total + (Number.isInteger(decimals) && decimals >= -7 && decimals <= 7 ? 0.5 * 10 ** -decimals : 0);
   }, 0);
   const comparable = group && minority;
   const reconciles = comparable && Math.abs(group.numericValue - owners.numericValue - minority.numericValue) <= tolerance;
-  return { revenueCr: inCrores(revenue), groupPatCr: inCrores(group), ownersPatCr: reconciles ? inCrores(owners) : null,
+  return { revenueCr: inCrores(revenue), ...income, groupPatCr: inCrores(group), ownersPatCr: reconciles ? inCrores(owners) : null,
     reportedOwnersPatCr: inCrores(owners), ownersPatStatus: reconciles ? 'RECONCILED' : comparable ? 'ATTRIBUTION_MISMATCH' : 'UNVERIFIED' };
 }
 
@@ -76,7 +89,7 @@ export function replayIntegratedStatement(xml, filing, { alias, bseCode } = {}) 
     context.endDate === priorEnd && !context.isSegment && matchesBasis(context));
   const prior = priorContexts.length === 1 ? readRevenueAndProfit(ledger.facts, priorContexts[0][0]) : null;
   return { ...filing, ...(matchesLegacyAlias && reportedSymbol !== filing.symbol ? { reportedSymbol } : {}),
-    contentSha256: ledger.sha256, quarter: { start: one.startDate, end: one.endDate, ...quarter },
+    contentSha256: ledger.sha256, replayVersion: REPLAY_VERSION, quarter: { start: one.startDate, end: one.endDate, ...quarter },
     priorQuarter: prior && { start: priorStart, end: priorEnd, ...prior },
     ytd: ytd && { start: four.startDate, end: four.endDate, ...ytd } };
 }

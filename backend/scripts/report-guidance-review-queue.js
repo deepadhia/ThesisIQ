@@ -11,6 +11,7 @@ function reviewStep(track) {
   if (['IN_PROGRESS', 'FUTURE'].includes(track.state)) return 'Verify current target and revisions';
   if (track.state === 'STATEMENT_CONFLICT') return 'Resolve conflicting filed results';
   if (!track.fullYearStatementUrl) return 'Locate the comparable full-year filing';
+  if (track.measure === 'UNCLEAR') return 'Check whether management guided revenue or total income';
   if (!track.outcomeOnOriginal) return 'Check metric, scope and period against the filed result';
   if (track.originalTiming === 'FIRST_SEEN_MID_YEAR') return 'Locate the opening guidance and verify the later revision';
   return 'Review opening guidance and filed delivery';
@@ -67,7 +68,13 @@ async function run(output) {
       const compared = track.fullYearStatementUrl && track.outcomeOnOriginal;
       targets++;
       if (compared) withComparableResults++;
-      const actual = track.fullYearStatementUrl ? link('Full-year result', track.fullYearStatementUrl) : '—';
+      // the verdict and figure, not just a link: what the review checks
+      const verdict = line => clean(String(line || '').replace(/^\S+\s+/, '').replace(/^(\w+) — .*?: delivered /, '$1: '));
+      const outcome = track.outcomeOnOriginal
+        ? `${verdict(track.outcomeOnOriginal.line)}${track.outcomeOnFinal && track.outcomeOnFinal.line !== track.outcomeOnOriginal.line ? `; revised target ${verdict(track.outcomeOnFinal.line)}` : ''}${track.originalTiming === 'FIRST_SEEN_MID_YEAR' ? ' (first seen mid-year, not counted)' : ''}`
+        : track.measure === 'UNCLEAR' ? `measure unclear: the year-to-date figure management cited (₹${track.versions[0].ytdAnchorCr} Cr) is not revenue, and total income was not read`
+        : track.state === 'IN_PROGRESS' && track.pacing.length ? `in progress, ${track.pacing.at(-1).ytd} ${clean(track.pacing.at(-1).status)}` : track.state.replaceAll('_', ' ').toLowerCase();
+      const actual = track.fullYearStatementUrl ? `${link('Full-year result', track.fullYearStatementUrl)}: ${outcome}` : outcome;
       lines.push(`| ${track.fy} ${track.label} | ${link(track.original.text, first.url)} · ${first.date} | ${link(track.final.text, last.url)} · ${last.date} | ${actual} | ${clean(reviewStep(track))} |`);
     }
     lines.push('');

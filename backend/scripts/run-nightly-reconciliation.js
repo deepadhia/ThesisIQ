@@ -21,7 +21,8 @@ import { generatePortfolioThesisBoard } from "./generate-portfolio-thesis-board.
 import { sendTelegramMessage } from "../services/telegram.service.js";
 import { evaluateAndDispatchDislocationAlerts } from "../services/valuation-dislocation-watchdog.service.js";
 import { syncDynamicMarketHolidays } from "../services/market-holidays.service.js";
-import { expectedResultPeriods, reconcileIntegratedResults } from "../services/xbrl/integratedResultReconciler.js";
+import { deliveryYearEnds, expectedResultPeriods, reconcileIntegratedResults } from "../services/xbrl/integratedResultReconciler.js";
+import { resolveCoveredDeadLetters } from "../services/dead-letter-resolution.service.js";
 import crypto from "crypto";
 
 // Table to guarantee strict idempotency across nightly/morning runs
@@ -135,11 +136,11 @@ export async function runNightlyReconciliation({ isDryRun = false } = {}) {
   }
 
   // ──────────────────────────────────────────────────────────────────────────
-  // STEP 3b: Official exchange results (XBRL) for the quarters whose results can still arrive. Evidence only, no alerts;
-  // idempotent, so a share already recorded costs one lookup. Until 2026-12-05 this ran only when someone ran it by hand.
+  // STEP 3b: Official exchange results (XBRL) for the quarters whose results can still arrive, and the last two fiscal year-ends (guidance
+  // delivery is judged on full-year figures). Evidence only, no alerts; idempotent, so a share already recorded costs one lookup.
   // ──────────────────────────────────────────────────────────────────────────
-  console.log("\n--- 🧾 Step 3b: Recording Exchange XBRL Results for the Latest Quarters ---");
-  for (const periodEnd of expectedResultPeriods(new Date())) {
+  console.log("\n--- 🧾 Step 3b: Recording Exchange XBRL Results for the Latest Quarters and Year-Ends ---");
+  for (const periodEnd of [...new Set([...deliveryYearEnds(new Date()), ...expectedResultPeriods(new Date())])]) {
     try {
       const xbrl = await reconcileIntegratedResults({ database: pool, periodEnd, apply: !isDryRun, log: () => {} });
       summaryReport.xbrlResults = [...(summaryReport.xbrlResults || []), { periodEnd, added: xbrl.added, missing: xbrl.missing.length, errors: xbrl.errors }];
@@ -148,6 +149,20 @@ export async function runNightlyReconciliation({ isDryRun = false } = {}) {
     } catch (err) {
       console.error(`[ERROR] Step 3b Exchange XBRL results for ${periodEnd} failed:`, err.message);
     }
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // STEP 3c: Close dead letters whose content was delivered by another filing (needs_review rows otherwise stay forever;
+  // 2026-12-05 replay found six, the oldest from 14 October). The uncovered ones stay for the self-audit's DEAD_LETTER_REVIEW.
+  // ──────────────────────────────────────────────────────────────────────────
+  console.log("\n--- 📭 Step 3c: Closing Dead Letters Covered by a Delivered Filing ---");
+  try {
+    const deadLetters = await resolveCoveredDeadLetters({ apply: !isDryRun, log: line => console.log(`   ${line}`) });
+    summaryReport.deadLetters = { examined: deadLetters.examined, closed: deadLetters.closed.length, open: deadLetters.open.map(r => r.ticker) };
+    console.log(`✅ ${deadLetters.examined} dead letter(s): ${deadLetters.closed.length} ${isDryRun ? "would be closed" : "closed"} as covered; ` +
+      `still in review: ${deadLetters.open.map(r => `${r.ticker} "${r.title}"`).join("; ") || "none"}`);
+  } catch (err) {
+    console.error("[ERROR] Step 3c Dead-letter closing failed:", err.message);
   }
 
   // ──────────────────────────────────────────────────────────────────────────

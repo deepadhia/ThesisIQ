@@ -2,9 +2,199 @@
 
 Start with the deployment update and forward-looking acceptance checks below. Section 10 records the TIMETECHNO FY25/FY26 pilot. Sections 1–9 record earlier state. See `docs/pilots/timetechno-two-year-history-2026-12-02.md`, `docs/conviction-history-implementation-plan-2026-12-01.md` and `.agents/AGENTS.md`.
 
+**Start with "Everything left and the gaps to the goal" just below (6 December):** it lists every open step, check, gap and decision in one place; the dated sections after it are the log.
+
 For the current gap inventory, the one-time remediation sequence, and the acceptance criteria for quarterly automation, start with [the 5 December filing pipeline plan](filing-pipeline-automation-plan-2026-12-05.md).
 
-## 5 December evening: NSE intake restored and exchange results automated (local, uncommitted)
+## Everything left and the gaps to the goal (consolidated 6 December 2026)
+
+**The goal** (from the [pipeline plan](filing-pipeline-automation-plan-2026-12-05.md)): for every tracked share, ThesisIQ shows what changed, the guidance management gave and revised, whether it delivered, and how the market reacted. Alerts are evidence-backed and never silently missed. A new symbol runs through the same workflow, and routine failures recover on their own or produce a specific exception.
+
+**Where it stands:**
+- Oracle runs `d8890e8`. Intake (NSE and BSE), the exchange XBRL results for the latest quarters and the two-year history backfill run on their own.
+- The Sep 2026 alert replay found no missed filings, and November alerts went out within minutes.
+- Judging guidance against delivered results works but covers too little. Three batches are built locally and not committed (28 files).
+
+Items marked *(carried over)* come from earlier sections and were not re-checked on 6 December.
+
+### A. Your steps now: commit and deploy
+
+1. **Commit the working tree.** All of it is uncommitted; there are three proposed messages. The batches share files (guidance-history, trajectory, reconciler, `run-nightly-reconciliation.js`), so commit them together or in this order:
+   - `scratch/commit-message-alert-replay.txt`: alert replay, closing stuck review rows, BSE `AttachHis` fallback, blank scanned pages;
+   - `scratch/commit-message-guidance-delivery.txt`: year-end exchange figures, last year's revenue from filed statements, verdicts in the review queue;
+   - `scratch/commit-message-like-for-like.txt`: revenue or total income as management named it, the 2% in-line band, the other-income replay and parser fields, extractor `.8`.
+
+   Gates on the combined tree: lint clean, heart 623/623, full 1,577/1,577.
+2. **Deploy to Oracle:** `ssh thesisiq "cd ~/multibagger-live && bash scripts/update-oracle-daemon.sh"`, then `node --env-file=.env.local backend/scripts/smoke-check.js` on the server.
+3. **Close the stuck review rows:**
+   - `node --env-file=.env.local backend/scripts/resolve-dead-letters.js --apply` (or wait for Monday's Step 3c);
+   - requeue SHAKTIPUMP's monitoring-agency report: `node --env-file=.env.local backend/scripts/requeue-stuck-filings.js --ids cfdc4bdc-4998-4726-a96e-163da60e4308 --only --apply`.
+4. **Optional, to see verdicts sooner:** run `node --env-file=.env.local backend/scripts/recover-integrated-results.js --period=2026-03-31 --watchlist --apply`, then the same with `--period=2025-03-31`. This also replays already-stored year-ends with other income (`replayed` in the summary).
+
+### B. What runs by itself after deploy, and what to check
+
+| When | What | Check |
+|---|---|---|
+| Weekdays 18:15 IST (first run Monday) | Step 3b stores the latest quarters plus the 2025-03-31 and 2026-03-31 year-ends; older rows get other income. Step 3c closes covered stuck rows. | Reconciliation log: per period `added` / `replayed` / `noConsolidatedSource` (JSLL has no 2025-03-31 record); Step 3c should report 5 closed, SHAKTIPUMP open |
+| Nights 00:30–07:00 IST | History job: up to 25 calls a night tagged with their target's measure, without AI (log line `target measures`). Stored results re-read once for extractor `.8`; scanned quarters need OCR, at most 3 a night, so expect about two weeks. | `ssh thesisiq "pm2 logs guidance-history --lines 40 --nostream"`; the coverage report shows these quarters as PENDING until re-read |
+| After both | Review queue: `node --env-file=.env.local backend/scripts/report-guidance-review-queue.js` | Judged finished years about 15–16 (from 9). INOX FY25 reads "measure unclear" until its nine-month statement is OCR'd again, then "Total income … MET … 99.8% … in line". LUMAX/TRANSRAILL FY26 MET, SHAKTIPUMP FY26 MISSED, SBCL FY25 MISSED, SKIPPER/ASTRAMICRO FY25 MET. |
+
+**Checks to rerun:**
+- **Coverage report:** `node --env-file=.env.local backend/scripts/report-two-year-coverage.js` writes `docs/two-year-coverage.md`. Baseline: results 148 available / 2 standalone / 10 pending; calls 131 / 16 pending / 13 not available.
+- **Alert replay after the December-quarter season** (results due by mid-February 2027): `node --env-file=.env.local backend/scripts/audit-quarter-alerts.js --since=2027-01-01 --until=2027-02-20`. It confirms November-level delays and no cross-exchange duplicate alerts, now that every row is hashed.
+- **First live test of Step 3b:** a new quarter (2026-12-31) in January. Every share should be reconciled or show why not.
+
+### C. Gaps to close for the goal, in priority order
+
+**Guidance vs delivery (credibility): the largest remaining gap**
+
+1. **Full-year columns of March-quarter PDFs are not read.** Several were stored quarter-only: SHAKTIPUMP, TRANSRAILL and LUMAX FY26; CCL FY26; ASTRAMICRO and LUMAX FY25. The exchange XBRL now covers FY25 and FY26 revenue, but not FY24 (before the integrated filing) or EBITDA. Fix in the parser (`fill('fy', …)` needs the five-column layout recognised) and test on the real PDFs.
+2. **EBITDA targets are never judged.** They need last year's EBITDA (GRAVITA) or the year's EBITDA itself (ELECON FY25). The XBRL carries finance costs, depreciation and other income, so EBITDA could come from the exchange too. Not built.
+3. **Growth guides whose quote does not name the metric are dropped.** INOX FY25's "around 18% to 20% growth year-on-year" and "growth of 20% over the last year" never became a track (they were missed: revenue +15.2%). `ledgerClaimToGuide` requires "revenue / sales / topline / turnover" inside the quote (`QUOTE_MUST_SAY.REVENUE_GROWTH`). Fix: check the surrounding passage for the metric at read time, as `guidance-measure-basis` does for the cited figure, and re-tag stored calls without AI.
+4. **Most verdicts come from mid-year guides,** which by design stay out of the delivery record. A share needs at least 2 judged start-of-year guides for a label. For each share, find why the opening guide (Q4 or Q1 call, before 31 July) was not extracted: no call filed, an image transcript, or a claim rejected by scope or period rules.
+5. **Reviewed guidance does not feed the trajectory.** HBLENGINE, HSCL, MOREPENLAB, POLICYBZR, SJS and TIMETECHNO show `NO_NUMERIC_GUIDANCE_FOUND`. `management_guidance_claims` (TIMETECHNO has reviewed promises) is a separate workflow (plan §3.1).
+6. **Revision chains:**
+   - relative cuts ("about 5% lower") and clarifications are not linked to their original;
+   - Elecon FY26 acceptance case: ₹2,650 Cr opening target, July arbitration clarification, January relative cut, ~₹2,341 Cr adjusted result. Today its final target still equals the original (plan §3.2).
+7. **Basis coverage is incomplete:**
+   - calls transcribed from recordings have no stored text, so their targets cannot carry a cited year-to-date figure;
+   - adjusted revenue, segment and volume bases are not separated yet (plan §3.3).
+8. **Standalone and half-yearly filers are not judged:** LUMAX FY25 has standalone statements only; JSLL reported half-yearly as an SME until June 2025. JSLL's two quarters are recorded in `backend/config/coverage-dispositions.json`; LUMAX has no record yet.
+
+**Data coverage (plan §1)**
+
+9. **The 160-cell matrix:** give every share-quarter an explicit status and source. 50 PDF-only quarters still need corroboration against exchange figures, metric by metric. The 12 quarter gaps of 5 December each need evidence or a documented reason (HBL five, JSLL and SBCL two each, JYOTICNC, MOREPENLAB and SHAKTIPUMP one each).
+10. **Weak call coverage:** ANANTRAJ and HBLENGINE 1 of 8 quarters, MOREPENLAB 3 of 8 (no call filings Aug 2025 – Aug 2026, unverified), SHAKTIPUMP 4 of 8.
+
+**Intake and recovery (plan §2)**
+
+11. **Collection is not separated from processing.** Polling still shares the scanner budget with PDF reading. NSE timeouts and the polled count are fixed; a durable per-share poll cursor is not built.
+12. **Extractor changes can break dedupe.** An extractor change alters the content hash (INOX MoU), so a re-extracted copy can slip past dedupe and the same filing can be alerted twice. A spacing-blind key was tried and showed no benefit; a stable key (exchange id plus file size) is untested.
+13. **Unreadable PDFs are visible but not recovered:** the ELECON 14 Oct re-filed PDF is corrupt, and some BSE 404s carry no `AttachHis` copy.
+
+**Alerts and market context (plan §4): not built as the plan specifies**
+
+14. **Market reaction:** 1-, 3- and 5-session reaction against a benchmark, per event.
+15. **Shareholding:** changes by promoters, FIIs and DIIs.
+16. **One alert lifecycle** across NSE/BSE copies, later versions and the digest.
+17. **A dashboard view that answers, per share:** what changed, its evidence, what management promised, what was delivered, and how the market reacted.
+
+### D. Your decisions and reviews
+
+- **Results-alert guidance record:** set `RESULTS_GUIDANCE_RECORD=on` in Oracle `.env.local` before the January results; the replay is in `scratch/guidance-record-replay-2026-12-02.md`. *(carried over; the current server value was not checked)*
+- **Review original promises:** about 20 minutes per share with `backend/scripts/review-management-guidance-evidence.js`, before delivery labels are treated as more than provisional. *(carried over)*
+- **Requeue the CCL / ELECON results rows** that hold old cumulative figures (section 5, step 9). *(carried over)*
+- **Remove the remaining public SELECT grants** once `lockdown-public-table-access.js` accepts an empty read list (section 5, step 8). *(carried over)*
+- **Dashboard:** decide on an audited "retry filing" action and on "archive a share", which needs a `stocks_category_check` migration. *(carried over)*
+- **Valuation inputs:** growth for ASTRAMICRO and MOREPENLAB; which EBITDA basis the hurdles use. *(carried over)*
+- **AI capacity for results season:** a Cerebras or Mistral key, or about $10 of OpenRouter credit. *(carried over)*
+
+**Done when** (plan completion criteria):
+- a prior-quarter replay and a live shadow run across the watchlist show correct result identity and units, explain every source gap, recover from simulated provider failures, build source-backed guidance timelines and produce deduplicated alert drafts;
+- two successive reporting cycles complete with no direct database repairs and no ticker-specific code.
+
+Next reporting cycle: December-quarter results, mid-January to mid-February 2027.
+
+## 6 December: rupee targets judged like-for-like (local, uncommitted)
+
+The review of INOX's FY25 verdict, "MISSED (96.7%)", showed it was wrong. On the 10 February 2025 call management said: "so far, we have achieved around INR 971 crores and our target numbers are around INR 1,350 crores for this year." The ₹971 Cr is the nine-month **total income**; revenue from operations was ₹936.6 Cr. FY25 total income was ₹1,346.7 Cr: ₹1,306.0 Cr revenue plus ₹40.7 Cr other income. That is 99.75% of the target, and the audited results and the exchange XBRL agree. The check had compared the target with revenue from operations.
+
+The user chose the Street standard. Guidance is judged on the measure management named, and a point target delivered within 2% counts as in line. Changes, each test-first:
+
+1. **The exchange XBRL replay reads other income and total income.** It reads `OtherIncome` and `Income` beside revenue, and keeps them only when the three figures add up. The replay version is 2. The reconciler replays a stored statement of an older version from the same XML (`ON CONFLICT … DO UPDATE … WHERE replayVersion <`) and counts it as `replayed`. Code: `integratedStatementReplay.js`, `integratedResultReconciler.js`.
+2. **The PDF parser keeps cumulative other income.** It stores `ytdOtherIncome`, `ytdOtherIncomePrior`, `fyOtherIncome`, `fyOtherIncomePrior` and `fyPriorOtherIncome` (`financial-validator.service.js`). The extractor version moves to `.8`, so stored results statements are re-read once; scanned ones are re-read with OCR, within the per-run cap.
+3. **Each rupee revenue claim records its measure.** `services/guidance-measure-basis.service.js` adds two fields:
+   - `measureBasis`, the measure the quote or metric names ("total income", or "revenue / sales / topline / turnover");
+   - `ytdAnchorCr`, the year-to-date figure management cites in the same answer before the target ("achieved", "done", "so far" and similar, within 450 characters, never from the analyst's question).
+
+   New calls get both at read time. Calls read earlier are tagged by `annotateStoredMeasures`, which re-reads their text without AI. It runs in the nightly history job, up to 25 documents a run, and marks each claim once.
+4. **The trajectory judges each rupee target like-for-like** (`measureOfGuide`, `onTotalIncome`):
+   - on the measure the quote names;
+   - otherwise on whichever measure the cited figure matches (within 1.5%) on the latest half-year or nine-month statement filed by then;
+   - otherwise on revenue from operations.
+
+   A track whose cited figure is not revenue, and whose statement cannot test total income, is `measure: 'UNCLEAR'` and gets no verdict. So is a total-income target whose full-year other income was not read. The verdict line names the measure ("Total income FY25 guide …").
+5. **A point rupee target delivered within 2% is MET**, with the line saying "in line with a point target". A range is still judged on its lower end. The pacing test that had pinned 98.4% as PARTIAL now expects MET; 97.5% stays PARTIAL.
+6. **The review queue names the problem.** It shows "measure unclear …", with the step "Check whether management guided revenue or total income".
+
+Read-only simulation on production (`scratch/guidance-delivery/like-for-like.mjs`): 97 calls and decks were re-read with no AI and 6 cited figures were found. Only INOX FY25 changes: MISSED (96.7%) becomes **measure unclear**. Its nine-month statement was read by OCR, so its other income appears only after the `.8` re-read OCRs that PDF again. Then it is judged on total income: MET, 99.8%, in line. No other verdict changed.
+
+After deploy, everything runs on its own:
+- Monday's Step 3b replays the year-ends with other income.
+- The night history job tags stored calls and re-reads results.
+
+Gates: `npm run lint:backend` is clean, `npm run test:heart` passes 623/623 and `npm test` passes 1,577/1,577. One run hit a timeout in `worker-pipeline.test.js` under load; the file passes alone, twice, and the rerun of the suite was clean. The proposed commit message is in `scratch/commit-message-like-for-like.txt`.
+
+Still open from this:
+- **INOX FY25 growth target missed but not tracked:** the 18–20% guide (revenue +15.2%) has no trajectory track, because its FY25 revenue-growth claims never became a track.
+- **The basis tag needs the call text:** calls transcribed from recordings have no stored text, so their claims are marked without a cited figure.
+
+## 5 December night: guidance vs delivery (local, uncommitted)
+
+Follows section 3 of the pipeline plan. Before this, 9 of 25 finished-year guidance tracks (FY25, FY26) were judged against a filed result. The other 16 failed for generic reasons:
+
+- No exchange year-end figure was stored for most shares. The nightly step reconciled only the latest quarters, so `integrated_result_evidence` held no 2026-03-31 row for 15 shares.
+- The integrated-filing XBRL carries no prior-year column, so a growth guide could not be judged even when the year-end was stored.
+- Several March-quarter PDF statements were stored quarter-only, because the full-year columns were not read.
+- EBITDA growth tracks lack the prior-year EBITDA.
+
+Three changes, each test-first:
+
+1. **`deliveryYearEnds(now)`** in `services/xbrl/integratedResultReconciler.js` returns the last two 31 March year-ends whose audited results are due, 60 days after the year ends. Nightly Step 3b now reconciles these alongside the latest quarters, so judging guidance never waits on a hand run. On 2026-12-05 they are 2025-03-31 and 2026-03-31. Tests are in `integrated-result-reconciler.test.js`.
+2. **`filedPriorYearRevenue`** in `guidance-trajectory.service.js` supplies last year's revenue for an exchange annual figure when the exchange has no prior-year record. It takes the figure from a consolidated statement filed by the company:
+   - last year's annual statement;
+   - failing that, this year's 6- or 9-month statement, which prints the prior full year.
+
+   A standalone statement is never used, and the exchange's own prior-year record wins when one exists. The test is in `guidance-history.test.js`.
+3. **The review queue's "Filed actual" cell** now carries the verdict and the figure, for example "MISSED: ₹2,366 Cr (89.3% of the target)". It also notes the revised-target verdict, "first seen mid-year, not counted", or the in-progress pacing (`report-guidance-review-queue.js`).
+
+Simulated on production, read-only (dry-run exchange year-ends cached in `scratch/guidance-delivery/xbrl-yearends.json`): **judged tracks rise from 9 to 16** once the year-ends are stored. Each new verdict was checked against its source:
+
+| Share | Year | Delivered | Guided | Verdict |
+|---|---|---|---|---|
+| LUMAX | FY26 | +33.9% | 15–20% | MET |
+| TRANSRAILL | FY26 | +29.6% | 23–25% | MET |
+| SHAKTIPUMP | FY26 | +7.2% | 25–30% | MISSED |
+| SBCL | FY25 | −0.1% | | MISSED |
+| SKIPPER | FY25 | +40.9% (FY24 ₹3,282 Cr from the H1 statement) | | MET |
+| INOX | FY25 | ₹1,306 Cr | ₹1,350 Cr | MISSED (96.7%) |
+| ASTRAMICRO | FY25 | ₹1,051 Cr | ₹1,000–1,100 Cr | MET |
+
+Several are first seen mid-year and stay out of the delivery record by design.
+
+After deploy, nothing has to be run by hand. Monday's nightly Step 3b stores both year-ends; then `report-guidance-review-queue.js` shows the verdicts. To get them sooner, run `recover-integrated-results.js --period=2026-03-31 --watchlist --apply`, and then the same command with `--period=2025-03-31`. In the dry runs, 20/20 shares validated for 2026-03-31 and 19/20 for 2025-03-31; JSLL is a half-yearly SME filer.
+
+Still open:
+
+- **Quarter-only March statements:** parse the full-year columns from the March-quarter PDFs. These are the PDF-only years the exchange cannot supply, such as FY24 priors.
+- **EBITDA tracks:** these need the prior-year EBITDA (GRAVITA) or the EBITDA itself (ELECON FY25).
+- **Reviewed ledger:** `management_guidance_claims` does not feed the trajectory. HBLENGINE, HSCL, MOREPENLAB, POLICYBZR, SJS and TIMETECHNO show `NO_NUMERIC_GUIDANCE_FOUND`.
+- **Relative cuts:** the Elecon acceptance case's January cut and July clarification are not captured, so its final guide still equals the ₹2,650 Cr original.
+- **Standalone and SME filers:** LUMAX FY25 has standalone-only statements, and JSLL files half-yearly as an SME.
+
+Gates: `npm run lint:backend` is clean, `npm run test:heart` passes 623/623 and `npm test` passes 1,563/1,563. The proposed commit message is in `scratch/commit-message-guidance-delivery.txt`.
+
+## 5 December late evening: Sep 2026 quarter alert replay (local, uncommitted)
+
+The NSE intake fix above is deployed as `d8890e8`. The alert replay is new: `node --env-file=.env.local backend/scripts/audit-quarter-alerts.js --since=2026-10-01 --until=2026-12-05` (read-only; it downloads NSE's dated filing list per share and sends nothing). Logic: `services/quarter-alert-audit.service.js`, tests `quarter-alert-audit.test.js`. Output for the Sep 2026 season: [docs/quarter-alert-audit-2026-q2fy27.md](quarter-alert-audit-2026-q2fy27.md) (+ `.json`).
+
+How it matches: each NSE filing takes its own stored row (NSE id or file name), then at most one copy from the other exchange (same kind, within 3 h, nearest first, so several same-evening notices stay separate), then the row a "Duplicate of an already processed filing (X)" skip points to. A row stored a day or more after filing that is flagged sent but has no alert time (the 3 December history load) is `BACKFILLED`, not a send. A filing whose every copy was skipped as a copy of a filing another item reports is `COPY_OF_PROCESSED`.
+
+Findings (20 shares, 352 NSE filings, 264 material):
+
+- **Intake:** 0 filings missed (every material NSE filing was stored from NSE or BSE). Live intake median 6 min, p90 86 min. 3 events (SJS capacity addition, SHAKTIPUMP acquisition, INOX takeover disclosure) were stored only by catch-up and archived unread; all three were filed while NSE intake was dead and had no BSE copy stored.
+- **Alert delay by month** (median, filing to alert): October results 8.2 d, calls 3.9 d, decks 4.9 d, events 5.1 d (a backlog released together on 1 November, 16:00 IST); November results 6.6 h, calls 11 min, decks 5 min, events 4 min. The slow November results (INOX 97 h, SJS 72 h, TIMETECHNO 48 h, JYOTICNC 13 h, HBLENGINE and TRANSRAILL ~6 h) all sat in `pending_stage1`/`needs_review` until a repair requeue on 3 November 19:38 or 7 November 14:49 IST; none shows that since.
+- **Results:** no results filing went unalerted. The 3 "results outcome without an alert" rows are board outcomes about other things (GRAVITA US subsidiary, JSLL cost auditor, HSCL corporate guarantee).
+- **Duplicate alerts (8):** SJS, SKIPPER, TIMETECHNO, SHAKTIPUMP calls, the LUMAX and JYOTICNC decks, and the SBCL call were alerted from both exchanges, plus the INOX MoU press release (BSE 3 Dec 17:47, NSE 5 Dec 19:42 IST). Cause: rows stored before ~9 November carry no `content_hash` (weekly counts: every text row unhashed until the week of 8 November, none since), so the content dedupe had nothing to match (6 of 8). SBCL's NSE copy is a different PDF (page numbers, longer). INOX: both PDFs extract identically today and the stored 3 December text matches today's extraction up to the 4000-character cut, yet the stored hashes differ, most likely because the extractor changed between the two runs. A whitespace/punctuation-blind key was tried and reverted: on production rows it matched nothing the exact hash did not already match.
+- **Stuck in review (5):** INOX, POLICYBZR, QPOWER call notices and the SBCL deck in `NEEDS_REVIEW` since late October/early November; the SHAKTIPUMP monitoring-agency report (no extractable text). Nothing resolves `NEEDS_REVIEW` on its own.
+
+**Dead letters (needs_review) now close when covered, and two read failures behind them are fixed.** Six rows were in `needs_review` (ELECON's 14 Oct results letter, which NSE titled "Record Date", was the sixth). `services/dead-letter-resolution.service.js` closes a dead letter when a delivered (alert, digest or board) filing of the same stock carried its content: same kind within 3 days for results and decks, or the call's transcript up to 14 days later for a recording or call notice. The row becomes `completed` with `event_analysis.covered_by` (covering id, title, date, delivery, reason). It runs as Step 3c of the weekday nightly reconciliation; `backend/scripts/resolve-dead-letters.js` is the dry-run-first CLI. Dry run on production: ELECON (results alerted from the 13:18 letter; this re-filed PDF is corrupt), SBCL deck (BSE copy alerted), INOX and QPOWER call recordings, and the POLICYBZR call notice (transcripts alerted or put on the board) would close. SHAKTIPUMP's monitoring-agency report has no covering filing and stays open. Two fixes in `announcement.service.js` make it readable: (1) BSE had moved the file from `AttachLive` to `AttachHis` (live path 404), so the download now retries `AttachHis` on a 404; (2) its pages 2–3 are blank, and a batch containing `[NO READABLE TEXT]` was rejected and the page then rejected again when read alone, so the filing could never be read. A page still reported blank when read alone and upright is now accepted as blank and adds no text; a filing whose every scanned page is blank stays unreadable. Locally, the patched extractor read all 21 pages (39,001 characters) in 8 cycles. Tests: `dead-letter-resolution.test.js`, `pdf-ocr-defer.test.js` (+4).
+
+After deploy: `node --env-file=.env.local backend/scripts/resolve-dead-letters.js --apply` (or wait for Monday's Step 3c), then requeue SHAKTIPUMP so the worker reads it: `node --env-file=.env.local backend/scripts/requeue-stuck-filings.js --ids cfdc4bdc-4998-4726-a96e-163da60e4308 --only --apply`. Its alert will be three weeks late.
+
+Open from this replay: rerun it after the December results season to confirm the November-level delays and that cross-exchange duplicates stay at zero now that every row is hashed.
+
+## 5 December evening: NSE intake restored and exchange results automated (deployed as d8890e8)
 
 Oracle runs `55f29aa`. Live checks (read-only) found two production gaps, both fixed locally:
 

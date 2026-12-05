@@ -166,10 +166,14 @@ describe("year-end outcome: was the full-year guide fulfilled? (management credi
     expect(out("FY27 full year revenue growth of 25%.", "Revenue growth FY27", "25%").items[0].status).toBe("MISSED");
     expect(out("FY27 full year revenue growth of 15-18%.", "Revenue growth FY27", "15-18%").items[0].line).toMatch(/delivered \+19\.2%/);
   });
-  it("rupee revenue: MET when reached, MISSED when more than 3% short", () => {
+  // 2026-12-05: a single-figure target delivered within 2% is in line (met), as the Street reads a point guide; it was PARTIAL before
+  it("rupee revenue: MET when reached or within 2% of a point target, PARTIAL within 3%, MISSED when more than 3% short", () => {
     expect(out("FY27 full year revenue of Rs 3,000 crores.", "Revenue FY27", "₹3,000 Cr").items[0].status).toBe("MET");
     expect(out("FY27 full year revenue of Rs 3,300 crores.", "Revenue FY27", "₹3,300 Cr").items[0].status).toBe("MISSED");
-    expect(out("FY27 full year revenue of Rs 3,150 crores.", "Revenue FY27", "₹3,150 Cr").items[0].status).toBe("PARTIAL");   // 98.4% of target
+    const inLine = out("FY27 full year revenue of Rs 3,150 crores.", "Revenue FY27", "₹3,150 Cr").items[0];   // 98.4% of target
+    expect(inLine.status).toBe("MET");
+    expect(inLine.line).toMatch(/in line with a point target/);
+    expect(out("FY27 full year revenue of Rs 3,180 crores.", "Revenue FY27", "₹3,180 Cr").items[0].status).toBe("PARTIAL");   // 97.5% of target
   });
   it("margin: MET at or above the bottom, PARTIAL within half a point, MISSED below that", () => {
     expect(out("FY27 full year EBITDA margin of 16%.", "EBITDA margin FY27", "16%").items[0].status).toBe("MET");

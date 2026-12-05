@@ -14,6 +14,7 @@ import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, get
 import { detectDocumentUnit, extractDeterministicFinancials, isPlausibleResultPeriod, quarterEndBefore } from './financial-validator.service.js';
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
 import { discoverManagementGuidanceCandidates } from './management-guidance-discovery.service.js';
+import { measureContext } from './guidance-measure-basis.service.js';
 import { archiveTranscriptPageFromCover, resolveIssuerTranscriptArchive } from './issuer-transcript-archive.service.js';
 import { geminiOcrCooldownUntil } from './ocr-quota.service.js';
 import { extractAudioUrlFromFiling } from './audio-transcript-analyzer.service.js';
@@ -26,7 +27,9 @@ import { extractAudioUrlFromFiling } from './audio-transcript-analyzer.service.j
 // .7: a statement read without a provable period goes to page OCR and is never COMPLETE unproven; a recording-only call is
 //     transcribed (bounded, only for a quarter with no written transcript); every older-version skipped call cover is re-read
 //     once (download only; archive links and recordings the old reader skipped)
-export const EXTRACTOR_VERSION = 'guidance-history-2026-12-05.7';
+// .8: results statements keep the cumulative other income (a rupee target stated on total income is judged on total income);
+//     calls and decks are not re-read for it (annotateStoredMeasures re-reads their text without AI)
+export const EXTRACTOR_VERSION = 'guidance-history-2026-12-05.8';
 /** A recording is transcribed only once its written transcript is overdue (SEBI asks for it within five working days). */
 export const AUDIO_MIN_AGE_DAYS = 10;
 const RESULTS_REREAD_BEFORE = new Set(['NO_STATEMENT', 'UNREADABLE', 'COMPLETE', 'DUPLICATE']);
@@ -67,6 +70,48 @@ export function classifyHistoryFiling({ title = '', attachment_url = '', filing_
   // A results PDF filed under another subject ("Dividend": HBL Mar 2025) is recognised by its own file name
   if (/financial[-_ ]?results?|outcome[-_ ]?and[-_ ]?(?:financial[-_ ]?)?results?|results?[-_ ]?(?:q[1-4]|fy\s?\d)/i.test(urlPath.split('/').pop() || '')) return 'RESULTS';
   return null;
+}
+
+/** Each rupee revenue claim with the measure it names and the year-to-date figure cited beside it (the text itself is not stored). */
+export function annotateMeasures(claims, text) {
+  return claims.map(claim => {
+    const context = measureContext(claim, text);
+    return context ? { ...claim, ...context } : claim;
+  });
+}
+
+/**
+ * Calls and decks read before the measure was kept: re-read each one's text (no AI) and annotate its rupee revenue claims. Every
+ * claim is marked once, found or not (a figure is kept only where the quote is found verbatim), so nothing is downloaded twice;
+ * a download error leaves the row for the next run. Writes only with apply.
+ */
+export async function annotateStoredMeasures({ database = defaultPool, tickers = null, apply = false, extract = extractTextFromPdfUrl,
+  limit = 25, log = console.log } = {}) {
+  const { rows } = await database.query(`SELECT id, ticker, source_url, claims FROM guidance_history_documents
+    WHERE doc_kind IN ('CALL','DECK') AND status IN ('COMPLETE','INCOMPLETE') AND jsonb_typeof(claims) = 'array'
+      AND ($1::text[] IS NULL OR ticker = ANY($1::text[])) ORDER BY filing_date`, [tickers]);
+  const pending = claim => measureContext(claim, '') && !Object.prototype.hasOwnProperty.call(claim, 'ytdAnchorCr');
+  const due = rows.filter(row => Array.isArray(row.claims) && row.claims.some(pending));
+  const summary = { candidates: due.length, annotated: 0, anchors: 0, noText: 0, failed: 0 };
+  for (const row of due.slice(0, limit)) {
+    let text;
+    try {
+      text = await extract(row.source_url, { allowOcr: false });
+    } catch (err) {
+      summary.failed++;
+      log(`[GUIDANCE MEASURES] ${row.ticker} ${row.source_url}: ${err.message}`);
+      continue;
+    }
+    if (!text?.trim()) summary.noText++;
+    const claims = row.claims.map(claim => (pending(claim) ? { ...claim, ...measureContext(claim, text || '') } : claim));
+    summary.anchors += claims.filter((claim, i) => pending(row.claims[i]) && claim.ytdAnchorCr).length;
+    if (apply) {
+      const { rowCount } = await database.query(`UPDATE guidance_history_documents SET claims = $2::jsonb WHERE id = $1 AND claims = $3::jsonb`,
+        [row.id, JSON.stringify(claims), JSON.stringify(row.claims)]);
+      if (rowCount) summary.annotated++;
+    }
+  }
+  return summary;
 }
 
 /** The statement figures kept for trajectory and fulfilment (numbers and labels only; never raw text). */
@@ -216,7 +261,7 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
   const found = await discoverManagementGuidanceCandidates({
     source: { stockId: doc.stock_id, ticker: doc.ticker, sourceAnnouncementId: doc.id, sourceUrl: base.sourceUrl, documentKind: doc.doc_kind === 'DECK' ? 'DECK' : 'CONCALL' },
     sourceText: text, callLlm });
-  const claims = (found.input?.sources?.[0]?.claims || []);
+  const claims = annotateMeasures(found.input?.sources?.[0]?.claims || [], text);
   return { ...common, status: found.status === 'COMPLETE' ? 'COMPLETE' : 'INCOMPLETE', claims, acceptedCount: claims.length,
     rejectedCount: found.rejected || 0, lastError: found.error || null, rateLimited: Boolean(found.rateLimited), usedLlm: true };
 }

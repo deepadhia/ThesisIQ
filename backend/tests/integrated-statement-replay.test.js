@@ -58,3 +58,18 @@ it('withholds owners PAT when it does not reconcile to group PAT and non-control
     groupPatCr: 0.09, ownersPatCr: null, reportedOwnersPatCr: 0.0799, ownersPatStatus: 'ATTRIBUTION_MISMATCH',
   });
 });
+
+// A revenue target stated on total income ("we have achieved around INR 971 crores", the 9M total income, INOX Feb 2025) is judged
+// on total income: revenue from operations alone made a 99.75% delivery look like a 96.7% miss (2026-12-05 review)
+it('reads other income and total income beside revenue, and marks the replay version', () => {
+  const withIncome = xml.replace('</xbrli:xbrl>', `<ind:OtherIncome contextRef="FourD" unitRef="INR">600000</ind:OtherIncome>
+  <ind:Income contextRef="FourD" unitRef="INR">14600000</ind:Income></xbrli:xbrl>`);
+  const statement = replayIntegratedStatement(withIncome, filing);
+  expect(statement.replayVersion).toBe(2);
+  expect(statement.ytd).toMatchObject({ revenueCr: 1.4, otherIncomeCr: 0.06, totalIncomeCr: 1.46 });
+  // total income that does not add up from its parts is not trusted
+  const broken = withIncome.replace('>14600000<', '>15000000<');
+  expect(replayIntegratedStatement(broken, filing).ytd).toMatchObject({ otherIncomeCr: null, totalIncomeCr: null });
+  // a filing without the rows leaves them empty
+  expect(replayIntegratedStatement(xml, filing).quarter).toMatchObject({ otherIncomeCr: null, totalIncomeCr: null });
+});

@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool } from '../db/pool.js';
 import { runLlm } from '../services/llm.service.js';
-import { ensureBackfillJobs, ingestPendingShares, runGuidanceHistoryBackfill } from '../services/guidance-history.service.js';
+import { annotateStoredMeasures, ensureBackfillJobs, ingestPendingShares, runGuidanceHistoryBackfill } from '../services/guidance-history.service.js';
 import { downloadAndExtractMp3, getWhisperApiKey, isYtDlpAvailable, resolveAudioMediaUrl, transcribeAudioWithGroqWhisper }
   from '../services/audio-transcript-analyzer.service.js';
 
@@ -78,6 +78,11 @@ export async function main(argv = process.argv) {
       if (created) console.log(`[GUIDANCE HISTORY] ${created} new share job(s) created`);
       const ingested = await ingestPendingShares(pool, { apply, tickers, resyncSources });
       if (ingested.length) console.log(`[GUIDANCE HISTORY] ingestion: ${JSON.stringify(ingested)}`);
+      // calls read before rupee targets kept their measure: re-read the text (no AI), bounded per run; a failure never stops the run
+      try {
+        const measures = await annotateStoredMeasures({ database: pool, tickers, apply });
+        if (measures.candidates) console.log(`[GUIDANCE HISTORY] target measures: ${JSON.stringify(measures)}`);
+      } catch (err) { console.error(`[GUIDANCE HISTORY] target measures: ${err.message}`); }
       const summary = await runGuidanceHistoryBackfill({ database: pool, tickers, maxLlmDocs, maxOcrDocs, revisitSkipped, revisitEmpty, revisitUnreadable, allowOcr, apply, callLlm: runLlm,
         transcribeAudio, maxAudioDocs,
         deadline: Date.now() + minutes * 60000 });

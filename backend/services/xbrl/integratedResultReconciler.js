@@ -31,12 +31,24 @@ export function expectedResultPeriods(now = new Date()) {
     .map(t => new Date(t).toISOString().slice(0, 10));
 }
 
+/**
+ * The last two fiscal year-ends (31 March) whose audited annual results are due (60 days after the year ends, SEBI LODR 33(3)).
+ * Guidance delivery is judged on full-year figures, so these stay recorded beside the latest quarters; already-recorded shares cost
+ * one lookup each.
+ */
+export function deliveryYearEnds(now = new Date()) {
+  const dueDays = 60;
+  let year = now.getUTCFullYear();
+  while (now.getTime() < Date.UTC(year, 2, 31, 23, 59, 59) + dueDays * 86400000) year--;
+  return [`${year - 1}-03-31`, `${year}-03-31`];
+}
+
 export async function reconcileIntegratedResults({ database = defaultPool, periodEnd, tickers = null, apply = false,
   discover = discoverNseConsolidatedFilings, fetcher = fetch, replay = replayIntegratedStatement, log = console.log } = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd || '')) throw new Error('periodEnd must be YYYY-MM-DD');
   const { rows: stocks } = await database.query(`SELECT id, ticker, nse_symbol, bse_scrip_code FROM stocks
     WHERE category IN ('Core','Watchlist') AND ($1::text[] IS NULL OR ticker = ANY($1::text[])) ORDER BY ticker`, [tickers]);
-  const summary = { periodEnd, tracked: stocks.length, sourcesValidated: 0, added: 0, alreadyRecorded: 0, noConsolidatedSource: 0,
+  const summary = { periodEnd, tracked: stocks.length, sourcesValidated: 0, added: 0, replayed: 0, alreadyRecorded: 0, noConsolidatedSource: 0,
     errors: 0, ownersPat: {}, missing: [], failures: [] };
   const fail = (ticker, error, sourceUrl = null) => {
     summary.errors++;
@@ -66,12 +78,17 @@ export async function reconcileIntegratedResults({ database = defaultPool, perio
         if (status) summary.ownersPat[status] = (summary.ownersPat[status] || 0) + 1;
         let outcome = 'DRY_RUN';
         if (apply) {
-          const { rowCount } = await database.query(`INSERT INTO integrated_result_evidence
+          // the same XML read by an older replay (fewer figures) is replayed again; anything else already stored is left alone
+          const { rowCount, rows } = await database.query(`INSERT INTO integrated_result_evidence
             (stock_id, period_end, source_url, content_sha256, published_at, statement)
-            VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+            VALUES ($1,$2,$3,$4,$5,$6)
+            ON CONFLICT (stock_id, source_url, content_sha256) DO UPDATE SET statement = EXCLUDED.statement
+            WHERE COALESCE((integrated_result_evidence.statement->>'replayVersion')::int, 1) < COALESCE((EXCLUDED.statement->>'replayVersion')::int, 1)
+            RETURNING (xmax = 0) AS inserted`,
           [stock.id, periodEnd, filing.xbrlUrl, statement.contentSha256, filing.broadcastAt, statement]);
-          outcome = rowCount ? 'ADDED' : 'ALREADY_RECORDED';
-          if (rowCount) summary.added++; else summary.alreadyRecorded++;
+          const replayed = rowCount && rows?.[0]?.inserted === false;
+          outcome = !rowCount ? 'ALREADY_RECORDED' : replayed ? 'REPLAYED' : 'ADDED';
+          if (!rowCount) summary.alreadyRecorded++; else if (replayed) summary.replayed++; else summary.added++;
         }
         log(JSON.stringify({ ticker: stock.ticker, status: outcome, statement }));
       } catch (error) {
