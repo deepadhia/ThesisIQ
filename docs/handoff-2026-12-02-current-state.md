@@ -4,7 +4,7 @@ Start with the deployment update and forward-looking acceptance checks below. Se
 
 For the current gap inventory, the one-time remediation sequence, and the acceptance criteria for quarterly automation, start with [the 5 December filing pipeline plan](filing-pipeline-automation-plan-2026-12-05.md).
 
-## 5 December afternoon: why the two-year gaps persisted, and the fixes (local, uncommitted)
+## 5 December afternoon: two-year coverage and the remaining work
 
 Audit (`scratch/coverage-2026-12-05/coverage.md`, read-only, after `04db631` went live): 98 exchange-backed, 50 PDF-only, 12 missing results quarters; call coverage 1/8 for ANANTRAJ and HBLENGINE, 3/8 MOREPENLAB, 4/8 SHAKTIPUMP, one missing quarter each for GRAVITA, INOXINDIA, JSLL, TIMETECHNO, TRANSRAILL. Only TIMETECHNO has reviewed promises. Causes, each generic:
 
@@ -14,11 +14,15 @@ Audit (`scratch/coverage-2026-12-05/coverage.md`, read-only, after `04db631` wen
 4. **Recording-only calls were skipped.** GRAVITA Dec 2025, INOXINDIA Sep 2025, TRANSRAILL Jun 2025, TIMETECHNO Mar 2026 and most ANANTRAJ quarters filed only an MP3. The history job now transcribes a recording with the live worker's Whisper route, only when the quarter has no written transcript, only once the transcript is 10+ days overdue, after all written transcripts in the batch, and at most `--max-audio-docs` (default 4) per run. Replay: INOX Q2 FY26 recording → 46k-char transcript → 3 quote-validated candidates. TRANSRAILL's Q1 FY26 MP3 now returns 404 at the issuer (stays INCOMPLETE with that reason). Oracle has ffmpeg and the Groq key; inoxcva.com (missing intermediate) and the Anant Raj blob (expired certificate) need the existing `https` fallback; gravitaindia.com timed out from Oracle.
 5. **Older-version skipped covers were never re-read** (SHAKTIPUMP "Submission of Earning Transcript" links to an issuer archive page the current reader follows). Extractor `.7` re-reads every older-version SKIPPED call cover once (download only; AI only if a transcript or recording is found).
 
-**Live regression found and fixed locally:** `87c1654`'s half-year guard skipped any statement headed "for the half year ended" unless it said "quarter ended"; HBL prints "Quarter ending", so HBL Q2 FY27 lost EBITDA and PAT (the existing `segment-flags` test failed on `87c1654` and `04db631`). The guard now accepts "quarter ended/ending". The 13:35 IST HBL Aug 2026 `OCR_REPORTING_PERIOD_UNPROVEN` was probably this guard; extractor `.7` re-reads it.
+**HBL statement layout.** The `118ded7` baseline added support for the header "Quarter ending". Extractor `.7` can reread earlier rows that lost a verified period or financial fields.
 
-Structural, not fixable by code: JSLL Dec 2024 / Mar 2025 (half-yearly standalone reporting before migration), HBLENGINE holds no quarterly calls (AGMs only), MOREPENLAB has no call filings at all between Aug 2025 and Aug 2026 in the stored feed (verify whether calls were held before re-syncing). Reviewed delivery verdicts still need a human review of the candidates.
+**Source coverage.** JSLL's December 2024 and March 2025 quarterly figures appear as standalone comparatives in later filings. The matrix links both and keeps them separate from consolidated performance. HBL's AGM transcript remains a source for management commentary. The earnings-call matrix excludes AGM material and reports missing calls as unconfirmed feed gaps. The stored Morepen feed has only investor presentations for June 2025 through June 2026. Delivery verdicts still require review of the extracted commitments and matching outcomes.
 
-Gates: `npm run lint:backend` clean, `npm run test:heart` 618/618, `npm test` 1,525/1,525. Proposed commit: `scratch/commit-message-coverage-gaps.txt`. After deploy, the version bump makes about 1,278 filings due (results re-reads, never-read results, skipped covers): the nightly 25-minute runs drain them over several nights; re-run `node --env-file=.env.local scratch/coverage-2026-12-05/audit-coverage.mjs` to measure.
+6. **OCR pauses had exhausted filings.** An older reader stored a rate-limited or busy OCR wait as an attempt, so SHAKTIPUMP's FY25 full-year statement (May 2025) hit five attempts on `OCR_RATE_LIMITED`. These rows stay due through capacity waits and cached page progress. `OCR_UNAVAILABLE` and fetch failures still exhaust their retry budget.
+
+**Coverage labels.** `node --env-file=.env.local backend/scripts/report-two-year-coverage.js` reads the database and writes `docs/two-year-coverage.md` and its JSON counterpart. `AVAILABLE` includes exchange XBRL, a PDF with a proven reporting period, a transcript or a transcribed recording. `STANDALONE_COMPARATIVE` records source-backed standalone evidence. `PENDING` means the pipeline still owes a read. `NOT_AVAILABLE` includes unconfirmed gaps in the stored feed. `NEEDS_REVIEW` includes unresolved XBRL conflicts and exhausted reads. The refreshed pre-deploy snapshot showed 148 consolidated results available, two standalone comparatives and 10 pending results. It showed 131 calls available, 16 pending and 13 without a source located in the stored feed. PDF reads with a proven period still need numerical corroboration where independent evidence is available.
+
+The document backlog and the quarter coverage counts measure different things. The nightly 25-minute runs process eligible reads and defer OCR capacity waits. Rerun the matrix to measure quarter coverage after the nightly job.
 
 ## Keeping every share current through its latest reported quarter
 

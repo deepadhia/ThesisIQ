@@ -20,6 +20,16 @@ describe('the quarters covered', () => {
 });
 
 describe('results quarter status', () => {
+  it('shows filed standalone comparatives separately and prefers a valid consolidated result', () => {
+    const disposition = { status: 'STANDALONE_COMPARATIVE', reason: 'Prior-year comparative', evidence: ['https://exchange.example/later.pdf'] };
+    const incomplete = doc({ statement: { quarterEnded: period, statementScope: 'CONSOLIDATED', revenue: null } });
+    expect(resultQuarterStatus({ period, docs: [incomplete], disposition })).toMatchObject({
+      status: 'STANDALONE_COMPARATIVE', evidence: disposition.evidence,
+    });
+    expect(resultQuarterStatus({ period, xbrl: { conflict: false }, disposition }).status).toBe('AVAILABLE');
+    expect(resultQuarterStatus({ period, xbrl: { conflict: true }, disposition }).status).toBe('NEEDS_REVIEW');
+  });
+
   it('available from exchange XBRL, or from a PDF read whose period is proven', () => {
     expect(resultQuarterStatus({ period, xbrl: { conflict: false }, docs: [] })).toMatchObject({ status: 'AVAILABLE', source: 'EXCHANGE' });
     const pdf = doc({ statement: { quarterEnded: period, statementScope: 'CONSOLIDATED', revenue: 450.56 } });
@@ -34,6 +44,9 @@ describe('results quarter status', () => {
     expect(resultQuarterStatus({ period, docs: [doc({ status: 'INCOMPLETE', attempts: 2, last_error: 'results statement OCR deferred: OCR_BUSY' })] }))
       .toMatchObject({ status: 'PENDING' });
     expect(resultQuarterStatus({ period, docs: [doc({ status: 'NO_STATEMENT', extractor_version: 'old' })] })).toMatchObject({ status: 'PENDING' });
+    // attempts spent while OCR was rate-limited are not a source failure (SHAKTIPUMP Mar 2025)
+    expect(resultQuarterStatus({ period, docs: [doc({ status: 'INCOMPLETE', attempts: 5, last_error: 'full-year statement OCR deferred: OCR_RATE_LIMITED' })] }))
+      .toMatchObject({ status: 'PENDING' });
   });
 
   it('needs review when the reader has given up or the exchange sources conflict', () => {
@@ -56,6 +69,12 @@ describe('results quarter status', () => {
 
 describe('call quarter status', () => {
   const call = (extra = {}) => doc({ doc_kind: 'CALL', filing_date: '2025-02-12T10:00:00Z', ...extra });
+  it('keeps AGM transcripts out of earnings-call coverage', () => {
+    const agm = call({ source_url: 'https://issuer.example/reports/agm/hbl_engi_ltd_agm_transcript_2025.pdf' });
+    expect(callQuarterStatus({ period, docs: [agm] })).toMatchObject({ status: 'NOT_AVAILABLE', confirmed: false });
+    expect(callQuarterStatus({ period, docs: [agm, call()] })).toMatchObject({ status: 'AVAILABLE', sourceUrl: call().source_url });
+  });
+
   it('available from a written transcript or a transcribed recording', () => {
     expect(callQuarterStatus({ period, docs: [call()] })).toMatchObject({ status: 'AVAILABLE', source: 'TRANSCRIPT' });
     expect(callQuarterStatus({ period, docs: [call({ source_url: 'https://issuer.example/q3.mp3' })] })).toMatchObject({ status: 'AVAILABLE', source: 'RECORDING' });

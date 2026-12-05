@@ -1,0 +1,23 @@
+{
+  "_comment": "Source evidence for specific share-quarters in the coverage report. Standalone comparatives are kept separate from consolidated results. A validated consolidated result takes precedence.",
+  "dispositions": [
+    {
+      "ticker": "JSLL",
+      "kind": "RESULTS",
+      "period": "2024-12-31",
+      "status": "STANDALONE_COMPARATIVE",
+      "reason": "The February 2026 filing provides an unaudited December 2024 quarterly comparative. Note 1(ii) identifies it as standalone, including the column in the consolidated table.",
+      "evidence": ["https://nsearchives.nseindia.com/corporate/JEENASIKHO_10022026121254_Outcome_of_board_meeting_07_02_2026_Q3FY26-_Sign.pdf#page=10", "https://nsearchives.nseindia.com/corporate/JEENASIKHO_10022026121254_Outcome_of_board_meeting_07_02_2026_Q3FY26-_Sign.pdf#page=12"],
+      "recordedOn": "2026-12-05"
+    },
+    {
+      "ticker": "JSLL",
+      "kind": "RESULTS",
+      "period": "2025-03-31",
+      "status": "STANDALONE_COMPARATIVE",
+      "reason": "The August 2025 filing publishes a standalone March 2025 quarter as the balancing figure between FY25 and the first nine months. It identifies June 2025 as its first consolidated reporting quarter.",
+      "evidence": ["https://nsearchives.nseindia.com/corporate/JEENASIKHO_14082025114852_Outcome_of_Meeting-_Sign.pdf#page=3", "https://nsearchives.nseindia.com/corporate/JEENASIKHO_14082025114852_Outcome_of_Meeting-_Sign.pdf#page=8"],
+      "recordedOn": "2026-12-05"
+    }
+  ]
+}

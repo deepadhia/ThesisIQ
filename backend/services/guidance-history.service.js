@@ -32,6 +32,8 @@ export const AUDIO_MIN_AGE_DAYS = 10;
 const RESULTS_REREAD_BEFORE = new Set(['NO_STATEMENT', 'UNREADABLE', 'COMPLETE', 'DUPLICATE']);
 export const HISTORY = { minDeckChars: 3000, maxAttempts: 5, retryMinutes: 45 };   // window: historyWindowStart()
 const FINAL = new Set(['COMPLETE', 'SKIPPED', 'UNREADABLE', 'DUPLICATE', 'NO_STATEMENT']);
+/** Legacy capacity waits and cached page progress can be resumed even if an older reader exhausted the attempt counter. */
+export const isResumableOcrDeferral = lastError => lastError === 'OCR_PARTIAL' || /OCR deferred: OCR_(?:RATE_LIMITED|BUSY)\b/.test(String(lastError || ''));
 
 /** What a filing is, from its exchange title, attachment URL, category, and extracted summary. XBRL and pure audio-titled notices are skipped. */
 export function classifyHistoryFiling({ title = '', attachment_url = '', filing_category = '', summary = '' } = {}) {
@@ -351,7 +353,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     // an older version's final row is re-read only where the new version can do better: results statements (OCR for every
     // quarter, corrected cumulative EBITDA). Calls and decks are never re-read for a parser change (they cost AI reads).
     if (FINAL.has(s.status) && !(f.doc_kind === 'RESULTS' && RESULTS_REREAD_BEFORE.has(s.status)) && !skippedCallCover && !emptyRead && !unreadableCall) return false;
-    if (s.attempts >= HISTORY.maxAttempts) return false;
+    if (s.attempts >= HISTORY.maxAttempts && !isResumableOcrDeferral(s.last_error)) return false;
     return !s.next_attempt_at || Date.parse(s.next_attempt_at) <= Date.now();
   });
   // A prior COMPLETE result can be due for a new extractor version. Its saved hash must not make the same

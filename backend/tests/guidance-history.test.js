@@ -940,4 +940,18 @@ describe('closing coverage gaps (2026-12-05 audit)', () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
     expect(bounded.summary).toMatchObject({ audioDocs: 1, waitingForAudio: 1 });
   });
+
+  it('a results read that ran out of attempts only because OCR was rate-limited or busy stays due; a source failure does not', async () => {
+    // live: SHAKTIPUMP May 2025 full-year statement, five attempts spent on OCR_RATE_LIMITED by an older reader
+    const results = doc({ title: 'Financial Results for the quarter and year ended 31 March 2025', filing_date: '2025-05-09T10:00:00.000Z',
+      attachment_url: 'https://exchange.example/outcome.pdf' });
+    const exhausted = lastError => ({ announcement_id: results.id, doc_kind: 'RESULTS', ticker: 'AAA', status: 'INCOMPLETE', skip_reason: null,
+      extractor_version: 'old-version', attempts: 5, text_sha256: null, source_url: results.attachment_url, last_error: lastError });
+    const extract = async () => { throw new Error('offline'); };
+    for (const pause of ['full-year statement OCR deferred: OCR_RATE_LIMITED', 'results statement OCR deferred: OCR_BUSY', 'OCR_PARTIAL']) {
+      expect((await runWith({ rows: [results], done: [exhausted(pause)], extract })).summary.due).toBe(1);
+    }
+    expect((await runWith({ rows: [results], done: [exhausted('results statement OCR deferred: OCR_UNAVAILABLE')], extract })).summary.due).toBe(0);
+    expect((await runWith({ rows: [results], done: [exhausted('fetch failed: 404')], extract })).summary.due).toBe(0);
+  });
 });

@@ -1,0 +1,1837 @@
+{
+ "generatedAt": "2026-12-05T10:43:21.813Z",
+ "periods": [
+  "2024-12-31",
+  "2025-03-31",
+  "2025-06-30",
+  "2025-09-30",
+  "2025-12-31",
+  "2026-03-31",
+  "2026-06-30",
+  "2026-09-30"
+ ],
+ "summary": {
+  "results": {
+   "AVAILABLE": 148,
+   "STANDALONE_COMPARATIVE": 2,
+   "PENDING": 10,
+   "NOT_AVAILABLE": 0,
+   "NEEDS_REVIEW": 0
+  },
+  "calls": {
+   "AVAILABLE": 131,
+   "STANDALONE_COMPARATIVE": 0,
+   "PENDING": 16,
+   "NOT_AVAILABLE": 13,
+   "NEEDS_REVIEW": 0
+  },
+  "open": [
+   {
+    "ticker": "ANANTRAJ",
+    "kind": "CALL",
+    "period": "2025-03-31",
+    "status": "PENDING",
+    "reason": "2 read(s) due for the current reader"
+   },
+   {
+    "ticker": "ANANTRAJ",
+    "kind": "CALL",
+    "period": "2025-06-30",
+    "status": "PENDING",
+    "reason": "5 read(s) due for the current reader"
+   },
+   {
+    "ticker": "ANANTRAJ",
+    "kind": "CALL",
+    "period": "2025-12-31",
+    "status": "PENDING",
+    "reason": "5 read(s) due for the current reader"
+   },
+   {
+    "ticker": "ANANTRAJ",
+    "kind": "CALL",
+    "period": "2026-03-31",
+    "status": "PENDING",
+    "reason": "1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "ANANTRAJ",
+    "kind": "CALL",
+    "period": "2026-06-30",
+    "status": "PENDING",
+    "reason": "4 read(s) due for the current reader"
+   },
+   {
+    "ticker": "ANANTRAJ",
+    "kind": "CALL",
+    "period": "2026-09-30",
+    "status": "PENDING",
+    "reason": "2 read(s) due for the current reader"
+   },
+   {
+    "ticker": "GRAVITA",
+    "kind": "CALL",
+    "period": "2025-12-31",
+    "status": "PENDING",
+    "reason": "20 read(s) due for the current reader"
+   },
+   {
+    "ticker": "HBLENGINE",
+    "kind": "RESULTS",
+    "period": "2024-12-31",
+    "status": "PENDING",
+    "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "HBLENGINE",
+    "kind": "RESULTS",
+    "period": "2025-03-31",
+    "status": "PENDING",
+    "reason": "1 filing(s) not yet read | 2 read(s) due for the current reader"
+   },
+   {
+    "ticker": "HBLENGINE",
+    "kind": "RESULTS",
+    "period": "2025-06-30",
+    "status": "PENDING",
+    "reason": "1 filing(s) not yet read | 1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "HBLENGINE",
+    "kind": "RESULTS",
+    "period": "2025-12-31",
+    "status": "PENDING",
+    "reason": "retrying: INCOMPLETE: OCR_REQUIRED | 1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "HBLENGINE",
+    "kind": "RESULTS",
+    "period": "2026-03-31",
+    "status": "PENDING",
+    "reason": "1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "HBLENGINE",
+    "kind": "CALL",
+    "period": "2025-12-31",
+    "status": "PENDING",
+    "reason": "2 read(s) due for the current reader"
+   },
+   {
+    "ticker": "HBLENGINE",
+    "kind": "CALL",
+    "period": "2026-09-30",
+    "status": "PENDING",
+    "reason": "1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "INOXINDIA",
+    "kind": "CALL",
+    "period": "2025-09-30",
+    "status": "PENDING",
+    "reason": "10 read(s) due for the current reader"
+   },
+   {
+    "ticker": "JYOTICNC",
+    "kind": "RESULTS",
+    "period": "2024-12-31",
+    "status": "PENDING",
+    "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "MOREPENLAB",
+    "kind": "RESULTS",
+    "period": "2024-12-31",
+    "status": "PENDING",
+    "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "SBCL",
+    "kind": "RESULTS",
+    "period": "2024-12-31",
+    "status": "PENDING",
+    "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "SBCL",
+    "kind": "RESULTS",
+    "period": "2025-03-31",
+    "status": "PENDING",
+    "reason": "1 read(s) due for the current reader"
+   },
+   {
+    "ticker": "SHAKTIPUMP",
+    "kind": "RESULTS",
+    "period": "2025-03-31",
+    "status": "PENDING",
+    "reason": "retrying: INCOMPLETE: full-year statement OCR deferred: OCR_RATE_LIMITED"
+   },
+   {
+    "ticker": "SHAKTIPUMP",
+    "kind": "CALL",
+    "period": "2024-12-31",
+    "status": "PENDING",
+    "reason": "4 read(s) due for the current reader"
+   },
+   {
+    "ticker": "SHAKTIPUMP",
+    "kind": "CALL",
+    "period": "2025-03-31",
+    "status": "PENDING",
+    "reason": "5 read(s) due for the current reader"
+   },
+   {
+    "ticker": "SHAKTIPUMP",
+    "kind": "CALL",
+    "period": "2025-06-30",
+    "status": "PENDING",
+    "reason": "3 read(s) due for the current reader"
+   },
+   {
+    "ticker": "SHAKTIPUMP",
+    "kind": "CALL",
+    "period": "2025-09-30",
+    "status": "PENDING",
+    "reason": "4 read(s) due for the current reader"
+   },
+   {
+    "ticker": "TIMETECHNO",
+    "kind": "CALL",
+    "period": "2026-03-31",
+    "status": "PENDING",
+    "reason": "5 read(s) due for the current reader"
+   },
+   {
+    "ticker": "TRANSRAILL",
+    "kind": "CALL",
+    "period": "2025-06-30",
+    "status": "PENDING",
+    "reason": "4 read(s) due for the current reader"
+   }
+  ]
+ },
+ "shares": [
+  {
+   "ticker": "ANANTRAJ",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ANANTRAJ_21042025181050_Outcome_21042025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ANANTRAJ_24072025173622_Outcome_24072025.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ANANTRAJ_11052026182706_Outcome_11052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ANANTRAJ_08082026181852_Outcome_08082026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-03-31": {
+     "status": "PENDING",
+     "reason": "2 read(s) due for the current reader"
+    },
+    "2025-06-30": {
+     "status": "PENDING",
+     "reason": "5 read(s) due for the current reader"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ANANTRAJ_10112025231321_Investor_Pesentation_10112025.pdf"
+    },
+    "2025-12-31": {
+     "status": "PENDING",
+     "reason": "5 read(s) due for the current reader"
+    },
+    "2026-03-31": {
+     "status": "PENDING",
+     "reason": "1 read(s) due for the current reader"
+    },
+    "2026-06-30": {
+     "status": "PENDING",
+     "reason": "4 read(s) due for the current reader"
+    },
+    "2026-09-30": {
+     "status": "PENDING",
+     "reason": "2 read(s) due for the current reader"
+    }
+   }
+  },
+  {
+   "ticker": "ASTRAMICRO",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ASTRAMICRO_05022025182956_ConcallIntimation.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ASTRAMICRO_09042025180818_InstitutionalInvestormeetings.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ASTRAMICRO_08082025175559_Concalfinal.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ASTRAMICRO_03112025154553_Concall.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ASTRAMICRO_05022026125330_Concallletter.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ASTRAMICRO_18052026161819_ConcallInvite.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ASTRAMICRO_05082026180946_Concallinvite.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/0d8423b1-a288-4aa1-942c-3f0ac08141a2.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "CCL",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_04022026200217_Q3Outcome.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_30012025191811_Concall_Announcement.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_09052025181420_Intimation.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_04082025112341_Revisedconcallintimation.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_03112025125624_Concallintimation.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_28012026110008_Concall31122025.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_11052026170242_TranscripAnn.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_22072026182915_CCLCCC.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/CCL_12102026125241_concall.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "ELECON",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_22012025121437_BMOutcome22012025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_24042025140451_OutcomeBM24042025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_11072025124527_OutcomeofBM11072025final.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_08012026174858_OutcomeBM08012026.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_15042026140754_OutcomeBM15042026_signed.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_10072026114658_OutcomeBM10072026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_29012025183911_InvestorCallTranscript.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_02052025170537_Intimationcalltranscript.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_17072025133410_Transcript11072025.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_17102025183513_123.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_17012026165155_Transcript090126.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_15042026165620_InvetorPresentation.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_18072026154310_CallTranscript.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/5013c74b-08a9-4743-ba99-4e77b88069ed.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "GRAVITA",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_02052025192615_FINAL_OUTCOME.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_21012026183132_Outcome21012026final.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_07052026191453_outcome07052026final.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_27072026155119_Outcome27072026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_16012025174401_Intimationfinal23012025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_29042025123435_Investor_Meet.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_23072025180858_FINAL.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_24102025182120_InvestorMeetIntimation31102025final.pdf"
+    },
+    "2025-12-31": {
+     "status": "PENDING",
+     "reason": "20 read(s) due for the current reader"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_04052026183151_InvestorMeetIntimation.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/GRAVITA_21072026182442_InvestorMeetIntimation28072026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/057f168b-a414-4fee-8717-4052e605854d.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "HBLENGINE",
+   "results": {
+    "2024-12-31": {
+     "status": "PENDING",
+     "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+    },
+    "2025-03-31": {
+     "status": "PENDING",
+     "reason": "1 filing(s) not yet read | 2 read(s) due for the current reader"
+    },
+    "2025-06-30": {
+     "status": "PENDING",
+     "reason": "1 filing(s) not yet read | 1 read(s) due for the current reader"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/HBLPOWER_08112025181852_Outcomeandresults.pdf"
+    },
+    "2025-12-31": {
+     "status": "PENDING",
+     "reason": "retrying: INCOMPLETE: OCR_REQUIRED | 1 read(s) due for the current reader"
+    },
+    "2026-03-31": {
+     "status": "PENDING",
+     "reason": "1 read(s) due for the current reader"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-03-31": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-06-30": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-09-30": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-12-31": {
+     "status": "PENDING",
+     "reason": "2 read(s) due for the current reader"
+    },
+    "2026-03-31": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2026-06-30": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2026-09-30": {
+     "status": "PENDING",
+     "reason": "1 read(s) due for the current reader"
+    }
+   }
+  },
+  {
+   "ticker": "HSCL",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_13012025180752_Result31122024_outcome13012025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_21042025172617_Outcomeofbm21042025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_15072025142858_OutcomeofBoardmeeting15072025_resultQ1.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_23042026161205_OutcomeofBM23042026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_24032025175451_ScheduleofAnalyst24032025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_06052025163125_HSCLTranscript06052025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_23072025184703_HSCLTranscript23072025.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_29102025191052_HSCLTranscript29102025.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_28012026172822_HSCLTranscript28012026.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_02052026194747_HSCLTranscript27042026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/HSCL_21072026193409_HSCLTranscriptQ1FY27.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/a3c36537-38f2-4ff1-aff7-a71cbd5cda43.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "INOXINDIA",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHANOOM_14022025180504_TranscriptofEarningsCallheld10022025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/KAMLESHS_21052025172708_Reg30Transcript21052025signed.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/KAMLESHS_11082025171440_SE_Reg_30_Transcript_for_Earning_Presentation_Aug_2025_signed.pdf"
+    },
+    "2025-09-30": {
+     "status": "PENDING",
+     "reason": "10 read(s) due for the current reader"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/KAMLESHS_19022026162944_SEReg30TranscriptforEarningPresentation2026signed.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/KAMLESHS_19052026165646_SEReg30TranscriptforEarningPresentation13052026signed.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/KAMLESHS_10082026152546_SEReg30TranscriptforEarningPresentation10082026signed.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/5f85f54d-6751-4c9a-a5d3-126f8438cc57.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "JSLL",
+   "results": {
+    "2024-12-31": {
+     "status": "STANDALONE_COMPARATIVE",
+     "reason": "The February 2026 filing provides an unaudited December 2024 quarterly comparative. Note 1(ii) identifies it as standalone, including the column in the consolidated table.",
+     "evidence": [
+      "https://nsearchives.nseindia.com/corporate/JEENASIKHO_10022026121254_Outcome_of_board_meeting_07_02_2026_Q3FY26-_Sign.pdf#page=10",
+      "https://nsearchives.nseindia.com/corporate/JEENASIKHO_10022026121254_Outcome_of_board_meeting_07_02_2026_Q3FY26-_Sign.pdf#page=12"
+     ]
+    },
+    "2025-03-31": {
+     "status": "STANDALONE_COMPARATIVE",
+     "reason": "The August 2025 filing publishes a standalone March 2025 quarter as the balancing figure between FY25 and the first nine months. It identifies June 2025 as its first consolidated reporting quarter.",
+     "evidence": [
+      "https://nsearchives.nseindia.com/corporate/JEENASIKHO_14082025114852_Outcome_of_Meeting-_Sign.pdf#page=3",
+      "https://nsearchives.nseindia.com/corporate/JEENASIKHO_14082025114852_Outcome_of_Meeting-_Sign.pdf#page=8"
+     ]
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_30052026180315_Outcome_of_BM_Final-_Sign.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_07082026192004_Outcome_of_BM_-_Sign.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_26052025175716_Intimation_Transcript.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_21082025173920_Intimation_Transcript-_Sign.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_12112025175644_Intimation_Transcript-_Sign.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_04022026151937_Intimation_Investor_Meet_JSLL.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_08062026163629_Intimation_Transcript.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JEENASIKHO_04082026184826_Intimation_Con_Call_Q1-_Sign.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/a73bdac7-a2e6-4041-90e7-4b1f107e847c.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "JYOTICNC",
+   "results": {
+    "2024-12-31": {
+     "status": "PENDING",
+     "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_25052025153309_BSENSEIntimationFinancialResultsMarch312025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_07082026135835_IntimationoutcomeBoardMeet.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_13022025144950_BSEnseTRANSCRIPTinvestorMEETintimationJCAL13022025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_30052025110852_BSEnseTRANSCRIPTinvestorMEETintimationJCAL28052025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_11082025103717_BSEnseTRANSCRIPTinvestorMEETintimationJCAL11082025.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_17112025105256_BSEnseJCALTranscriptQ2FY202526.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_18022026144509_BSEnseJCALTranscriptQ3FY202526.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_04062026172835_BSEnseJCALTranscriptInvestorCallQ4FY26.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/JYOTICNC_NSE_14082026154204_BSEnseJCALIntimationTranscriptQ1June2026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/87077f47-ba45-41df-b41a-0e2a7604870e.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "LUMAXTECH",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_07082025145502_LATLOutcome07082025.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_29052026171920_LATLOutcome29052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_10082026164342_LATLOutcome10082026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_20022025145304_LATLTranscript20022025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_25052025191619_LATLQ4FY25EarningsCallInvite.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_19072025202617_LATLQ1FY26EarningsCallInvite.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_04112025170205_LATLQ2FY26_Earnings_Call_Invite.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_05022026175435_LATLEarningCallInviteQ39MFY2026.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_05062026185141_LATLEarningCallTranscriptQ4FY2026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/LUMAXTECH_18082026184134_LATLEarningCallTranscriptQ1FY2027.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/6f83cd4a-3d78-401c-aa53-526a82e5d430.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "MOREPENLAB",
+   "results": {
+    "2024-12-31": {
+     "status": "PENDING",
+     "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/MOREPENLAB_12052025154513_SEIntimation12525F.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/MOREPENLAB_06082025143533_SEIntimationRESULTS6825.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/MOREPENLAB_10022026141319_SEIntimationRESULTS311225.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/MOREPENLAB_26052026172417_SEIntimation26526V2.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/MOREPENLAB_04082026134218_SEResults4826F.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/MOREPENLAB_12022025133723_SEIntimation12225.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.in/corporate/MOREPENLAB_17052025182913_SEIntimation17525F.pdf"
+    },
+    "2025-06-30": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-09-30": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2025-12-31": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2026-03-31": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2026-06-30": {
+     "status": "NOT_AVAILABLE",
+     "reason": "no transcript or recording in the stored exchange feed",
+     "confirmed": false
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/56fe0ead-f05a-49d8-91e7-44546d176654.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "POLICYBZR",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_30012025174001_OutcomeofBoardMeeting30012025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_01022025130636_TranscriptofEarningsCallQ3PBFL01022025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_22052025181040_TranscriptofEarningsCallQ4FY25PBFL22052025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_07082025211852_TranscriptsofEarningsCallQ1FY26PBFL.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_04112025203814_TranscriptsofEarningsCallQ2FY26.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_06022026125308_TranscriptofEarningsCallQ306022026.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_12052026213452_TrancriptofEarningsCallPBFL06052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_11082026194918_IntimationTranscriptofEarningsCallQ1FY27.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/5dcba7ff-7f7c-428e-8975-a5621e71d692.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "QPOWER",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_12032025211317_IntimationOfEarningsCallSign.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_22052025190323_IntimationofEarninigsCall22052025Sign.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_14082025183504_IntimationofEarningsCallTranscriptFinalSign140825.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_10112025183808_IntimationOfParticipationInKotakMidcapConferenceSign.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_10022026182410_IntimationEarningsCallTranscript100226Sign.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_20052026191335_IntimationofTranscriptofEarningsCall20052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_14082026185547_IntimationofEarningsCallTranscript14082026Sign.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/f0eb0f9e-d4b5-4738-8872-8a9b175d7aef.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "SBCL",
+   "results": {
+    "2024-12-31": {
+     "status": "PENDING",
+     "reason": "2 filing(s) not yet read | 1 read(s) due for the current reader"
+    },
+    "2025-03-31": {
+     "status": "PENDING",
+     "reason": "1 read(s) due for the current reader"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_13082025165406_Outcome_13082025.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_18052026163952_BSE_Outcome_BM-18052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_06082026161506_Outcome_06082026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_10022025121018_Covering_-_Con_Call.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_27052025140309_BSENSE_Intimation_Earnings_Call_27052025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_11082025181436_BSE_Intimation_Earnings_Cal.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_10112025144713_BSE_Intimation_Earnings_Cal__1_.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_03022026184326_NSEBSE03022026.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_16052026185819_Earnings_call_Intimation.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_04082026215049_NSEBSEupload.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_31102026191229_BSE_Intimation_final.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "SHAKTIPUMP",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_24012025182945_OutcomeofBM24012025.pdf"
+    },
+    "2025-03-31": {
+     "status": "PENDING",
+     "reason": "retrying: INCOMPLETE: full-year statement OCR deferred: OCR_RATE_LIMITED"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_13022026183601_OutcomeofBM.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_07052026220954_OutcomeofBoardMeeting07052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_24072026173558_OutcomeofBoardMeeting24072026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "PENDING",
+     "reason": "4 read(s) due for the current reader"
+    },
+    "2025-03-31": {
+     "status": "PENDING",
+     "reason": "5 read(s) due for the current reader"
+    },
+    "2025-06-30": {
+     "status": "PENDING",
+     "reason": "3 read(s) due for the current reader"
+    },
+    "2025-09-30": {
+     "status": "PENDING",
+     "reason": "4 read(s) due for the current reader"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_19022026163933_SubmissionofEarningTranscript14022026.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_15052026181906_SubmissionofEarningTranscript.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_01082026102948_SubmissionofEarningTranscript.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SHAKTIPUMP_31102026141931_SubmissionofEarningTranscript.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "SJS",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_05022025114331_InvestorCallTranscriptSigned.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_29042025184550_EarningsCallIntimationSigned.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_17092025154752_CentrumVirtualInvestorConference.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_07112025164619_IntimationofTranscriptsofInvestorcallQ2FY26.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_03022026151149_Q3FY26EarningsCallTranscript.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_11052026112930_TranscriptofInvestorCallQ4FY26.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_11082026143025_IntimationofEarningCallTranscriptQ1FY27.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SJS_10112026143915_IntimationofTranscriptsofInvestorcall.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "SKIPPER",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_11022025121248_Trancript.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_07052025161052_Transcriptletter.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_06082025120131_Transcriptintimation.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_13112025165505_Transcript.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_04022026183852_Earningcall.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_05052026133011_Transcriptintimation.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_18082026120803_Transcript_of_Concall.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/skipper_05112026165128_ConcallTranscript.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "TIMETECHNO",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TIMETECHNO_11022025204639_Outcome11022025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TIMETECHNO_27052025205410_Outcome27052025.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TIMETECHNO_11082025211748_Outcome110825.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TIMETECHNO_12022026202211_Outcome12022026.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TIMETECHNO_27052026220011_Outcome27052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2024/12/q3-transcript.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2025/05/q4-transcript.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2025/08/q1-transcript-2025.pdf"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2025/11/q2-transcript-2025.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2026/02/Q3-9MFY26-concall-transcript.pdf"
+    },
+    "2026-03-31": {
+     "status": "PENDING",
+     "reason": "5 read(s) due for the current reader"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2026/08/q1-transcript-2026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://www.timetechnoplast.com/wp-content/uploads/2026/11/q2-transcript-2026.pdf"
+    }
+   }
+  },
+  {
+   "ticker": "TRANSRAILL",
+   "results": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_10022025165546_OutcomeBM10022025.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_23052025204558_OUTCOMEBMNSE.pdf"
+    },
+    "2025-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_11112025185429_OutcomeBM11112025Signed.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_02022026192011_OutcomeBM02022026Final.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "PDF",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_26052026204919_OutcomeBM26052026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "EXCHANGE"
+    }
+   },
+   "calls": {
+    "2024-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_17022025152809_EarningcallTranscriptUFRDec2024.pdf"
+    },
+    "2025-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_30052025170948_EarningcallTranscriptAFRMar2025.pdf"
+    },
+    "2025-06-30": {
+     "status": "PENDING",
+     "reason": "4 read(s) due for the current reader"
+    },
+    "2025-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_04112025182006_IntimationearningcallUFRSept2025.pdf"
+    },
+    "2025-12-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_23012026154511_IntimationearningcallUFRDec2025.pdf"
+    },
+    "2026-03-31": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_02062026170246_EarningcallTranscriptAFRMar2026.pdf"
+    },
+    "2026-06-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_12082026160919_EarningcallTranscriptUFRJun2026.pdf"
+    },
+    "2026-09-30": {
+     "status": "AVAILABLE",
+     "source": "TRANSCRIPT",
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/TRANSRAIL_29102026111339_IntimationearningcallUFRSept2026.pdf"
+    }
+   }
+  }
+ ]
+}
