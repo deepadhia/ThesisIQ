@@ -134,13 +134,18 @@ export async function runGeminiOcrWithFallback({ primaryKey, fallbacks = [],
   const credentials = [{ key: primaryKey, gate: primaryGate }, ...fallbacks];
   const usedKeys = new Set();
   let soonest = null;
-  for (const { key, gate } of credentials) {
+  for (const [index, { key, gate }] of credentials.entries()) {
     if (usedKeys.has(key)) continue;
     const remaining = deadline - now();
     if (soonest && remaining < minMs) break;
     usedKeys.add(key);
     try {
-      return await gate.run(remaining, () => work(key, deadline));
+      return await gate.run(remaining, async () => {
+        if (index > 0) console.log(`[GEMINI OCR] Trying configured spare slot ${index + 1}.`);
+        const text = await work(key, deadline);
+        if (index > 0 && text) console.log(`[GEMINI OCR] Spare slot ${index + 1} returned accepted text.`);
+        return text;
+      });
     } catch (error) {
       if (error.code !== "OCR_RATE_LIMITED" && !(soonest && error.code === "OCR_BUSY")) throw error;
       const retryAt = now() + error.retryAfterMs;

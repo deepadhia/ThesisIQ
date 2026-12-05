@@ -224,14 +224,16 @@ export async function ensureBackfillJobs(database, { tickers = null } = {}) {
 }
 
 /** Remember a confirmed text-layer failure without completing the filing or spending an attempt. */
-async function rememberHistoryOcrNeeded(database, doc) {
+async function rememberHistoryOcrNeeded(database, doc, partial = false) {
   await database.query(`INSERT INTO public.guidance_history_documents AS h
-    (stock_id, ticker, announcement_id, doc_kind, filing_date, title, source_url, status, skip_reason, extractor_version)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING','OCR_REQUIRED',$8)
-    ON CONFLICT (announcement_id, doc_kind) DO UPDATE SET skip_reason=EXCLUDED.skip_reason, updated_at=now()
+    (stock_id, ticker, announcement_id, doc_kind, filing_date, title, source_url, status, skip_reason, extractor_version, last_error)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING','OCR_REQUIRED',$8,$9)
+    ON CONFLICT (announcement_id, doc_kind) DO UPDATE SET skip_reason=EXCLUDED.skip_reason,
+      last_error=COALESCE(EXCLUDED.last_error,h.last_error), updated_at=now()
     WHERE h.source_url=EXCLUDED.source_url AND h.extractor_version=EXCLUDED.extractor_version
-      AND h.status IN ('PENDING','INCOMPLETE','FAILED') AND h.skip_reason IS DISTINCT FROM EXCLUDED.skip_reason`,
-  [doc.stock_id, doc.ticker, doc.id, doc.doc_kind, doc.filing_date, doc.title, doc.attachment_url, EXTRACTOR_VERSION]);
+      AND h.status IN ('PENDING','INCOMPLETE','FAILED')
+      AND (EXCLUDED.last_error IS NOT NULL OR h.skip_reason IS DISTINCT FROM EXCLUDED.skip_reason)`,
+  [doc.stock_id, doc.ticker, doc.id, doc.doc_kind, doc.filing_date, doc.title, doc.attachment_url, EXTRACTOR_VERSION, partial ? 'OCR_PARTIAL' : null]);
 }
 
 /**
@@ -286,7 +288,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const list = tickers?.length ? tickers : (await database.query(`SELECT j.ticker FROM guidance_backfill_jobs j JOIN stocks s ON s.id = j.stock_id
       WHERE s.category IN ('Core','Watchlist') AND j.filings_ingested_at IS NOT NULL ORDER BY j.ticker`)).rows.map(r => r.ticker);
   const filings = await listHistoryFilings(database, { tickers: list });
-  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url,
+  const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url, last_error, updated_at,
     statement->>'quarterEnded' AS statement_period
     FROM guidance_history_documents WHERE ticker = ANY($1::text[])`, [list]);
   const state = new Map(done.map(r => [`${r.announcement_id}|${r.doc_kind}`, r]));
@@ -315,7 +317,13 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   }
   // results first (no AI), full-year (March-quarter) statements before other quarters so they get the run's OCR first
   const isFullYear = f => f.doc_kind === 'RESULTS' && String(quarterEndBefore(f.filing_date)).endsWith('-03-31');
-  const results = due.filter(f => f.doc_kind === 'RESULTS');
+  const lastPartial = filing => {
+    const previous = state.get(`${filing.id}|${filing.doc_kind}`);
+    return previous?.last_error === 'OCR_PARTIAL' && previous.source_url === filing.attachment_url &&
+      previous.extractor_version === EXTRACTOR_VERSION ? Date.parse(previous.updated_at) || 0 : 0;
+  };
+  // A long scan retains its cached pages, but yields the next batch to statements that have waited longer.
+  const results = due.filter(f => f.doc_kind === 'RESULTS').sort((a,b) => lastPartial(a) - lastPartial(b));
   const ordered = [...results.filter(isFullYear), ...results.filter(f => !isFullYear(f)), ...due.filter(f => f.doc_kind !== 'RESULTS')];
   const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, ocrDocs: 0, waitingForOcr: 0,
     ocrDeferrals: {}, knownOcrWaits: 0, byStatus: {}, stoppedBy: null };
@@ -374,6 +382,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
       }
       // The quota gate manages shared cooldown; partially read pages are cached. Neither consumed a filing retry.
       if (sharedPause || result.ocrReason === 'OCR_PARTIAL') {
+        if (result.ocrReason === 'OCR_PARTIAL' && doc.doc_kind === 'RESULTS') await rememberHistoryOcrNeeded(database, doc, true);
         summary.waitingForOcr++;
         log('[GUIDANCE HISTORY] ' + doc.ticker + ' ' + doc.doc_kind + ' deferred (' + result.ocrReason + ')');
         continue;

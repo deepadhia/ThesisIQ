@@ -301,10 +301,24 @@ describe('which filings are read', () => {
       expect(extractDetailed).toHaveBeenCalledTimes(sharedPause ? 1 : 2);
       expect(writes.some(params => params[2] === first.id)).toBe(reason === 'OCR_UNAVAILABLE');
       expect(writes.some(params => params[2] === native.id && params[9] === 'COMPLETE')).toBe(true);
-      expect(ocrMarkers.map(entry => entry.params[2])).toEqual(sharedPause ? [first.id, second.id] : []);
+      expect(ocrMarkers.map(entry => entry.params[2])).toEqual(sharedPause ? [first.id, second.id] : reason === 'OCR_PARTIAL' ? [first.id] : []);
       expect(ocrMarkers.every(entry => !/attempts|statement=/.test(entry.sql))).toBe(true);
     },
   );
+
+  it('gives an untried quarterly statement the OCR slot ahead of a recently partial scan', async () => {
+    const first = doc({ title: 'Outcome of Board Meeting', filing_date: '2026-08-06T10:00:00Z', attachment_url: 'https://x/partial.pdf' });
+    const second = doc({ ...first, id: 'a3333333-3333-4333-8333-333333333333', filing_date: '2026-08-07T10:00:00Z', attachment_url: 'https://x/next.pdf' });
+    const partial = { announcement_id: first.id, doc_kind: 'RESULTS', status: 'PENDING', skip_reason: 'OCR_REQUIRED',
+      source_url: first.attachment_url, last_error: 'OCR_PARTIAL', updated_at: '2026-08-22T00:00:00Z', extractor_version: EXTRACTOR_VERSION };
+    const database = { query: async sql => ({ rows: /FROM corporate_announcements/.test(sql) ? [first, second]
+      : /FROM guidance_history_documents WHERE ticker/.test(sql) ? [partial] : [] }) };
+    const ocr = vi.fn(async () => ({ text: '', reason: 'OCR_PARTIAL' }));
+    const result = await runGuidanceHistoryBackfill({ database, tickers: ['AAA'], apply: true, maxOcrDocs: 1,
+      extract: async () => '', extractDetailed: ocr, callLlm: vi.fn(), log: () => {} });
+    expect(ocr.mock.calls.map(([url]) => url)).toEqual([second.attachment_url]);
+    expect(result).toMatchObject({ read: 0, waitingForOcr: 2, knownOcrWaits: 1 });
+  });
 
   it('remembers OCR-only results during a shared cooldown and still reads uncached filings', async () => {
     const scanned = doc({ title: 'Outcome of Board Meeting', filing_date: '2027-05-20T10:00:00Z',
