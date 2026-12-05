@@ -2021,7 +2021,13 @@ const DOWNLOAD_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
 /** A one-page exchange letter may link the actual written call; the letter itself is not a transcript. */
 export function isSubstantiveConcallTranscript(text) {
   const body = String(text || '');
-  return body.length >= 2500 && (body.match(/^[A-Z][A-Za-z .()&'-]{2,90}:\s+\S/gm) || []).length >= 3;
+  if (body.length < 2500) return false;
+  if ((body.match(/^[A-Z][A-Za-z .()&'-]{2,90}:\s+\S/gm) || []).length >= 3) return true;
+  // AGM transcripts may put the speaker role on a separate line and render moderator turns without colons.
+  return /\bannual general meeting held on\b/i.test(body.slice(0,1200)) &&
+    (body.match(/^Moderator[ \t]+(?:thank you|good (?:morning|afternoon|evening)|i (?:now )?request|yes|please)\b/gim) || []).length >= 3 &&
+    /^(?:Chairman|Managing Director|Company Secretary)[ \t]*\r?\n[ \t]*\S/gim.test(body) &&
+    /\b(?:questions from|speaker shareholders?|registered speakers?)\b/i.test(body);
 }
 
 /**

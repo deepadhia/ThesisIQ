@@ -145,6 +145,7 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     // The full-year (March-quarter) statement, which a guide is judged on, always qualifies; other quarters (in-year pacing,
     // corroboration) only while the run's OCR cap allows. Only filings that look like a results outcome are OCR'd.
     let ocrUsed = false;
+    let ocrPeriodUnproven = false;
     const needsOcr = !usable(fin) && (hasConsolidated || !text.trim() || isResultsOutcomeFiling({ title: doc.title, text }));
     // OCR would be tried but this run may not (cap reached, quota deferred): the caller leaves the filing due instead of storing a
     // final "no statement" that would never be retried
@@ -152,15 +153,21 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
       skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
     if (needsOcr && ocrThis) {
       ocrUsed = true;
-      const ocr = await extractDetailed(doc.attachment_url, { forceOcr: true, acceptOcr: t => usable(parse(t), t) });
+      const acceptOcrResult = (candidate, candidateText) => {
+        if (!usable(candidate, candidateText)) return false;
+        ocrPeriodUnproven ||= !candidate.quarterEnded;
+        return Boolean(candidate.quarterEnded);
+      };
+      const ocr = await extractDetailed(doc.attachment_url, { forceOcr: true, acceptOcr: t => acceptOcrResult(parse(t), t) });
       if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `results statement OCR deferred: ${ocr.reason}`,
         ocrDeferred: true, ocrReason: ocr.reason, ocrRetryAfterMs: ocr.retryAfterMs, ocrUsed };
       const ocrFin = ocr.text ? parse(ocr.text) : null;
       hasConsolidated ||= printsConsolidated(ocr.text || '');
-      if (usable(ocrFin)) fin = { ...ocrFin, figuresFromOcr: true };
+      if (acceptOcrResult(ocrFin, ocr.text || '')) fin = { ...ocrFin, figuresFromOcr: true };
     }
-    if (!usable(fin)) return { ...common, status: periodMismatch ? 'INCOMPLETE' : 'NO_STATEMENT',
-      skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrUsed };
+    if (!usable(fin)) return { ...common, status: periodMismatch || ocrPeriodUnproven ? 'INCOMPLETE' : 'NO_STATEMENT',
+      skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : ocrPeriodUnproven ? 'OCR_REPORTING_PERIOD_UNPROVEN'
+        : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrUsed };
     return { ...common, status: 'COMPLETE', statement: compactStatement(fin), ocrUsed };
   }
   if (doc.doc_kind === 'CALL' && (isEarningsConcallInvite(doc.title, text) || !isSubstantiveConcallTranscript(text))) {
@@ -289,7 +296,7 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
       WHERE s.category IN ('Core','Watchlist') AND j.filings_ingested_at IS NOT NULL ORDER BY j.ticker`)).rows.map(r => r.ticker);
   const filings = await listHistoryFilings(database, { tickers: list });
   const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url, last_error, updated_at,
-    statement->>'quarterEnded' AS statement_period
+    statement->>'quarterEnded' AS statement_period, statement->>'figuresFromOcr' = 'true' AS statement_from_ocr
     FROM guidance_history_documents WHERE ticker = ANY($1::text[])`, [list]);
   const state = new Map(done.map(r => [`${r.announcement_id}|${r.doc_kind}`, r]));
   const due = filings.filter(f => {
@@ -297,10 +304,11 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     if (!s) return true;
     const emptyRead = revisitEmpty && f.doc_kind !== 'RESULTS' && s.status === 'COMPLETE' && Number(s.accepted_count) === 0;
     const unreadableCall = revisitUnreadable && f.doc_kind === 'CALL' && s.status === 'UNREADABLE';
-    const staleResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' && !isPlausibleResultPeriod(s.statement_period, f.filing_date);
-    if (staleResult) return true;
-    if (FINAL.has(s.status) && s.extractor_version === EXTRACTOR_VERSION && !emptyRead && !unreadableCall) return false;
     const skippedCallCover = revisitSkipped && f.doc_kind === 'CALL' && s.status === 'SKIPPED' && s.skip_reason === 'NOT_A_TRANSCRIPT';
+    const staleResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' &&
+      ((s.statement_from_ocr && !s.statement_period) || !isPlausibleResultPeriod(s.statement_period, f.filing_date));
+    if (staleResult) return true;
+    if (FINAL.has(s.status) && s.extractor_version === EXTRACTOR_VERSION && !emptyRead && !unreadableCall && !skippedCallCover) return false;
     // an older version's final row is re-read only where the new version can do better: results statements (OCR for every
     // quarter, corrected cumulative EBITDA). Calls and decks are never re-read for a parser change (they cost AI reads).
     if (FINAL.has(s.status) && !(f.doc_kind === 'RESULTS' && RESULTS_REREAD_BEFORE.has(s.status)) && !skippedCallCover && !emptyRead && !unreadableCall) return false;

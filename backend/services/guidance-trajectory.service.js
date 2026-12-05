@@ -34,7 +34,8 @@ export function statementsByPeriod(documents = []) {
   const byKey = new Map();
   for (const d of documents) {
     if (d.doc_kind !== 'RESULTS' || d.status !== 'COMPLETE' || !d.statement) continue;
-    // a layout whose header dates were unreadable still reports the quarter that ended before its filing (the parser's own hint)
+    if (d.statement.figuresFromOcr && !d.statement.quarterEnded) continue;
+    // Legacy native extracts can carry a filing-date estimate when their headers are unreadable.
     const s = d.statement.quarterEnded ? d.statement : { ...d.statement, quarterEnded: quarterEndBefore(d.filing_date), quarterEndedInferred: true };
     if (!s.quarterEnded || !isPlausibleResultPeriod(s.quarterEnded, d.filing_date)) continue;
     const key = `${String(s.fyEnded || s.quarterEnded).slice(0, 10)}|${s.ytdMonths || (s.fyEnded ? 12 : 3)}`;

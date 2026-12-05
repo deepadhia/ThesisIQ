@@ -78,6 +78,7 @@ const DEP_ROW = /^\W*(?:\S{1,3}\s+)?(?:depre\s*ci\s*ation|depre\w{0,4}\W?\w{0,2}
 // TRANSRAILL) are part of the operating business and their EBITDA includes them.
 const ASSOCIATE_ROW = /share\s+of\s+(?:net\s+)?(?:profit|loss|\(?\s*loss)[^0-9]{0,60}?associate/i;
 const ASSOCIATE_EXCLUDE = /before|after|attributable|comprehensive|joint|\bjv\b/i;
+const MINORITY_PROFIT_ADJUSTMENT_ROW = /\bminority\s+interest\s+share\s+of\s+profit\b/i;
 const EXC_ROW = /exceptional\s+(?:item|gain|loss|income|expense)s?/i;
 // "III Other income" / "Oth er In co me" (line item between revenue and total income). Not "other operating revenue" (that is revenue),
 // not "other comprehensive income", not "total income".
@@ -601,7 +602,11 @@ function locateBlocks(lines, declaredUnit = null) {
       const r = revRowFixed.values[i];
       return (v === null || r === null || r === undefined || Math.abs(v) <= 2 * Math.abs(r)) ? v : null;
     }) : null);
-    const patValues = inScale(pat?.row);
+    // An intermediate post-tax subtotal can precede both associate profit and the minority adjustment.
+    // Its number cannot represent consolidated group PAT. Keep any explicit owners row independently.
+    const laterMinority = pat && associateFound?.idx > pat.idx &&
+      findRow(MINORITY_PROFIT_ADJUSTMENT_ROW, { startFrom: associateFound.idx + 1, endBefore: Math.min(end, associateFound.idx + 5) });
+    const patValues = laterMinority ? null : inScale(pat?.row);
     let ownersValues = inScale(owners?.row);
     if (ownersValues && patValues) {
       const sameScale = ownersValues.slice(0, 3).every((v, i) => {
@@ -802,6 +807,10 @@ export function extractDeterministicFinancials(pdfText = "", { periodEndHint = n
   // A block whose figures fail the plausibility checks (a corrupted consolidated table) must not hide a good one
   // (the standalone table of the same filing): try the blocks in order and return the first that holds up.
   for (const primary of orderBlocks(blocks)) {
+    // A period end alone cannot distinguish a six-month column from a discrete quarter on the same date.
+    const heading = lines.slice(Math.max(0, primary.anchorIdx - 14), primary.anchorIdx).join(' ');
+    if (/\bfor\s+the\s+(?:half[ -]year|six\s+months?)(?:\s+and\s+(?:the\s+)?(?:financial\s+)?year)?\s+ended\b/i.test(heading) &&
+        !/\b(?:quarter|three\s+months?)\s+ended\b/i.test(heading)) continue;
     const result = buildResult(primary, standaloneFor(primary, blocks), lines, { periodEndHint });
     if (result && (!acceptPeriodEnd || acceptPeriodEnd(result.quarterEnded))) return result;
   }

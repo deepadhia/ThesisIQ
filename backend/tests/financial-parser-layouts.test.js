@@ -17,6 +17,47 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const doc = (name) => fs.readFileSync(path.resolve(here, `fixtures/real-layouts/${name}.txt`), 'utf8');
 const { parseRow } = __testing;
 
+it('does not turn an audited half-year result into a March quarter', () => {
+  // JSLL's NSE-filed May 2025 statement, page 5. The first column covers six months.
+  const statement = `
+Statement of standalone audited financial results
+For the half year and year ended March 31, 2025
+Amount in Rs. Lacs
+Particulars | Half-year ended | Year ended
+31.03.2025 | 30.09.2024 | 31.03.2024 | 31.03.2025 | 31.03.2024
+Revenue from operations | 25,494.26 | 21,412.93 | 16,704.89 | 46,907.19 | 32,440.89
+Other Income | 45.36 | 595.53 | 495.01 | 640.89 | 643.98
+Total Income | 25,539.62 | 22,008.46 | 17,199.90 | 47,548.08 | 33,084.87
+Finance costs | 30.82 | 19.78 | 15.76 | 50.60 | 41.14
+Depreciation & amortisation | 567.14 | 303.66 | 263.29 | 870.80 | 509.90
+Profit before tax | 6,006.52 | 6,200.19 | 5,022.19 | 12,206.71 | 9,391.71
+Profit for the year | 4,384.98 | 4,687.91 | 3,737.94 | 9,072.89 | 6,920.63
+`;
+  expect(extractDeterministicFinancials(statement, { periodEndHint: '2025-03-31' })).toBeNull();
+});
+
+it('holds a preliminary PAT subtotal when the statement later adjusts for associates and minority interest', () => {
+  // HBL Engineering Q3 FY26, page 8 of the exchange filing.
+  const source = `
+Unaudited Consolidated Financial Results for the nine months ended December 31, 2025
+Amount in Rs. Crores
+Quarter ending | Nine months ended | Year ended
+31-Dec-25 | 30-Sep-25 | 31-Dec-24 | 31-Dec-25 | 31-Dec-24 | 31-Mar-25
+Revenue from operations | 874.04 | 1,222.90 | 450.56 | 2,698.71 | 1,491.63 | 1,967.20
+Other Income | 10.54 | 15.78 | 1.54 | 45.96 | 19.25 | 26.09
+Total Income | 884.58 | 1,238.68 | 452.10 | 2,744.67 | 1,510.88 | 1,993.29
+Finance costs | 2.59 | 3.46 | 4.65 | 12.40 | 9.33 | 13.02
+Depreciation and amortisation expense | 12.29 | 12.16 | 11.19 | 35.99 | 33.28 | 44.19
+Profit before tax | 297.09 | 520.36 | 79.22 | 1,007.96 | 289.31 | 359.94
+Net Profit/(Loss) after Tax | 217.56 | 387.28 | 58.39 | 746.07 | 210.25 | 262.57
+Net Profit/(Loss) for the period | 217.56 | 387.28 | 58.39 | 746.07 | 210.25 | 262.57
+Share of Profit / (loss) of associates | 2.54 | (0.02) | 6.28 | 4.64 | 21.48 | 13.91
+Minority Interest Share of Profit/(loss) | (0.51) | (0.01) | 0.06 | (0.44) | (0.23) | (0.44)
+Net Profit/(Loss) for the period | 220.60 | 387.27 | 64.61 | 751.14 | 231.96 | 276.92
+`;
+  expect(extractDeterministicFinancials(source)).toMatchObject({ revenue: 874.04, patConsolidated: null, patAttributable: null });
+});
+
 describe('operating revenue disclosed on two lines', () => {
   const statement = `
 Statement of consolidated financial results for the quarter ended June 30, 2026

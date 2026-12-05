@@ -1,5 +1,14 @@
 import {describe, expect, it} from 'vitest';
 import {getConcallType, transcriptPdfLinkFromCover, presentationPdfLinkFromCover, isSubstantiveConcallTranscript} from '../services/announcement.service.js';
+
+it('recognizes recorded AGM dialogue without speaker colons and rejects a long notice', () => {
+  const title = '39th Annual General Meeting held on September 25, 2025\n';
+  const spoken = 'Moderator Good afternoon to all.\nChairman\nGood afternoon and welcome to the meeting.\n' +
+    'Moderator I request all the speaker shareholders to limit their questions.\nModerator Thank you, sir.\n';
+  const remainder = 'The company discussed business prospects, execution and product mix.\n'.repeat(50);
+  expect(isSubstantiveConcallTranscript(title + spoken + remainder)).toBe(true);
+  expect(isSubstantiveConcallTranscript(title + remainder)).toBe(false);
+});
 import {canCompareConcallSources} from '../services/audio-transcript-analyzer.service.js';
 
 const cover = `Sub: Transcript of the Conference Call held on November 06, 2026\nPlease find the link of the transcript on the Company's website:\nhttps://www.example-company.com/reports/q2-transcript.pdf\nThanking you, Company Secretary`;

@@ -236,6 +236,19 @@ describe('which filings are read', () => {
     expect(extractDetailed).toHaveBeenCalledTimes(1);
   });
 
+  it('holds OCR figures when the source transcription has no provable reporting date', async () => {
+    const filing = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
+      filing_date: '2027-05-20T10:00:00.000Z' });
+    const text = fixture('q4-five-column-synthetic.txt').replace(/\b20(?:25|26|27)\b/g, '');
+    const extractDetailed = vi.fn(async (_url, { acceptOcr }) => {
+      expect(acceptOcr(text)).toBe(false);
+      return { text, reason: null };
+    });
+    const read = await readHistoryDocument(filing, { extract: async () => '', extractDetailed });
+    expect(read).toMatchObject({ status: 'INCOMPLETE', skipReason: 'OCR_REPORTING_PERIOD_UNPROVEN' });
+    expect(read.statement).toBeUndefined();
+  });
+
   it('reopens a completed row with a stale period and excludes it from the delivery trajectory', async () => {
     const filing = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting - Financial Results',
       filing_date: '2027-05-20T10:00:00.000Z' });
@@ -420,7 +433,7 @@ describe('which filings are read', () => {
     const database = { query: async sql => {
       if (/FROM corporate_announcements/.test(sql)) return { rows: [call] };
       if (/FROM guidance_history_documents WHERE ticker/.test(sql)) return { rows: [{ announcement_id: call.id, doc_kind: 'CALL', ticker: 'AAA',
-        status: 'SKIPPED', skip_reason: 'NOT_A_TRANSCRIPT', extractor_version: 'old-version', attempts: 1,
+        status: 'SKIPPED', skip_reason: 'NOT_A_TRANSCRIPT', extractor_version: EXTRACTOR_VERSION, attempts: 1,
         text_sha256: 'a'.repeat(64) }] };
       return { rows: [] };
     } };
