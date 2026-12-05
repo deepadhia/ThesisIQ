@@ -16,13 +16,19 @@ import { isResultsOutcomeFiling } from './filing-classifier.service.js';
 import { discoverManagementGuidanceCandidates } from './management-guidance-discovery.service.js';
 import { archiveTranscriptPageFromCover, resolveIssuerTranscriptArchive } from './issuer-transcript-archive.service.js';
 import { geminiOcrCooldownUntil } from './ocr-quota.service.js';
+import { extractAudioUrlFromFiling } from './audio-transcript-analyzer.service.js';
 
 // .2: full-year (March-quarter) results re-read with page OCR when the text layer fails; only those rows are re-read (see `due`)
 // .3: every quarter's results statement may be OCR'd (bounded per run), and the parser builds cumulative EBITDA on PBT before
 //     exceptional items and never with a misread cost cell as zero: every older results row is re-read once (no AI unless OCR)
 // .4: exclude a re-read result's own saved hash from duplicate detection; retry old DUPLICATE results affected by that bug
 // .6: accept abbreviated owners' profit rows, including punctuation, under the profit attribution heading
-export const EXTRACTOR_VERSION = 'guidance-history-2026-12-02.6';
+// .7: a statement read without a provable period goes to page OCR and is never COMPLETE unproven; a recording-only call is
+//     transcribed (bounded, only for a quarter with no written transcript); every older-version skipped call cover is re-read
+//     once (download only; archive links and recordings the old reader skipped)
+export const EXTRACTOR_VERSION = 'guidance-history-2026-12-05.7';
+/** A recording is transcribed only once its written transcript is overdue (SEBI asks for it within five working days). */
+export const AUDIO_MIN_AGE_DAYS = 10;
 const RESULTS_REREAD_BEFORE = new Set(['NO_STATEMENT', 'UNREADABLE', 'COMPLETE', 'DUPLICATE']);
 export const HISTORY = { minDeckChars: 3000, maxAttempts: 5, retryMinutes: 45 };   // window: historyWindowStart()
 const FINAL = new Set(['COMPLETE', 'SKIPPED', 'UNREADABLE', 'DUPLICATE', 'NO_STATEMENT']);
@@ -53,6 +59,11 @@ export function classifyHistoryFiling({ title = '', attachment_url = '', filing_
   )) return 'CALL';
 
   if (/financial results|outcome of (?:the )?board meeting|board meeting outcome|\bresults\b/i.test(t)) return 'RESULTS';
+  // Titles the exchanges actually used for statements: NSE's "Financial Result Updates" (singular) and the integrated filing
+  // (live: SBCL / JYOTICNC / MOREPENLAB Dec 2024 were never queued)
+  if (/\bfinancial\s+result\b|integrated\s+filing[-\s]*\(?financials?\)?/i.test(t)) return 'RESULTS';
+  // A results PDF filed under another subject ("Dividend": HBL Mar 2025) is recognised by its own file name
+  if (/financial[-_ ]?results?|outcome[-_ ]?and[-_ ]?(?:financial[-_ ]?)?results?|results?[-_ ]?(?:q[1-4]|fy\s?\d)/i.test(urlPath.split('/').pop() || '')) return 'RESULTS';
   return null;
 }
 
@@ -69,7 +80,8 @@ export function compactStatement(fin) {
 
 /** Read one filing. Pure apart from the injected extract / callLlm. */
 export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl, extractDetailed = extractPdfTextDetailed, ocrFullYear = true,
-  ocrQuarters = false, ocrUnreadableCall = false, callLlm, knownHashes = new Set(), resolveArchiveTranscript = resolveIssuerTranscriptArchive } = {}) {
+  ocrQuarters = false, ocrUnreadableCall = false, callLlm, knownHashes = new Set(), resolveArchiveTranscript = resolveIssuerTranscriptArchive,
+  transcribeAudio = null, audioDeferred = false } = {}) {
   const base = { stockId: doc.stock_id, ticker: doc.ticker, announcementId: doc.id, docKind: doc.doc_kind, filingDate: doc.filing_date,
     title: doc.title, sourceUrl: doc.attachment_url, extractorVersion: EXTRACTOR_VERSION };
   let text = await extract(doc.attachment_url, { allowOcr: false });
@@ -107,11 +119,30 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
         child = transcriptPdfLinkFromCover(text) || presentationPdfLinkFromCover(text);
       }
     }
+    let fromAudio = false;
     if (!child && doc.doc_kind === 'CALL' && !isSubstantiveConcallTranscript(text) &&
         getConcallType(doc.title, text, doc.attachment_url) === 'audio') {
-      return { ...base, textSha256: documentContentHash(text), textChars: text.length, status: 'SKIPPED', skipReason: 'AUDIO_RECORDING_NOTICE' };
+      // A recording-only call (no written transcript was ever filed for it) is the only record of what management said that
+      // quarter. The caller asks for it to be transcribed only when the quarter has no written transcript; otherwise it is skipped.
+      const media = isEarningsConcallInvite(doc.title, text) ? null : extractAudioUrlFromFiling(text, doc.attachment_url);
+      const transcribable = media && !/\.pdf(?:[?#]|$)/i.test(media) ? media : null;
+      if (transcribable && audioDeferred) return { ...base, status: 'PENDING', audioWanted: true };
+      if (!transcribable || typeof transcribeAudio !== 'function') {
+        return { ...base, textSha256: documentContentHash(text), textChars: text.length, status: 'SKIPPED', skipReason: 'AUDIO_RECORDING_NOTICE' };
+      }
+      let spoken;
+      try { spoken = await transcribeAudio(transcribable); }
+      catch (err) { return { ...base, sourceUrl: transcribable, status: 'INCOMPLETE', audioUsed: true, lastError: `recording transcription: ${err.message}` }; }
+      if (!spoken || spoken.trim().length < 1500) {
+        return { ...base, sourceUrl: transcribable, status: 'INCOMPLETE', audioUsed: true, lastError: 'recording transcription returned too little text' };
+      }
+      text = spoken;
+      base.sourceUrl = transcribable;
+      base.fromAudio = true;
+      base.audioUsed = true;
+      fromAudio = true;
     }
-    if (!child && doc.doc_kind === 'CALL' && archiveTranscriptPageFromCover(text)) {
+    if (!child && !fromAudio && doc.doc_kind === 'CALL' && archiveTranscriptPageFromCover(text)) {
       try { child = await resolveArchiveTranscript(text); }
       catch (err) { return { ...base, status: 'INCOMPLETE', lastError: `issuer transcript archive: ${err.message}` }; }
       if (!child) return { ...base, status: 'INCOMPLETE', lastError: 'issuer transcript archive did not identify a unique PDF' };
@@ -146,11 +177,15 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     // corroboration) only while the run's OCR cap allows. Only filings that look like a results outcome are OCR'd.
     let ocrUsed = false;
     let ocrPeriodUnproven = false;
-    const needsOcr = !usable(fin) && (hasConsolidated || !text.trim() || isResultsOutcomeFiling({ title: doc.title, text }));
+    // Figures without a provable period cannot be placed in a quarter (a scanned layer that garbles the header dates, live: HBL
+    // Dec 2024 "31Dec2d | 30Sep24"). The page OCR reads the printed header; until it does, the read is never COMPLETE.
+    const periodUnproven = f => usable(f) && !f.quarterEnded;
+    const needsOcr = (!usable(fin) || periodUnproven(fin)) && (hasConsolidated || !text.trim() || isResultsOutcomeFiling({ title: doc.title, text }));
     // OCR would be tried but this run may not (cap reached, quota deferred): the caller leaves the filing due instead of storing a
     // final "no statement" that would never be retried
     if (needsOcr && !ocrThis) return { ...common, status: 'NO_STATEMENT',
-      skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
+      skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : periodUnproven(fin) ? 'REPORTING_PERIOD_UNPROVEN'
+        : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
     if (needsOcr && ocrThis) {
       ocrUsed = true;
       const acceptOcrResult = (candidate, candidateText) => {
@@ -168,9 +203,11 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     if (!usable(fin)) return { ...common, status: periodMismatch || ocrPeriodUnproven ? 'INCOMPLETE' : 'NO_STATEMENT',
       skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : ocrPeriodUnproven ? 'OCR_REPORTING_PERIOD_UNPROVEN'
         : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrUsed };
+    if (periodUnproven(fin)) return { ...common, status: 'INCOMPLETE',
+      skipReason: ocrPeriodUnproven ? 'OCR_REPORTING_PERIOD_UNPROVEN' : 'REPORTING_PERIOD_UNPROVEN', ocrUsed };
     return { ...common, status: 'COMPLETE', statement: compactStatement(fin), ocrUsed };
   }
-  if (doc.doc_kind === 'CALL' && (isEarningsConcallInvite(doc.title, text) || !isSubstantiveConcallTranscript(text))) {
+  if (doc.doc_kind === 'CALL' && !base.fromAudio && (isEarningsConcallInvite(doc.title, text) || !isSubstantiveConcallTranscript(text))) {
     return { ...common, status: 'SKIPPED', skipReason: 'NOT_A_TRANSCRIPT' };
   }
   if (doc.doc_kind === 'DECK' && text.length < HISTORY.minDeckChars) return { ...common, status: 'SKIPPED', skipReason: 'NOT_A_PRESENTATION' };
@@ -289,7 +326,7 @@ export async function ingestPendingShares(database, { sync = syncAnnouncementsFo
  * documents, or at the first rate-limit exhaustion (that document is retried on a later run).
  */
 export async function runGuidanceHistoryBackfill({ database = defaultPool, tickers = null, maxLlmDocs = 40, maxOcrDocs = 3, deadline = null, apply = false,
-  revisitSkipped = false, revisitEmpty = false, revisitUnreadable = false, allowOcr = true,
+  revisitSkipped = false, revisitEmpty = false, revisitUnreadable = false, allowOcr = true, transcribeAudio = null, maxAudioDocs = 4,
   extract = extractTextFromPdfUrl, extractDetailed = extractPdfTextDetailed, callLlm, log = console.log } = {}) {
   if (typeof callLlm !== 'function') throw new Error('callLlm is required');
   const list = tickers?.length ? tickers : (await database.query(`SELECT j.ticker FROM guidance_backfill_jobs j JOIN stocks s ON s.id = j.stock_id
@@ -304,7 +341,9 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     if (!s) return true;
     const emptyRead = revisitEmpty && f.doc_kind !== 'RESULTS' && s.status === 'COMPLETE' && Number(s.accepted_count) === 0;
     const unreadableCall = revisitUnreadable && f.doc_kind === 'CALL' && s.status === 'UNREADABLE';
-    const skippedCallCover = revisitSkipped && f.doc_kind === 'CALL' && s.status === 'SKIPPED' && s.skip_reason === 'NOT_A_TRANSCRIPT';
+    // an older reader skipped covers this one can follow (issuer archive pages) or transcribe (recordings): each is re-read once
+    const skippedCallCover = f.doc_kind === 'CALL' && s.status === 'SKIPPED' &&
+      ((revisitSkipped && s.skip_reason === 'NOT_A_TRANSCRIPT') || s.extractor_version !== EXTRACTOR_VERSION);
     const staleResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' &&
       ((s.statement_from_ocr && !s.statement_period) || !isPlausibleResultPeriod(s.statement_period, f.filing_date));
     if (staleResult) return true;
@@ -334,7 +373,15 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const results = due.filter(f => f.doc_kind === 'RESULTS').sort((a,b) => lastPartial(a) - lastPartial(b));
   const ordered = [...results.filter(isFullYear), ...results.filter(f => !isFullYear(f)), ...due.filter(f => f.doc_kind !== 'RESULTS')];
   const summary = { tickers: list.length, due: ordered.length, read: 0, llmDocs: 0, ocrDocs: 0, waitingForOcr: 0,
-    ocrDeferrals: {}, knownOcrWaits: 0, byStatus: {}, stoppedBy: null };
+    ocrDeferrals: {}, knownOcrWaits: 0, audioDocs: 0, waitingForAudio: 0, byStatus: {}, stoppedBy: null };
+  // A quarter whose call was already read from a written transcript (or an earlier recording) never needs a recording transcribed.
+  const callQuarter = f => `${f.ticker}|${quarterEndBefore(f.filing_date)}`;
+  const coveredCalls = new Set();
+  const filingById = new Map(filings.map(f => [`${f.id}|${f.doc_kind}`, f]));
+  for (const r of done) {
+    const filing = filingById.get(`${r.announcement_id}|${r.doc_kind}`);
+    if (filing && r.doc_kind === 'CALL' && ['COMPLETE', 'INCOMPLETE'].includes(r.status) && r.text_sha256) coveredCalls.add(callQuarter(filing));
+  }
   let ocrAllowed = true;
   let ocrBusyUntil = 0;
   if (apply && allowOcr && results.length) {
@@ -348,6 +395,23 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     }
   }
   const finishedThisRun = [];
+  const failedRead = (doc, err) => ({ stockId: doc.stock_id, ticker: doc.ticker, announcementId: doc.id, docKind: doc.doc_kind, filingDate: doc.filing_date,
+    title: doc.title, sourceUrl: doc.attachment_url, extractorVersion: EXTRACTOR_VERSION, status: 'FAILED', lastError: err.message });
+  /** Store one finished read and keep the run's counters; returns true when the run must stop (AI rate limit). */
+  const record = async (doc, result) => {
+    await upsertHistoryDocument(database, result);
+    if (result.textSha256 && FINAL.has(result.status) && result.status !== 'DUPLICATE') (hashes.get(doc.ticker) || hashes.set(doc.ticker, new Set()).get(doc.ticker)).add(`${doc.doc_kind}|${result.textSha256}`);
+    if (doc.doc_kind === 'CALL' && ['COMPLETE', 'INCOMPLETE'].includes(result.status) && result.textSha256) coveredCalls.add(callQuarter(doc));
+    summary.read++;
+    if (FINAL.has(result.status)) finishedThisRun.push(doc.ticker);
+    if (result.usedLlm) summary.llmDocs++;
+    if (result.audioUsed) summary.audioDocs++;
+    summary.byStatus[result.status] = (summary.byStatus[result.status] || 0) + 1;
+    log(`[GUIDANCE HISTORY] ${doc.ticker} ${String(doc.filing_date?.toISOString?.() || doc.filing_date).slice(0, 10)} ${doc.doc_kind} ${result.status}${result.skipReason ? ` (${result.skipReason})` : ''}${result.fromAudio ? ' from recording' : ''}${result.acceptedCount ? ` ${result.acceptedCount} claims` : ''}`);
+    return Boolean(result.rateLimited);
+  };
+  // Recordings found in this pass are transcribed after it, once every written transcript in the batch has had its chance.
+  const recordings = [];
   for (const doc of ordered) {
     if (deadline && Date.now() >= deadline) { summary.stoppedBy = 'DEADLINE'; break; }
     if (doc.doc_kind !== 'RESULTS' && summary.llmDocs >= maxLlmDocs) { summary.stoppedBy = 'LLM_BUDGET'; break; }
@@ -366,11 +430,11 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
       result = await readHistoryDocument(doc, { extract, extractDetailed, ocrFullYear: allowOcr && ocrReady,
         ocrQuarters: allowOcr && summary.ocrDocs < maxOcrDocs,
         ocrUnreadableCall: revisitUnreadable && allowOcr && ocrReady && summary.ocrDocs < maxOcrDocs,
-        callLlm, knownHashes: hashes.get(doc.ticker) || new Set() });
+        callLlm, knownHashes: hashes.get(doc.ticker) || new Set(), audioDeferred: doc.doc_kind === 'CALL' && !coveredCalls.has(callQuarter(doc)) });
     } catch (err) {
-      result = { stockId: doc.stock_id, ticker: doc.ticker, announcementId: doc.id, docKind: doc.doc_kind, filingDate: doc.filing_date, title: doc.title,
-        sourceUrl: doc.attachment_url, extractorVersion: EXTRACTOR_VERSION, status: 'FAILED', lastError: err.message };
+      result = failedRead(doc, err);
     }
+    if (result.audioWanted) { recordings.push(doc); continue; }
     if (result.ocrWanted) {
       summary.waitingForOcr++;
       if (allowOcr && !ocrReady) await rememberHistoryOcrNeeded(database, doc);
@@ -396,14 +460,26 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
         continue;
       }
     }
-    await upsertHistoryDocument(database, result);
-    if (result.textSha256 && FINAL.has(result.status) && result.status !== 'DUPLICATE') (hashes.get(doc.ticker) || hashes.set(doc.ticker, new Set()).get(doc.ticker)).add(`${doc.doc_kind}|${result.textSha256}`);
-    summary.read++;
-    if (FINAL.has(result.status)) finishedThisRun.push(doc.ticker);
-    if (result.usedLlm) summary.llmDocs++;
-    summary.byStatus[result.status] = (summary.byStatus[result.status] || 0) + 1;
-    log(`[GUIDANCE HISTORY] ${doc.ticker} ${String(doc.filing_date?.toISOString?.() || doc.filing_date).slice(0, 10)} ${doc.doc_kind} ${result.status}${result.skipReason ? ` (${result.skipReason})` : ''}${result.acceptedCount ? ` ${result.acceptedCount} claims` : ''}`);
-    if (result.rateLimited) { summary.stoppedBy = 'RATE_LIMITED'; break; }
+    if (await record(doc, result)) { summary.stoppedBy = 'RATE_LIMITED'; break; }
+  }
+  // Recording-only calls: skipped where a written transcript covers the quarter; otherwise transcribed (bounded per run) once the
+  // written transcript is overdue. Anything not done here stays due for a later run.
+  for (const doc of recordings) {
+    if (summary.stoppedBy) { summary.waitingForAudio++; continue; }
+    if (deadline && Date.now() >= deadline) { summary.stoppedBy = 'DEADLINE'; summary.waitingForAudio++; continue; }
+    const covered = coveredCalls.has(callQuarter(doc));
+    const ageDays = (Date.now() - Date.parse(doc.filing_date)) / 86400000;
+    const canTranscribe = typeof transcribeAudio === 'function' && ageDays >= AUDIO_MIN_AGE_DAYS &&
+      summary.audioDocs < maxAudioDocs && summary.llmDocs < maxLlmDocs;
+    if (!covered && !canTranscribe) { summary.waitingForAudio++; continue; }
+    let result;
+    try {
+      result = await readHistoryDocument(doc, { extract, extractDetailed, ocrFullYear: false, callLlm, knownHashes: hashes.get(doc.ticker) || new Set(),
+        transcribeAudio: covered ? null : transcribeAudio });
+    } catch (err) {
+      result = failedRead(doc, err);
+    }
+    if (await record(doc, result)) summary.stoppedBy = 'RATE_LIMITED';
   }
   // The total is every classified filing in the window (read or not), and "done" counts only those that need nothing more
   // (final, and not due again for this extractor version). Counting only rows already read made a share look COMPLETE while

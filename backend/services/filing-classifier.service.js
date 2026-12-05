@@ -33,7 +33,13 @@ export function isResultsOutcomeFiling({ title = "", text = "" } = {}) {
   const titleIsResults = /financial\s+results?|un-?audited|quarterly\s+results?/.test(t);
   const statement = /statement\s+of\s+(?:un-?audited|audited)[^.]{0,100}(?:financial\s+results|profit)/.test(head) ||
     ((titleIsResults || reportingPeriod) && /revenue\s+from\s+operations/.test(head) && /profit/.test(head));
-  return approved || statement || (titleIsResults && /(?:quarter|half[\s-]year)\s+ended/.test(head) && /results?/.test(head) && /approved|enclosed|considered/.test(head));
+  // "The Standalone and Consolidated audited financial statements for the quarter and year ended ... was duly approved" (HBL, May 2025:
+  // statement pages scanned, so only the letter has text). A quarter is required: annual-report approvals name only the year.
+  const approvedQuarterStatements = /\b(?:un-?audited|audited)\s+financial\s+statements?\s+(?:of\s+the\s+company\s+)?for\s+the\s+quarter\b/.test(head) &&
+    /(?:duly\s+)?approved\s+and\s+taken\s+on\s+record|were\s+approved|was\s+(?:duly\s+)?approved|board[^.]{0,80}approved/.test(head) &&
+    !/\bacquisition\b|\btarget\s+(?:company|entity)?\b/.test(head);
+  return approved || statement || approvedQuarterStatements ||
+    (titleIsResults && /(?:quarter|half[\s-]year)\s+ended/.test(head) && /results?/.test(head) && /approved|enclosed|considered/.test(head));
 }
 
 /**

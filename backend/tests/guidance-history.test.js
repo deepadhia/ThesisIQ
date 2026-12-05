@@ -89,6 +89,21 @@ describe('which filings are read', () => {
     expect(res.skipReason).not.toBe('AUDIO_RECORDING_NOTICE');
   });
 
+  it('finds results filed under the titles exchanges actually used (live Dec 2024 / Mar 2025 gaps)', () => {
+    const nse = file => `https://nsearchives.nseindia.com/corporate/${file}`;
+    // SBCL, JYOTICNC, MOREPENLAB Dec 2024: NSE title "Financial Result Updates" (singular), statements also in the integrated filing
+    expect(classifyHistoryFiling({ title: 'Financial Result Updates', attachment_url: nse('BM_Outcome_12022025155241.pdf') })).toBe('RESULTS');
+    expect(classifyHistoryFiling({ title: 'Integrated Filing- Financial', attachment_url: nse('SBCL_12022025161052_Integrated_Filing.pdf') })).toBe('RESULTS');
+    // HBLENGINE Mar 2025: the results PDF was filed under "Dividend"
+    expect(classifyHistoryFiling({ title: 'Dividend', attachment_url: nse('HBLPOWER_24052025141129_OutcomeandfinancialresultsFY2025.pdf') })).toBe('RESULTS');
+    expect(classifyHistoryFiling({ title: 'Financial Result Updates', attachment_url: nse('SEIntimationResultsQ3FY25_06022025140611.pdf') })).toBe('RESULTS');
+    // look-alikes stay out
+    expect(classifyHistoryFiling({ title: 'Dividend', attachment_url: nse('AAA_24052025_Record_Date_Notice.pdf') })).toBeNull();
+    expect(classifyHistoryFiling({ title: 'Shareholders meeting', attachment_url: nse('JEENASIKHO_24052025180745_ResultwithScrutinizerReport.pdf') })).toBeNull();
+    expect(classifyHistoryFiling({ title: 'Integrated Filing- Governance', attachment_url: nse('AAA_Integrated_Filing_Governance.pdf') })).toBeNull();
+    expect(classifyHistoryFiling({ title: 'Statement of deviation(s) or variation(s) under Reg. 32', attachment_url: nse('AAA_StatementOFdeviation_dec2024.pdf') })).toBeNull();
+  });
+
   it('does not queue NSE notices without an attachment, even when the title mentions results', () => {
     const title = 'Clarification - Financial Results';
     expect(classifyHistoryFiling({ title, attachment_url: 'https://nsearchives.nseindia.com/corporate/-' })).toBeNull();
@@ -814,5 +829,115 @@ describe('guidance trajectory and delivery', () => {
     expect(md).toContain('FY27 Revenue growth');
     expect(md).toContain('original guide **MET**');
     expect(md).toContain('https://example.test/2026-05-20T10:00:00Z.pdf');
+  });
+});
+
+describe('closing coverage gaps (2026-12-05 audit)', () => {
+  const annual = () => doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting', filing_date: '2027-05-20T10:00:00.000Z',
+    attachment_url: 'https://example.test/annual.pdf' });
+  const withoutYears = () => fixture('q4-five-column-synthetic.txt').replace(/\b20(?:25|26|27)\b/g, '');
+
+  it('never completes a text-layer statement whose reporting period is unproven: OCR proves it, or the read stays incomplete', async () => {
+    // live: HBL Dec 2024 consolidated statement, scanned text layer "31Dec2d | 30Sep24" read figures but no period
+    const proven = await readHistoryDocument(annual(), { extract: async () => withoutYears(),
+      extractDetailed: async () => ({ text: fixture('q4-five-column-synthetic.txt'), reason: null }) });
+    expect(proven).toMatchObject({ status: 'COMPLETE', ocrUsed: true, statement: { quarterEnded: '2027-03-31', figuresFromOcr: true } });
+    const unproven = await readHistoryDocument(annual(), { extract: async () => withoutYears(),
+      extractDetailed: async () => ({ text: withoutYears(), reason: null }) });
+    expect(unproven.status).toBe('INCOMPLETE');
+    expect(unproven.skipReason).toMatch(/REPORTING_PERIOD_UNPROVEN/);
+    expect(unproven.statement).toBeUndefined();
+    const quarterly = doc({ doc_kind: 'RESULTS', title: 'Outcome of Board Meeting', filing_date: '2027-02-10T10:00:00.000Z' });
+    const ocr = vi.fn();
+    expect(await readHistoryDocument(quarterly, { extract: async () => withoutYears(), extractDetailed: ocr, ocrQuarters: false }))
+      .toMatchObject({ ocrWanted: true });
+    expect(ocr).not.toHaveBeenCalled();
+  });
+
+  const recordingCover = 'Sub: Audio Recording of Earnings Call for the quarter ended 30th June, 2025. Pursuant to Regulation 30, the audio ' +
+    'recording of the earnings call held today is available at https://issuer.example/files/Q1FY26%20-%20Audio.mp3';
+  const spoken = 'Good afternoon everyone and welcome to the earnings call. For this year we expect revenue growth of 15% to 20% for the company. ' + 'y'.repeat(2600);
+  const recording = (extra = {}) => doc({ title: 'Analysts/Institutional Investor Meet/Con. Call Updates', filing_date: '2025-08-06T10:00:00.000Z',
+    attachment_url: 'https://exchange.example/Earningcallrecording.pdf', ...extra });
+
+  it('transcribes a recording-only call when asked, and reads the transcript like a written one', async () => {
+    const transcribeAudio = vi.fn(async () => spoken);
+    const callLlm = vi.fn(async () => JSON.stringify({ claims: [claim()] }));
+    const read = await readHistoryDocument(recording(), { extract: async () => recordingCover, transcribeAudio, callLlm });
+    expect(transcribeAudio).toHaveBeenCalledWith('https://issuer.example/files/Q1FY26%20-%20Audio.mp3');
+    expect(read).toMatchObject({ sourceUrl: 'https://issuer.example/files/Q1FY26%20-%20Audio.mp3', fromAudio: true, usedLlm: true, acceptedCount: 1 });
+    // without a transcriber the notice is skipped as before; asked to defer, it stays due and is not stored
+    expect(await readHistoryDocument(recording(), { extract: async () => recordingCover, callLlm: vi.fn() }))
+      .toMatchObject({ status: 'SKIPPED', skipReason: 'AUDIO_RECORDING_NOTICE' });
+    expect(await readHistoryDocument(recording(), { extract: async () => recordingCover, audioDeferred: true, callLlm: vi.fn() }))
+      .toMatchObject({ audioWanted: true });
+    // a failed or empty transcription is retried later, never a final skip
+    expect(await readHistoryDocument(recording(), { extract: async () => recordingCover, transcribeAudio: async () => 'too short', callLlm: vi.fn() }))
+      .toMatchObject({ status: 'INCOMPLETE' });
+    expect(await readHistoryDocument(recording(), { extract: async () => recordingCover, transcribeAudio: async () => { throw new Error('429'); }, callLlm: vi.fn() }))
+      .toMatchObject({ status: 'INCOMPLETE' });
+  });
+
+  it('an invitation with a registration link is never sent for transcription', async () => {
+    const invite = 'Sub: Intimation of Earnings Conference Call. The company will hold an earnings call on 29 May 2026 at 16:00 IST to discuss Q4 results. ' +
+      'Register at https://services.choruscall.in/DiamondPassRegistration/register?confirmationNumber=1 The audio recording will be available on the website.';
+    const transcribeAudio = vi.fn();
+    const read = await readHistoryDocument(recording({ filing_date: '2026-05-25T10:00:00.000Z' }), { extract: async () => invite, transcribeAudio, callLlm: vi.fn() });
+    expect(transcribeAudio).not.toHaveBeenCalled();
+    // the existing reader already labels an invitation that promises a recording as a recording notice; either way it is skipped
+    expect(read.status).toBe('SKIPPED');
+    expect(read.sourceUrl).toBe('https://exchange.example/Earningcallrecording.pdf');
+  });
+
+  const runWith = async ({ rows, done, extract, transcribeAudio, maxAudioDocs = 2, now = Date.parse('2025-09-30T00:00:00Z') }) => {
+    const writes = [];
+    const database = { query: async (sql, params) => {
+      if (/FROM corporate_announcements/.test(sql)) return { rows };
+      if (/FROM guidance_history_documents WHERE ticker/.test(sql)) return { rows: done };
+      if (/INSERT INTO guidance_history_documents/.test(sql)) writes.push(params);
+      return { rows: [] };
+    } };
+    const time = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const summary = await runGuidanceHistoryBackfill({ database, tickers: ['AAA'], apply: true, extract, transcribeAudio, maxAudioDocs,
+        callLlm: async () => JSON.stringify({ claims: [] }), log: () => {} });
+      return { summary, writes };
+    } finally { time.mockRestore(); }
+  };
+  const skippedRow = (row, extra = {}) => ({ announcement_id: row.id, doc_kind: 'CALL', ticker: 'AAA', status: 'SKIPPED', skip_reason: 'NOT_A_TRANSCRIPT',
+    extractor_version: 'old-version', attempts: 1, text_sha256: 'b'.repeat(64), source_url: row.attachment_url, ...extra });
+
+  it('re-reads an older-version skipped cover once and transcribes a recording only for a quarter without a written transcript', async () => {
+    const audio = recording();
+    const transcribeAudio = vi.fn(async () => spoken);
+    const { summary, writes } = await runWith({ rows: [audio], done: [skippedRow(audio)], extract: async () => recordingCover, transcribeAudio });
+    expect(transcribeAudio).toHaveBeenCalledTimes(1);
+    expect(summary).toMatchObject({ audioDocs: 1 });
+    expect(writes[0][6]).toBe('https://issuer.example/files/Q1FY26%20-%20Audio.mp3');
+    // the same row read by this version is final
+    const again = await runWith({ rows: [audio], done: [skippedRow(audio, { extractor_version: EXTRACTOR_VERSION })], extract: async () => recordingCover, transcribeAudio });
+    expect(again.summary.due).toBe(0);
+
+    const written = doc({ id: 'b1111111-1111-4111-8111-111111111111', title: 'Earnings Call Transcript', filing_date: '2025-08-12T10:00:00.000Z',
+      attachment_url: 'https://exchange.example/transcript.pdf' });
+    const covered = await runWith({ rows: [audio, written], extract: async () => recordingCover,
+      done: [skippedRow(audio), { announcement_id: written.id, doc_kind: 'CALL', ticker: 'AAA', status: 'COMPLETE', extractor_version: EXTRACTOR_VERSION,
+        attempts: 1, text_sha256: 'c'.repeat(64), source_url: written.attachment_url }], transcribeAudio: vi.fn() });
+    expect(covered.writes[0][9]).toBe('SKIPPED');
+    expect(covered.writes[0][10]).toBe('AUDIO_RECORDING_NOTICE');
+  });
+
+  it('waits for a written transcript before transcribing a fresh recording, and bounds recordings per run', async () => {
+    const audio = recording();
+    const transcribeAudio = vi.fn(async () => spoken);
+    const fresh = await runWith({ rows: [audio], done: [], extract: async () => recordingCover, transcribeAudio, now: Date.parse('2025-08-08T00:00:00Z') });
+    expect(transcribeAudio).not.toHaveBeenCalled();
+    expect(fresh.writes).toHaveLength(0);
+    expect(fresh.summary).toMatchObject({ waitingForAudio: 1 });
+    const second = recording({ id: 'c1111111-1111-4111-8111-111111111111', filing_date: '2025-11-06T10:00:00.000Z', attachment_url: 'https://exchange.example/rec2.pdf' });
+    const bounded = await runWith({ rows: [audio, second], done: [], extract: async () => recordingCover, transcribeAudio, maxAudioDocs: 1,
+      now: Date.parse('2026-01-30T00:00:00Z') });
+    expect(transcribeAudio).toHaveBeenCalledTimes(1);
+    expect(bounded.summary).toMatchObject({ audioDocs: 1, waitingForAudio: 1 });
   });
 });

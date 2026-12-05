@@ -56,6 +56,11 @@ Minority Interest Share of Profit/(loss) | (0.51) | (0.01) | 0.06 | (0.44) | (0.
 Net Profit/(Loss) for the period | 220.60 | 387.27 | 64.61 | 751.14 | 231.96 | 276.92
 `;
   expect(extractDeterministicFinancials(source)).toMatchObject({ revenue: 874.04, quarterEnded: '2025-12-31', patConsolidated: null, patAttributable: null });
+  // HBL's earlier filings print the same headers without one or both dashes (Dec 2024 filing: "31-Dec24 30-Sep-24 31Dec23 | 31-Mar24")
+  const compactHeaders = source.replace('31-Dec-25 | 30-Sep-25 | 31-Dec-24 | 31-Dec-25 | 31-Dec-24 | 31-Mar-25',
+    '31-Dec25 | 30-Sep-25 | 31Dec24 | 31-Dec25 | 31-Dec24 | 31-Mar25');
+  expect(compactHeaders).not.toBe(source);
+  expect(extractDeterministicFinancials(compactHeaders)).toMatchObject({ revenue: 874.04, quarterEnded: '2025-12-31' });
 });
 
 describe('operating revenue disclosed on two lines', () => {

@@ -28,6 +28,16 @@ describe("a results outcome is recognised from its title and letter", () => {
     expect(isResultsOutcomeFiling({ title: "Outcome of Board Meeting", text: INTIMATION })).toBe(false);   // even under a misleading title the letter only gives a date
   });
 
+  it("a letter that approves the audited financial STATEMENTS for the quarter is a results outcome (real HBL May 2025 letter, statement pages scanned)", () => {
+    const hbl = fx("HBLENGINE_outcome-letter_2025-05-24.txt");
+    expect(isResultsOutcomeFiling({ title: "Outcome of Board Meeting", text: hbl })).toBe(true);
+    // annual-report approvals name the year, not a quarter, and stay out
+    const annualReport = "Subject: Outcome of Board Meeting. The Board approved the Directors' Report and the audited financial statements for the financial year ended March 31, 2025 for inclusion in the Annual Report, and the notice convening the AGM.";
+    expect(isResultsOutcomeFiling({ title: "Outcome of Board Meeting", text: annualReport })).toBe(false);
+    const target = "The board approved the acquisition of a 51% stake. The audited financial statements of the target for the quarter ended June 30, 2026 are annexed.";
+    expect(isResultsOutcomeFiling({ title: "Outcome of Board Meeting", text: target })).toBe(false);
+  });
+
   it("a board outcome that is about something else is not queued as results", () => {
     const fundRaise = "Subject: Outcome of Board Meeting. The Board of Directors approved the issue of non-convertible debentures aggregating to Rs 200 crore and the appointment of an independent director. The meeting concluded at 4 pm.";
     expect(isResultsOutcomeFiling({ title: "Outcome of Board Meeting", text: fundRaise })).toBe(false);

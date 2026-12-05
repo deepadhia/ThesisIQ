@@ -270,7 +270,8 @@ function parseDatesFromText(text) {
   const patterns = [
     { re: /\b(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/gi, build: (m) => new Date(Date.UTC(+m[3], MONTHS[m[1].toLowerCase()], +m[2])) },
     { re: /\b(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\.?,?\s+(\d{4})\b/gi, build: (m) => new Date(Date.UTC(+m[3], MONTHS[m[2].toLowerCase()], +m[1])) },
-    { re: /\b(\d{1,2})[-–](Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-–](\d{2}|\d{4})\b/gi,
+    // "31-Dec-25", and the same with one or both dashes dropped ("31-Dec24", "31Dec23"): HBL headers print all three forms
+    { re: /\b(\d{1,2})[-–]?(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[-–]?(\d{2}|\d{4})\b/gi,
       build: (m) => new Date(Date.UTC(m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]), MONTHS[m[2].toLowerCase()], Number(m[1]))) },
     // Tolerates a space the text layer put before a separator ("31.03 .2026") and a stray footnote digit after the year ("30.09.20261").
     { re: /\b(\d{1,2})(?:\s?[\/.,\s]\s?|-)(\d{1,2})(?:\s?[\/.,\s]\s?|-)(\d{4})\d?\b/g, build: (m) => (+m[2] >= 1 && +m[2] <= 12 && +m[1] <= 31) ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])) : null }
@@ -812,7 +813,8 @@ export function extractDeterministicFinancials(pdfText = "", { periodEndHint = n
     // A period end alone cannot distinguish a six-month column from a discrete quarter on the same date.
     const heading = lines.slice(Math.max(0, primary.anchorIdx - 14), primary.anchorIdx).join(' ');
     if (/\bfor\s+the\s+(?:half[ -]year|six\s+months?)(?:\s+and\s+(?:the\s+)?(?:financial\s+)?year)?\s+ended\b/i.test(heading) &&
-        !/\b(?:quarter|three\s+months?)\s+ended\b/i.test(heading)) continue;
+        // a discrete-quarter column is printed as "Quarter ended" or "Quarter ending" (HBL: "Quarter ending | Half year ended")
+        !/\b(?:quarter|three\s+months?)\s+end(?:ed|ing)\b/i.test(heading)) continue;
     const result = buildResult(primary, standaloneFor(primary, blocks), lines, { periodEndHint });
     if (result && (!acceptPeriodEnd || acceptPeriodEnd(result.quarterEnded))) return result;
   }

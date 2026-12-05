@@ -12,12 +12,35 @@
  *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --ticker=ELECON --revisit-unreadable --max-ocr-docs=1
  *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --ticker=ELECON --resync-sources
  *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --apply --night  (exits outside 00:00-07:30 IST)
+ *   node --env-file=.env.local backend/scripts/guidance-history-backfill.js --apply --max-audio-docs=0  (no recording transcription)
  */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool } from '../db/pool.js';
 import { runLlm } from '../services/llm.service.js';
 import { ensureBackfillJobs, ingestPendingShares, runGuidanceHistoryBackfill } from '../services/guidance-history.service.js';
+import { downloadAndExtractMp3, getWhisperApiKey, isYtDlpAvailable, resolveAudioMediaUrl, transcribeAudioWithGroqWhisper }
+  from '../services/audio-transcript-analyzer.service.js';
+
+/**
+ * Transcribe a filed call recording with the live worker's route (download, 16 kHz mono encode, Groq Whisper in 20-minute pieces).
+ * Used only for a quarter whose call has no written transcript; the scratch file is always removed.
+ */
+export async function transcribeCallRecording(url, { scratchDir = path.resolve(process.cwd(), 'scratch') } = {}) {
+  const resolved = await resolveAudioMediaUrl(url);
+  const target = resolved?.url || url;
+  if (resolved?.type === 'YOUTUBE' && !(await isYtDlpAvailable())) throw new Error('YouTube recording needs yt-dlp on this host');
+  fs.mkdirSync(scratchDir, { recursive: true });
+  const mp3 = path.join(scratchDir, `history_recording_${crypto.createHash('sha1').update(url).digest('hex').slice(0, 12)}.mp3`);
+  try {
+    await downloadAndExtractMp3(target, mp3);
+    return await transcribeAudioWithGroqWhisper(mp3, { timeoutMs: 180000 });
+  } finally {
+    try { fs.unlinkSync(mp3); } catch { /* not created */ }
+  }
+}
 
 /** True inside the overnight window (IST) that leaves the live scanner's daytime AI quota alone. */
 export function insideNightWindowIst(now = new Date(), { startMinutes = 0, endMinutes = 7 * 60 + 30 } = {}) {
@@ -43,6 +66,9 @@ export async function main(argv = process.argv) {
   const revisitUnreadable = argv.includes('--revisit-unreadable');
   const resyncSources = argv.includes('--resync-sources');
   const allowOcr = !argv.includes('--no-ocr');
+  // recording-only calls transcribed per run (Groq Whisper free tier is metered in audio hours); 0 or no Groq key turns it off
+  const maxAudioDocs = Number(arg('max-audio-docs') ?? 4);
+  const transcribeAudio = maxAudioDocs > 0 && getWhisperApiKey() ? url => transcribeCallRecording(url) : null;
   try {
     if (argv.includes('--night') && !insideNightWindowIst()) {
       console.log('[GUIDANCE HISTORY] outside the 00:00-07:30 IST window; nothing to do');
@@ -53,6 +79,7 @@ export async function main(argv = process.argv) {
       const ingested = await ingestPendingShares(pool, { apply, tickers, resyncSources });
       if (ingested.length) console.log(`[GUIDANCE HISTORY] ingestion: ${JSON.stringify(ingested)}`);
       const summary = await runGuidanceHistoryBackfill({ database: pool, tickers, maxLlmDocs, maxOcrDocs, revisitSkipped, revisitEmpty, revisitUnreadable, allowOcr, apply, callLlm: runLlm,
+        transcribeAudio, maxAudioDocs,
         deadline: Date.now() + minutes * 60000 });
       console.log(`[GUIDANCE HISTORY] ${JSON.stringify(summary)}`);
     }
