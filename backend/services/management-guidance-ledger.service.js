@@ -35,6 +35,7 @@ export function guidanceMeasureMatchesUnit(metric, unit) {
 export function prepareManagementGuidanceClaim(candidate) {
   const c = candidate || {};
   if (!uuid(c.stockId) || !uuid(c.sourceAnnouncementId)) throw new Error('Source and stock IDs must be UUIDs');
+  if (c.supersedesClaimId != null && !uuid(c.supersedesClaimId)) throw new Error('Previous claim ID must be a UUID');
   const sourceText = required(c.sourceText, 'Source text');
   const quote = required(c.sourceQuote, 'Source quote');
   if (quote.length < 12) throw new Error('Source quote too short');

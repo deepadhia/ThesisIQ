@@ -29,9 +29,10 @@ export function isResultsOutcomeFiling({ title = "", text = "" } = {}) {
   // a letter that only gives the date of a coming meeting is an intimation whatever it is titled
   if (/notice\s+is\s+hereby\s+given[^.]{0,200}(?:meeting|scheduled)/.test(head) && !/(?:considered\s+and\s+approved|have\s+approved|approved\s+the)/.test(head)) return false;
   const approved = /(?:approved|considered|took\s+on\s+record|adopted)[^.]{0,220}(?:un-?audited|audited)[^.]{0,140}results?/.test(head);
-  const statement = /statement\s+of\s+(?:un-?audited|audited)[^.]{0,100}(?:financial\s+results|profit)/.test(head) ||
-    (/revenue\s+from\s+operations/.test(head) && /profit/.test(head));
+  const reportingPeriod = /(?:quarter|half[\s-]year|(?:three|six|nine)\s+months)\s+ended/.test(head);
   const titleIsResults = /financial\s+results?|un-?audited|quarterly\s+results?/.test(t);
+  const statement = /statement\s+of\s+(?:un-?audited|audited)[^.]{0,100}(?:financial\s+results|profit)/.test(head) ||
+    ((titleIsResults || reportingPeriod) && /revenue\s+from\s+operations/.test(head) && /profit/.test(head));
   return approved || statement || (titleIsResults && /(?:quarter|half[\s-]year)\s+ended/.test(head) && /results?/.test(head) && /approved|enclosed|considered/.test(head));
 }
 

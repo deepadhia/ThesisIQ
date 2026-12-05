@@ -33,6 +33,17 @@ const fast = { statementsOnly: true, totalMs: 800, perModelMs: 150, minMs: 30, q
 afterEach(() => vi.unstubAllGlobals());
 
 describe('ocrPdfWithGemini time budget', () => {
+  it('tries a bounded image fallback on Gemini 429 and accepts only validated transcription', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => errResponse(429)));
+    const images = [pdf];
+    const options = { ...fast, totalMs: 1000, images, accept: text => text.includes('Revenue from operations') };
+    const imageFallback = vi.fn(async () => `Rs. in Lakhs\n${GOOD_TEXT}`);
+    await expect(ocrPdfWithGemini(null, 'k', { ...options, imageFallback })).resolves.toContain('Revenue from operations 1,427.35');
+    expect(imageFallback).toHaveBeenCalledWith(images, expect.any(String), expect.any(Number));
+    await expect(ocrPdfWithGemini(null, 'k', { ...options, imageFallback: async () => GOOD_TEXT }))
+      .rejects.toMatchObject({ code: 'OCR_RATE_LIMITED' });
+  });
+
   it('reuses accepted OCR for identical content instead of spending quota again', async () => {
     const entries = new Map();
     const cache = { get: async key => entries.get(key), set: async (key, text) => entries.set(key, text) };

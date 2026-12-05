@@ -5,6 +5,30 @@ import { prepareManagementGuidanceClaim, prepareManagementGuidanceEvaluation } f
 
 const MAX_SOURCES = 100;
 const MAX_CLAIMS = 500;
+const dateOnly = value => value instanceof Date ? value.toISOString().slice(0, 10) : value;
+
+async function validateRevisionLink(client, claim, filingDate) {
+  const { rows: [previous] } = await client.query(`SELECT c.*,a.filing_date
+    FROM management_guidance_claims c JOIN corporate_announcements a ON a.id=c.source_announcement_id
+      AND a.stock_id=c.stock_id AND a.ticker=c.ticker
+    WHERE c.id=$1 AND c.review_status <> 'REJECTED'
+      AND COALESCE(a.event_analysis->>'foreign_filing','false') <> 'true'`, [claim.supersedesClaimId]);
+  if (!previous || !(Date.parse(previous.filing_date) < Date.parse(filingDate))) {
+    throw new Error('The predecessor must come from an earlier filing');
+  }
+  if (previous.stock_id !== claim.stockId || previous.ticker !== claim.ticker ||
+      previous.metric_key !== claim.metricKey || previous.business_scope !== claim.businessScope ||
+      previous.accounting_scope !== claim.accountingScope || previous.unit !== claim.unit ||
+      previous.target_period !== claim.targetPeriod || dateOnly(previous.target_period_end) !== claim.targetPeriodEnd) {
+    throw new Error('The predecessor must match issuer, metric, scope, unit and target period');
+  }
+
+  const { rows: [existing] } = await client.query(`SELECT supersedes_claim_id FROM management_guidance_claims
+    WHERE claim_identity_sha256=$1`, [claim.claimIdentitySha256]);
+  if (existing && existing.supersedes_claim_id !== claim.supersedesClaimId) {
+    throw new Error('The existing claim has a different predecessor and needs evidence review');
+  }
+}
 
 export async function importManagementGuidanceCandidates(input, {
   database, extract, apply = false, backupDir = 'scratch/management-guidance-backups',
@@ -25,7 +49,8 @@ export async function importManagementGuidanceCandidates(input, {
     const { rows: tables } = await client.query("SELECT to_regclass('public.management_guidance_claims') AS claims");
     if (!tables[0]?.claims) throw new Error('Management guidance ledger migration is not applied');
     for (const source of input.sources) {
-      const { rows } = await client.query('SELECT id,stock_id,ticker FROM corporate_announcements WHERE id=$1', [source.sourceAnnouncementId]);
+      const { rows } = await client.query(`SELECT id,stock_id,ticker,filing_date FROM corporate_announcements WHERE id=$1
+        AND COALESCE(event_analysis->>'foreign_filing','false') <> 'true'`, [source.sourceAnnouncementId]);
       const filing = rows[0];
       if (!filing || filing.stock_id !== source.stockId || filing.ticker !== String(source.ticker || '').toUpperCase()) {
         throw new Error(`Source filing, ticker or stock mismatch for ${source.sourceAnnouncementId}`);
@@ -35,6 +60,7 @@ export async function importManagementGuidanceCandidates(input, {
       for (const candidate of source.claims || []) {
         try {
           const claim = prepareManagementGuidanceClaim({ ...candidate, ...source, sourceText });
+          if (claim.supersedesClaimId) await validateRevisionLink(client, claim, filing.filing_date);
           candidates.push({ ...claim, reviewStatus: 'CANDIDATE' });
         } catch (err) {
           rejections.push({ sourceAnnouncementId: source.sourceAnnouncementId, quote: candidate.sourceQuote || null, reason: err.message });
@@ -59,6 +85,11 @@ export async function importManagementGuidanceCandidates(input, {
           c.metricKey,c.businessScope,c.accountingScope,c.targetPeriod,c.targetPeriodEnd,c.unit,c.targetLow,c.targetHigh,
           c.comparison,c.modality,c.supersedesClaimId,c.claimIdentitySha256]);
         inserted += rows.length;
+        if (!rows.length && c.supersedesClaimId) {
+          const { rows: [existing] } = await client.query(`SELECT supersedes_claim_id FROM management_guidance_claims
+            WHERE claim_identity_sha256=$1`, [c.claimIdentitySha256]);
+          if (existing?.supersedes_claim_id !== c.supersedesClaimId) throw new Error('Concurrent revision link conflict');
+        }
       }
     }
     await client.query(apply ? 'COMMIT' : 'ROLLBACK');
@@ -70,8 +101,6 @@ export async function importManagementGuidanceCandidates(input, {
     client.release();
   }
 }
-
-const dateOnly = value => value instanceof Date ? value.toISOString().slice(0, 10) : value;
 
 /** Import verified-source outcome candidates, never automatic credibility verdicts. */
 export async function importManagementGuidanceEvaluations(input, {

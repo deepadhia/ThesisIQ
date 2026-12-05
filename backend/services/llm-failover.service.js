@@ -273,7 +273,9 @@ export async function callProvider(p, systemPrompt, userPrompt, temperature, fet
       throw err;
     }
     const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content;
+    const choice = data?.choices?.[0];
+    if (p.requireComplete && choice?.finish_reason !== 'stop') throw new Error(`${p.name} returned an incomplete reply`);
+    const content = choice?.message?.content;
     if (typeof content !== "string" || !content.trim()) throw new Error(`${p.name} returned an empty reply`);
     return content;
   } finally {

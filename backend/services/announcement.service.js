@@ -1910,11 +1910,13 @@ export function hasSubstantivePdfText(text) {
   return (content.match(/[A-Za-z]/g) || []).length >= 35 && (content.match(/[A-Za-z]{2,}/g) || []).length >= 5;
 }
 
+const canFallBackFromGemini = error => ['OCR_RATE_LIMITED', 'OCR_BUSY', 'OCR_UNAVAILABLE'].includes(error.code);
+
 /**
  * Multimodal Gemini Vision OCR fallback for scanned zero-text PDFs.
  * @param {{statementsOnly?: boolean}} [opts] statementsOnly: transcribe just the results statements (fast re-read)
  */
-export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = false, accept = null, totalMs = 80000, perModelMs = 35000, minMs = 5000, images = null, pageNumbers = null, quotaGate = geminiOcrQuotaGate, cache = ocrTextCache } = {}) {
+export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = false, accept = null, totalMs = 80000, perModelMs = 35000, minMs = 5000, images = null, pageNumbers = null, quotaGate = geminiOcrQuotaGate, cache = ocrTextCache, imageFallback = null } = {}) {
   // `images`: PNG renders of just the pages worth reading (the statement pages of a long filing), sent instead of the whole PDF.
   const haveImages = Array.isArray(images) && images.length > 0;
   if (!apiKey || (!haveImages && (!uint8Buffer || uint8Buffer.length === 0))) return null;
@@ -1933,7 +1935,11 @@ export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = f
   }
   const configuredPrimary = GEMINI_API_KEY || process.env.GEMINI_API_KEY;
   const fallbacks = quotaGate === geminiOcrQuotaGate && apiKey === configuredPrimary ? geminiOcrFallbacks(apiKey) : [];
-  const text = await runGeminiOcrWithFallback({ primaryKey: apiKey, fallbacks, primaryGate: quotaGate, totalMs, minMs }, async (activeKey, ocrDeadline) => {
+  const canUseImageFallback = haveImages && images.length <= 3 && typeof accept === 'function' && typeof imageFallback === 'function';
+  const deadline = Date.now() + totalMs;
+  const reserveMs = canUseImageFallback ? Math.min(18000, Math.floor(totalMs / 3)) : 0;
+  let geminiError;
+  let text = await runGeminiOcrWithFallback({ primaryKey: apiKey, fallbacks, primaryGate: quotaGate, totalMs: totalMs - reserveMs, minMs }, async (activeKey, ocrDeadline) => {
   const docParts = haveImages
     ? images.map((img) => ({ inline_data: { mime_type: "image/png", data: Buffer.from(img).toString("base64") } }))
     : [{ inline_data: { mime_type: "application/pdf", data: Buffer.from(uint8Buffer).toString("base64") } }];
@@ -2011,7 +2017,30 @@ export async function ocrPdfWithGemini(uint8Buffer, apiKey, { statementsOnly = f
     }
   }
   return null;
+  }).catch(error => {
+    if (!canUseImageFallback || !canFallBackFromGemini(error)) throw error;
+    geminiError = error;
+    return null;
   });
+  const remaining = deadline - Date.now();
+  if (!text && canUseImageFallback && remaining >= minMs) {
+    try {
+      const imagePrompt = statementsOnly
+        ? `Transcribe only the financial statement rows actually visible in these page images. Start with the printed company, statement heading, unit and date column headings. Write one table row per line with all printed column values. If a statement, heading, unit or column is absent, omit it. Never add an unseen standalone or consolidated statement. ${TABLE_FIDELITY_RULES}`
+        : prompt;
+      const transcribed = await imageFallback(images, imagePrompt, Math.min(18000, remaining));
+      const cleaned = typeof transcribed === 'string' ? stripOcrMarkdown(transcribed).trim() : '';
+      if (hasSubstantivePdfText(cleaned) && (!statementsOnly || detectDocumentUnit(cleaned)) && accept(cleaned)) {
+        console.log(`[PDF OCR] Groq transcribed ${images.length} page(s) and passed the caller's validation.`);
+        text = cleaned;
+      } else if (cleaned) {
+        console.warn('[PDF OCR] Groq transcription failed source or caller validation.');
+      }
+    } catch (error) {
+      console.warn(`[PDF OCR] Groq fallback failed: ${error.message}`);
+    }
+  }
+  if (!text && geminiError) throw geminiError;
   if (text && cache) await cache.set(cacheKey, text);
   return text;
 }

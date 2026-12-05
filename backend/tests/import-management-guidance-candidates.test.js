@@ -13,7 +13,7 @@ const db = () => {
   const client = { query: vi.fn(async (sql, params) => {
     queries.push({ sql, params });
     if (sql.includes('to_regclass')) return { rows: [{ claims: 'management_guidance_claims', evaluations: 'management_guidance_evaluations' }] };
-    if (sql.includes('FROM corporate_announcements')) return { rows: [{ id: filingId, stock_id: stockId, ticker: 'AAA' }] };
+    if (sql.includes('FROM corporate_announcements')) return { rows: [{ id: filingId, stock_id: stockId, ticker: 'AAA', filing_date: '2026-08-11' }] };
     if (sql.includes('INSERT INTO management_guidance_claims')) return { rows: [{ id: 'new' }] };
     return { rows: [] };
   }), release: vi.fn() };
@@ -48,6 +48,28 @@ describe('management guidance candidate import', () => {
     expect(insert.sql).toContain('ON CONFLICT (claim_identity_sha256) DO NOTHING');
     expect(insert.sql).toContain("'CANDIDATE'");
     expect(database.queries.map(q => q.sql.trim())).toContain('COMMIT');
+  });
+
+  it('links an earlier comparable claim and rejects different measures, periods or later filings', async () => {
+    const previousId = '00000000-0000-0000-0000-000000000003';
+    const previous = { ticker: 'AAA', stock_id: stockId, filing_date: '2026-05-15', metric_key: 'REVENUE_GROWTH',
+      business_scope: 'GROUP', accounting_scope: 'CONSOLIDATED', unit: 'PCT', target_period: 'FY27', target_period_end: '2027-03-31' };
+    const linked = { sources: [{ ...input.sources[0], claims: [{ ...input.sources[0].claims[0], supersedesClaimId: previousId }] }] };
+    const run = async (changes = {}, existing = null) => {
+      const database = db();
+      const query = database.client.query;
+      database.client.query = vi.fn(async (sql, params) => {
+        if (sql.includes('SELECT c.*,a.filing_date')) return { rows: [{ ...previous, ...changes }] };
+        if (sql.includes('WHERE claim_identity_sha256=$1')) return { rows: existing ? [existing] : [] };
+        return query(sql, params);
+      });
+      return importManagementGuidanceCandidates(linked, { database, extract: async () => text });
+    };
+    expect((await run()).candidates[0].supersedesClaimId).toBe(previousId);
+    expect((await run({ metric_key: 'VOLUME_GROWTH' })).rejections[0].reason).toMatch(/metric/);
+    expect((await run({ target_period_end: '2027-09-30' })).rejections[0].reason).toMatch(/target period/);
+    expect((await run({ filing_date: '2026-08-12' })).rejections[0].reason).toMatch(/earlier filing/);
+    expect((await run({}, { supersedes_claim_id: null })).rejections[0].reason).toMatch(/different predecessor/);
   });
 });
 

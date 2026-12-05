@@ -148,15 +148,21 @@ export function hasLlmProvider() {
   return getConfiguredProviders().length > 0;
 }
 
+function groqVisionProviders(chain) {
+  const supported = SEED_MODELS.groq.find(entry => entry.model.startsWith('qwen/'))?.model;
+  return chain.filter(provider => provider.name.startsWith('groq-') && provider.model === supported);
+}
+
 /**
  * @param {{temperature?: number, maxTotalMs?: number, quality?: boolean}} [opts] maxTotalMs bounds this logical call across all
  *   providers; quality puts OpenRouter (Grok) first for calls whose answer is the thesis judgement itself
  */
-export function runLlm(systemPrompt, userPrompt, { temperature = 0.05, maxTotalMs, quality = false } = {}) {
+export function runLlm(systemPrompt, userPrompt, { temperature = 0.05, maxTotalMs, quality = false, groqVision = false } = {}) {
   const chain = getConfiguredProviders();
   return runLlmPrompt(systemPrompt, userPrompt, {
     temperature,
-    providers: quality ? orderForQuality(chain) : chain,
+    providers: groqVision ? groqVisionProviders(chain).map(provider => ({ ...provider, requireComplete: true }))
+      : quality ? orderForQuality(chain) : chain,
     onPermanentFailure: () => markModelsDirty(),
     onBillingFailure: recordBillingFailure,
     ...(maxTotalMs ? { maxTotalMs } : {})

@@ -31,6 +31,8 @@ describe("a results outcome is recognised from its title and letter", () => {
   it("a board outcome that is about something else is not queued as results", () => {
     const fundRaise = "Subject: Outcome of Board Meeting. The Board of Directors approved the issue of non-convertible debentures aggregating to Rs 200 crore and the appointment of an independent director. The meeting concluded at 4 pm.";
     expect(isResultsOutcomeFiling({ title: "Outcome of Board Meeting", text: fundRaise })).toBe(false);
+    const acquisition = 'The board approved the acquisition of a 49% equity stake. Annexure I: Revenue from operations and profit of the target company for the financial year ended 31st March, 2026.';
+    expect(isResultsOutcomeFiling({ title: "Outcome of Board Meeting", text: acquisition })).toBe(false);
   });
 
   it("newspaper copies, presentations, press releases, call notices, AGM and voting results are left to their own routes", () => {

@@ -55,7 +55,7 @@ Share of Profit / (loss) of associates | 2.54 | (0.02) | 6.28 | 4.64 | 21.48 | 1
 Minority Interest Share of Profit/(loss) | (0.51) | (0.01) | 0.06 | (0.44) | (0.23) | (0.44)
 Net Profit/(Loss) for the period | 220.60 | 387.27 | 64.61 | 751.14 | 231.96 | 276.92
 `;
-  expect(extractDeterministicFinancials(source)).toMatchObject({ revenue: 874.04, patConsolidated: null, patAttributable: null });
+  expect(extractDeterministicFinancials(source)).toMatchObject({ revenue: 874.04, quarterEnded: '2025-12-31', patConsolidated: null, patAttributable: null });
 });
 
 describe('operating revenue disclosed on two lines', () => {
