@@ -1,58 +1,32 @@
-/** Discover and validate official exchange statements. Writes require an explicit --apply. */
+/**
+ * Discover and validate official exchange statements. Writes require an explicit --apply.
+ * Usage: node backend/scripts/recover-integrated-results.js (--period=YYYY-MM-DD | --latest) (--ticker=SYMBOL | --watchlist) [--apply]
+ * --latest reconciles the quarters whose results can still arrive (the nightly reconciliation runs the same thing).
+ */
 import { pool } from '../db/pool.js';
-import { discoverNseConsolidatedFilings } from '../services/xbrl/integratedFilingDiscovery.js';
-import { replayIntegratedStatement } from '../services/xbrl/integratedStatementReplay.js';
+import { expectedResultPeriods, reconcileIntegratedResults } from '../services/xbrl/integratedResultReconciler.js';
 
 async function run() {
   const args = process.argv.slice(2);
   const ticker = args.find(arg => arg.startsWith('--ticker='))?.slice(9);
   const periodEnd = args.find(arg => arg.startsWith('--period='))?.slice(9);
+  const latest = args.includes('--latest');
   const apply = args.includes('--apply');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd || '') ||
+  if ((!latest && !/^\d{4}-\d{2}-\d{2}$/.test(periodEnd || '')) || (latest && periodEnd) ||
       (!ticker && !args.includes('--watchlist')) || (ticker && args.includes('--watchlist'))) {
-    throw new Error('Provide --period=YYYY-MM-DD and either --ticker=SYMBOL or --watchlist');
+    throw new Error('Provide --period=YYYY-MM-DD or --latest, and either --ticker=SYMBOL or --watchlist');
   }
   if (apply) {
     const { rows } = await pool.query("SELECT to_regclass('public.integrated_result_evidence') AS table_name");
     if (!rows[0]?.table_name) throw new Error('Apply the integrated result evidence migration first');
   }
-  const { rows: stocks } = await pool.query(`SELECT id, ticker, nse_symbol, bse_scrip_code FROM stocks
-    WHERE category IN ('Core','Watchlist') AND ($1::text IS NULL OR ticker = $1) ORDER BY ticker`, [ticker || null]);
-  if (!stocks.length) throw new Error('No tracked stocks match the request');
-  const summary = { tracked: stocks.length, sourcesValidated: 0, noConsolidatedSource: 0, errors: 0, ownersPat: {} };
-  for (const stock of stocks) {
-    try {
-      const filings = await discoverNseConsolidatedFilings({ ticker: stock.ticker, alias: stock.nse_symbol, periodEnd });
-      if (!filings.length) {
-        summary.noConsolidatedSource++;
-        console.log(JSON.stringify({ ticker: stock.ticker, periodEnd, status: 'NO_CONSOLIDATED_SOURCE' }));
-      }
-      for (const filing of filings) {
-        try {
-          const response = await fetch(filing.xbrlUrl, { redirect: 'error', signal: AbortSignal.timeout(15000) });
-          if (!response.ok) throw new Error(`XML returned HTTP ${response.status}`);
-          const statement = replayIntegratedStatement(await response.text(), filing, { alias: stock.nse_symbol, bseCode: stock.bse_scrip_code });
-          summary.sourcesValidated++;
-          const status = statement.quarter.ownersPatStatus;
-          summary.ownersPat[status] = (summary.ownersPat[status] || 0) + 1;
-          const inserted = apply ? (await pool.query(`INSERT INTO integrated_result_evidence
-            (stock_id, period_end, source_url, content_sha256, published_at, statement)
-            VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
-          [stock.id, periodEnd, filing.xbrlUrl, statement.contentSha256, filing.broadcastAt, statement])).rowCount : 0;
-          console.log(JSON.stringify({ ticker: stock.ticker, status: apply ? (inserted ? 'ADDED' : 'ALREADY_RECORDED') : 'DRY_RUN', statement }));
-        } catch (error) {
-          summary.errors++;
-          console.error(JSON.stringify({ ticker: stock.ticker, sourceUrl: filing.xbrlUrl, error: error.message }));
-          process.exitCode = 1;
-        }
-      }
-    } catch (error) {
-      summary.errors++;
-      console.error(JSON.stringify({ ticker: stock.ticker, error: error.message }));
-      process.exitCode = 1;
-    }
+  for (const period of latest ? expectedResultPeriods(new Date()) : [periodEnd]) {
+    const summary = await reconcileIntegratedResults({ database: pool, periodEnd: period, tickers: ticker ? [ticker] : null, apply });
+    if (!summary.tracked) throw new Error('No tracked stocks match the request');
+    for (const failure of summary.failures) console.error(JSON.stringify(failure));
+    if (summary.errors) process.exitCode = 1;
+    console.log(JSON.stringify(summary));
   }
-  console.log(JSON.stringify({ periodEnd, ...summary }));
 }
 
 try { await run(); }

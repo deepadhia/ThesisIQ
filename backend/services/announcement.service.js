@@ -789,10 +789,22 @@ function fetchCookiesViaCurl(url) {
 let nseCookies = "";
 let nseCookieFailedAt = 0;
 const NSE_COOKIE_RETRY_MS = 10 * 60 * 1000;
+// Every NSE request is bounded: on 2026-12-05 NSE held cookie-carrying API requests from the Oracle host ~74 s before failing.
+const NSE_REQUEST_TIMEOUT_MS = 12 * 1000;
+// When a request carrying the session cookie gets no answer, NSE is asked without the cookie until this window passes.
+let nseCookieRequestFailedAt = 0;
+/** An abort signal that fires after `ms` (the timer never keeps the process alive). */
+function nseRequestSignal(ms = NSE_REQUEST_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(Object.assign(new Error(`NSE request timed out after ${ms} ms`), { name: "TimeoutError" })), ms);
+  timer.unref?.();
+  return controller.signal;
+}
 
 export function resetNseCookies() {
   nseCookies = "";
   nseCookieFailedAt = 0;
+  nseCookieRequestFailedAt = 0;
 }
 
 export async function getNseCookies() {
@@ -803,7 +815,7 @@ export async function getNseCookies() {
   // 1. Try modern browser fetch across NSE landing pages
   for (const pageUrl of NSE_LANDING_URLS) {
     try {
-      const res = await fetch(pageUrl, { headers: NSE_BROWSER_HEADERS });
+      const res = await fetch(pageUrl, { headers: NSE_BROWSER_HEADERS, signal: nseRequestSignal() });
       if (res.ok || res.status === 200) {
         const cookies = extractCookiesFromResponse(res);
         if (cookies) {
@@ -935,33 +947,51 @@ export async function fetchNseAnnouncements(symbol, lookbackDaysNum = 30) {
   const fromDateStr = formatDate(fromDateObj);
   const toDateStr = formatDate(toDateObj);
 
+  // An endpoint that answered (even with no rows of this symbol) is an empty feed; no answer from any endpoint is a failure.
+  let answered = 0;
+  const failures = [];
   const getRows = async (url, refererSymbol) => {
     const referer = `https://www.nseindia.com/companies-listing/corporate-filings-announcements`;
-    try {
-      const res = await fetch(url, {
-        headers: {
-          "User-Agent": NSE_USER_AGENT,
-          "Accept": "application/json, text/plain, */*",
-          "Referer": referer,
-          "Cookie": cookies,
-          "Sec-Fetch-Dest": "empty",
-          "Sec-Fetch-Mode": "cors",
-          "Sec-Fetch-Site": "same-origin",
-        },
-      });
-      if (res.status === 401 || res.status === 403) {
-        resetNseCookies();
+    // the session cookie first (NSE has required it at times); without it when the cookie request gets no answer
+    const cookieHeld = nseCookieRequestFailedAt && Date.now() - nseCookieRequestFailedAt < NSE_COOKIE_RETRY_MS;
+    for (const withCookie of cookies && !cookieHeld ? [true, false] : [false]) {
+      try {
+        const res = await fetch(url, {
+          headers: {
+            "User-Agent": NSE_USER_AGENT,
+            "Accept": "application/json, text/plain, */*",
+            "Referer": referer,
+            ...(withCookie ? { "Cookie": cookies } : {}),
+            "Sec-Fetch-Dest": "empty",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Site": "same-origin",
+          },
+          signal: nseRequestSignal(),
+        });
+        if (res.status === 401 || res.status === 403) {
+          if (withCookie) resetNseCookies();
+          failures.push(`HTTP ${res.status}`);
+          continue;
+        }
+        if (res.ok) {
+          const body = await res.json();
+          answered++;
+          return Array.isArray(body) ? body : [];
+        }
+        failures.push(`HTTP ${res.status}`);
+      } catch (err) {
+        // no answer (network failure or timeout): with the cookie, stop sending it for a while and ask again without it
+        failures.push(err?.name === "TimeoutError" ? "timeout" : (err?.cause?.code || err?.message || "fetch failed"));
+        if (withCookie) {
+          nseCookieRequestFailedAt = Date.now();
+          console.warn(`[NSE] A request with the session cookie got no answer (${failures.at(-1)}); asking without the cookie for ${NSE_COOKIE_RETRY_MS / 60000} min.`);
+        }
       }
-      if (res.ok) {
-        const body = await res.json();
-        return Array.isArray(body) ? body : [];
-      }
-    } catch {
-      // fetch failed (network or timeout)
     }
 
-    // Resilient fallback: curl with cookies and referer (for datacenter IPs where undici TLS is blocked)
-    if (cookies) {
+    // Resilient fallback: curl with cookies and referer (for datacenter IPs where undici TLS is blocked); not while
+    // cookie-carrying requests go unanswered (curl blocks the process until its own timeout)
+    if (cookies && !(nseCookieRequestFailedAt && Date.now() - nseCookieRequestFailedAt < NSE_COOKIE_RETRY_MS)) {
       try {
         const args = [
           "-s",
@@ -976,9 +1006,11 @@ export async function fetchNseAnnouncements(symbol, lookbackDaysNum = 30) {
         ];
         const out = execFileSync("curl", args, { encoding: "utf8", timeout: 15000 });
         const body = JSON.parse(out);
+        answered++;
         return Array.isArray(body) ? body : [];
       } catch {
         // curl also failed or output was not json
+        failures.push("curl failed");
       }
     }
 
@@ -1015,6 +1047,10 @@ export async function fetchNseAnnouncements(symbol, lookbackDaysNum = 30) {
     if (foreignRows > 0) {
       console.warn(`[NSE] ${symbol}: the API returned ${foreignRows} filing(s) of other companies (dropped; they would have been saved under ${symbol}).`);
     }
+    if (!answered) {
+      // callers count this as an NSE error; an empty list would read as "no new filings" while the feed is down
+      throw Object.assign(new Error(`NSE gave no answer for ${symbol} (${[...new Set(failures)].join(", ") || "no request"})`), { code: "NSE_UNREACHABLE" });
+    }
 
     const lookbackDate = new Date();
     lookbackDate.setDate(lookbackDate.getDate() - lookbackDaysNum);
@@ -1027,6 +1063,7 @@ export async function fetchNseAnnouncements(symbol, lookbackDaysNum = 30) {
       })
       .map(normalizeNseAnnouncement);
   } catch (err) {
+    if (err.code === "NSE_UNREACHABLE") throw err;
     console.error(`[NSE API ERROR] Failed for ${symbol}:`, err.message);
     return [];
   }

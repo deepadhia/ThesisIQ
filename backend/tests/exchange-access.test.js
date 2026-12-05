@@ -124,6 +124,18 @@ describe('BSE-only stocks going blind', () => {
     expect(evaluateExchangeAccess({ stocks, bseFailures: new Map() })).toEqual([]);
   });
 
+  it('says so when NSE answered none of the stocks polled in a run (2026-12-05: three weeks without an NSE filing, unreported)', () => {
+    const all = [...stocks, { ticker: 'NSEONLY', nse_symbol: 'NSEONLY', bse_scrip_code: null }];
+    const down = evaluateExchangeAccess({ stocks: all, bseFailures: new Map(), nsePolled: 2,
+      nseFailures: new Map([['CCL', 'timeout'], ['NSEONLY', 'timeout']]) });
+    expect(down.map(i => i.id)).toEqual(['exchange:nse-down']);
+    expect(down[0].tickers).toEqual(['NSEONLY']);
+    expect(down[0].text).toMatch(/NSE gave no answer/);
+    expect(down[0].text).toContain('NSEONLY');
+    // one stock failing while NSE answers others is not an outage
+    expect(evaluateExchangeAccess({ stocks: all, bseFailures: new Map(), nsePolled: 3, nseFailures: new Map([['CCL', 'timeout']]) })).toEqual([]);
+  });
+
   it('tells the owner once per cooldown, and records the alert only after it was sent', async () => {
     const issues = evaluateExchangeAccess({ stocks, bseFailures: new Map([['HSCL', 403]]) });
     const mem = new Map();

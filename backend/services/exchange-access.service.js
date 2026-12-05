@@ -8,6 +8,7 @@
  */
 
 const BLIND_COOLDOWN_HOURS = 12;
+const NSE_DOWN_COOLDOWN_HOURS = 6;
 const SKIP_AFTER_BLOCKS = 2;
 
 /**
@@ -15,11 +16,27 @@ const SKIP_AFTER_BLOCKS = 2;
  *        bseFailures: ticker -> status (or reason) for every stock whose BSE fetch failed in this run
  * @returns {{id: string, cooldownHours: number, tickers: string[], text: string}[]}
  */
-export function evaluateExchangeAccess({ stocks, bseFailures }) {
+export function evaluateExchangeAccess({ stocks, bseFailures, nseFailures = new Map(), nsePolled = 0 }) {
+  const issues = [];
+  // NSE answered none of the stocks it was asked about this run: its filings are not being seen (stocks with a BSE code
+  // still are). nsePolled counts stocks whose NSE fetch was attempted, so one stock's failure is not an outage.
+  if (nsePolled > 0 && nseFailures.size >= nsePolled) {
+    const nseOnly = stocks.filter(s => !s.bse_scrip_code && nseFailures.has(s.ticker)).map(s => s.ticker);
+    const reasons = [...new Set(nseFailures.values())].slice(0, 3).join("; ");
+    issues.push({
+      id: "exchange:nse-down",
+      cooldownHours: NSE_DOWN_COOLDOWN_HOURS,
+      tickers: nseOnly,
+      text:
+        `NSE gave no answer for any of the ${nsePolled} stock${nsePolled === 1 ? "" : "s"} polled this run (${reasons}).\n` +
+        (nseOnly.length ? `Listed only on NSE, so their filings are NOT being seen until NSE answers again: ${nseOnly.join(", ")}.\n` : "") +
+        `Stocks with a BSE code are still covered through BSE.`
+    });
+  }
   const blind = stocks.filter(s => !s.nse_symbol && bseFailures.has(s.ticker)).map(s => s.ticker);
-  if (blind.length === 0) return [];
+  if (blind.length === 0) return issues;
   const failedTotal = bseFailures.size;
-  return [{
+  return [...issues, {
     id: "exchange:bse-blind",
     cooldownHours: BLIND_COOLDOWN_HOURS,
     tickers: blind,

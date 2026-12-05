@@ -162,6 +162,9 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
   let bseErrors         = 0;
   let nseErrors         = 0;
   const bseFailures     = new Map();   // ticker -> why BSE gave nothing this run (feeds the exchange-access alert)
+  const nseFailures     = new Map();   // ticker -> why NSE gave no answer this run (feeds the exchange-access alert)
+  let nsePolled         = 0;
+  let stocksPolled      = 0;           // stocks actually checked before the time budget ran out (not the watchlist size)
   let bseBlockedInRun   = 0;
 
   for (const stock of stocks) {
@@ -171,7 +174,8 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
     }
     try {
       console.log(`Checking ${stock.ticker} (BSE: ${stock.bse_scrip_code}, NSE: ${stock.nse_symbol})...`);
-      
+      stocksPolled++;
+
       // 2. Fetch from BOTH BSE and NSE
       let bseList = [];
       let nseList = [];
@@ -192,11 +196,13 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
       }
 
       try {
+        if (stock.nse_symbol) nsePolled++;
         nseList = await fetchNseAnnouncements(stock.nse_symbol);
         console.log(`Found ${nseList.length} raw announcements for ${stock.ticker} (NSE)`);
       } catch (err) {
         console.error(`[ERROR] NSE fetch failed for ${stock.ticker}:`, err.message);
         nseErrors++;
+        nseFailures.set(stock.ticker, err.code === "NSE_UNREACHABLE" ? "no answer" : "error");
       }
 
       // 3. Merge and Deduplicate by Title Hash
@@ -900,7 +906,7 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
   // ── Exchange access: say so when a stock listed only on BSE cannot be fetched (never throws) ──
   if (!isDryRun && !targetTicker) {
     try {
-      await alertExchangeAccess({ issues: evaluateExchangeAccess({ stocks, bseFailures }), store: dbStore(pool), send: sendTelegramMessage });
+      await alertExchangeAccess({ issues: evaluateExchangeAccess({ stocks, bseFailures, nseFailures, nsePolled }), store: dbStore(pool), send: sendTelegramMessage });
     } catch (err) {
       console.error("[WARN] Exchange access alert failed:", err.message);
     }
@@ -910,7 +916,7 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
   const durationMs = Date.now() - startTime;
   try {
     await sendRunSummary({
-      stocksScanned: stocks.length,
+      stocksScanned: stocksPolled,
       newAnnouncements,
       alertsSent,
       bseErrors,
@@ -952,7 +958,7 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
     await recordScannerSuccess();
   }
 
-  return { stocksScanned: stocks.length, newAnnouncements, alertsSent, bseErrors, nseErrors, durationMs };
+  return { stocksScanned: stocksPolled, watchlistSize: stocks.length, newAnnouncements, alertsSent, bseErrors, nseErrors, durationMs };
 }
 
 // Check if run directly

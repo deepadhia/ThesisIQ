@@ -76,7 +76,7 @@ try {
 
   console.log(`\n${"─".repeat(60)}`);
   console.log(`✅ Scan completed successfully`);
-  console.log(`   Stocks scanned    : ${result.stocksScanned}`);
+  console.log(`   Stocks scanned    : ${result.stocksScanned}${result.watchlistSize ? ` of ${result.watchlistSize}` : ""}`);
   console.log(`   New announcements : ${result.newAnnouncements}`);
   console.log(`   Alerts sent       : ${result.alertsSent}`);
   console.log(`   BSE fetch errors  : ${result.bseErrors}`);

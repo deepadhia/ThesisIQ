@@ -21,6 +21,7 @@ import { generatePortfolioThesisBoard } from "./generate-portfolio-thesis-board.
 import { sendTelegramMessage } from "../services/telegram.service.js";
 import { evaluateAndDispatchDislocationAlerts } from "../services/valuation-dislocation-watchdog.service.js";
 import { syncDynamicMarketHolidays } from "../services/market-holidays.service.js";
+import { expectedResultPeriods, reconcileIntegratedResults } from "../services/xbrl/integratedResultReconciler.js";
 import crypto from "crypto";
 
 // Table to guarantee strict idempotency across nightly/morning runs
@@ -131,6 +132,22 @@ export async function runNightlyReconciliation({ isDryRun = false } = {}) {
     console.log(`✅ Scanned announcements. New filings detected: ${summaryReport.announcementsScanned}`);
   } catch (err) {
     console.error("[ERROR] Step 3 Announcement scan failed:", err.message);
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // STEP 3b: Official exchange results (XBRL) for the quarters whose results can still arrive. Evidence only, no alerts;
+  // idempotent, so a share already recorded costs one lookup. Until 2026-12-05 this ran only when someone ran it by hand.
+  // ──────────────────────────────────────────────────────────────────────────
+  console.log("\n--- 🧾 Step 3b: Recording Exchange XBRL Results for the Latest Quarters ---");
+  for (const periodEnd of expectedResultPeriods(new Date())) {
+    try {
+      const xbrl = await reconcileIntegratedResults({ database: pool, periodEnd, apply: !isDryRun, log: () => {} });
+      summaryReport.xbrlResults = [...(summaryReport.xbrlResults || []), { periodEnd, added: xbrl.added, missing: xbrl.missing.length, errors: xbrl.errors }];
+      console.log(`✅ ${periodEnd}: ${xbrl.sourcesValidated}/${xbrl.tracked} shares have validated exchange results (${xbrl.added} new); ` +
+        `not filed yet: ${xbrl.missing.join(", ") || "none"}${xbrl.errors ? `; errors: ${xbrl.failures.map(f => `${f.ticker} ${f.error}`).join("; ")}` : ""}`);
+    } catch (err) {
+      console.error(`[ERROR] Step 3b Exchange XBRL results for ${periodEnd} failed:`, err.message);
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
