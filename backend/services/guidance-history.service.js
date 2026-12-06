@@ -577,6 +577,6 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
 export async function loadGuidanceHistory(database, { tickers = null } = {}) {
   const { rows } = await database.query(`SELECT ticker, announcement_id, doc_kind, filing_date, title, source_url, status, skip_reason, claims, statement,
       accepted_count, rejected_count FROM guidance_history_documents WHERE ($1::text[] IS NULL OR ticker = ANY($1::text[])) ORDER BY ticker, filing_date`, [tickers]);
-  const jobs = (await database.query('SELECT ticker, status, documents_total, documents_done, filings_ingested_at, last_run_at, last_error FROM guidance_backfill_jobs')).rows;
+  const jobs = (await database.query('SELECT * FROM guidance_backfill_jobs')).rows;
   return { documents: rows, jobs };
 }

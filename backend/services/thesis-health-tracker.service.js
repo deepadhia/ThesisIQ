@@ -133,6 +133,7 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
       historyGapDate: measured?.historyGapDate || null,
       observedWindowMaxToLatestPp,
       latestReturnPct: Number.isFinite(latestReturn) ? latestReturn : null,
+      intradayRelease: Boolean(measured?.flags?.includes('INTRADAY_RELEASE_MIXED_DAILY_BAR')),
       note: 'Observed reaction is separate from business evidence; causation is not established.'
     },
     attribution: 'UNDETERMINED'

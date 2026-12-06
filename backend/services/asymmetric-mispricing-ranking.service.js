@@ -968,10 +968,18 @@ export function generateThesisBreakerMetric(equity = {}) {
  * Calculates unified ThesisIQ v3.1 Institutional Compounding Scorecard with 3-Way Conviction Separation.
  * Accurately calculates signed asymmetry ratio (preserving negative ratios when CMP > Fair Value).
  */
+function parseSignedRate(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  if (value === null || value === undefined) return NaN;
+  const m = String(value).trim().match(/^[+-]?\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : NaN;
+}
+
 export function calculateThesisIqScorecard(equity = {}) {
   const currentPrice = parseFloat(equity.currentPrice) || 100.0;
   const currentPE = parseFloat(equity.currentPE) || 20.0;
-  const expectedCagr = parseFloat(String(equity.expectedGrowthTrajectory || '20').replace(/[^0-9.]/g, '')) || 20.0;
+  const parsedExpected = parseSignedRate(equity.expectedGrowthTrajectory);
+  const expectedCagr = Number.isFinite(parsedExpected) ? parsedExpected : 20.0;
   const roce = parseFloat(equity.financialEvidence?.roce) || 20.0;
   const cfoPat = equity.cashFlowEvidence?.cfoPatRatio !== undefined ? equity.cashFlowEvidence.cfoPatRatio : 0.85;
   const debtEquity = equity.cashFlowEvidence?.debtToEquity || 0.0;
@@ -1283,9 +1291,7 @@ export function evaluateEquityMispricing(auditedEquity) {
   if (!(parseFloat(currentPrice) > 0)) missingInputs.add('MISSING_PRICE');
   if (!(parseFloat(currentPE) > 0)) missingInputs.add('MISSING_PE');
   if (!(parseFloat(financialEvidence.roce) > 0)) missingInputs.add('MISSING_ROCE');
-  const parsedGrowth = expectedGrowthTrajectory === undefined || expectedGrowthTrajectory === null
-    ? NaN
-    : parseFloat(String(expectedGrowthTrajectory).replace(/[^0-9.]/g, ''));
+  const parsedGrowth = parseSignedRate(expectedGrowthTrajectory);
   if (!(parsedGrowth > 0)) missingInputs.add('NO_UNDERWRITTEN_GROWTH');
 
   if (missingInputs.size > 0) {
@@ -1308,6 +1314,7 @@ export function evaluateEquityMispricing(auditedEquity) {
       metrics: {
         expectationGap: null,
         impliedGrowth: null,
+        impliedGrowthStatus: 'INSUFFICIENT_DATA',
         expectedCagr: Number.isFinite(parsedGrowth) ? parsedGrowth : null,
         stressTestedExpectationGap: null,
         thesisRobustness: null,
@@ -1330,9 +1337,18 @@ export function evaluateEquityMispricing(auditedEquity) {
 
   // 2. Implied Growth and Expectations Gap from 2-Stage FCFF Reverse DCF
   //    (null when the price cannot be explained at this return on capital)
-  const impliedGrowth = (inputImpliedGrowthRate !== undefined && inputImpliedGrowthRate !== null)
-    ? parseFloat(String(inputImpliedGrowthRate).replace(/[^0-9.]/g, ''))
-    : scorecard.expectationsLayer.marketImpliedCagr;
+  let impliedGrowth = scorecard.expectationsLayer.marketImpliedCagr;
+  let impliedGrowthStatus = impliedGrowth === null ? IMPLIED_GROWTH_STATUS.UNREACHABLE : IMPLIED_GROWTH_STATUS.SOLVED;
+  if (inputImpliedGrowthRate !== undefined && inputImpliedGrowthRate !== null) {
+    const parsedSupplied = parseSignedRate(inputImpliedGrowthRate);
+    if (Number.isFinite(parsedSupplied)) {
+      impliedGrowth = parsedSupplied;
+      impliedGrowthStatus = 'SUPPLIED';
+    } else {
+      impliedGrowth = null;
+      impliedGrowthStatus = 'INVALID_SUPPLIED_RATE';
+    }
+  }
   const priceExceedsReachableValue = impliedGrowth === null || impliedGrowth === undefined;
 
   const expectationGap = (inputExpectationGap !== undefined && inputExpectationGap !== null)
@@ -1353,12 +1369,13 @@ export function evaluateEquityMispricing(auditedEquity) {
 
   // Three-pillar ROCE regime classification for backward compatibility
   const revGrowth = financialEvidence.revenueGrowthYoY || 0;
-  const roce = parseFloat(financialEvidence.roce) || 15.0;
+  const parsedRoce = parseSignedRate(financialEvidence.roce);
+  const roce = Number.isFinite(parsedRoce) ? parsedRoce : null;
   const debtEquity = cashFlowEvidence.debtToEquity || 0.0;
   let roceRegimeClassification = 'CYCLICAL_UNPROVEN';
-  if (roce >= 22.0 && revGrowth >= 20.0 && debtEquity <= 0.20) {
+  if (roce !== null && roce >= 22.0 && revGrowth >= 20.0 && debtEquity <= 0.20) {
     roceRegimeClassification = 'CONFIRMED_STRUCTURAL';
-  } else if (roce >= 16.0 && debtEquity <= 0.40) {
+  } else if (roce !== null && roce >= 16.0 && debtEquity <= 0.40) {
     roceRegimeClassification = 'STABLE_EXPANDING';
   } else {
     roceRegimeClassification = 'CYCLICAL_CAPITAL_INTENSIVE';
@@ -1489,6 +1506,7 @@ export function evaluateEquityMispricing(auditedEquity) {
       marketImpliedFcffCagr: scorecard.marketImpliedFcffCagr,
       expectedCagr,
       impliedGrowth,
+      impliedGrowthStatus,
       expectationsRegime: scorecard.expectationsRegime,
       benchmark7Yr5xCagrPct: 25.85,
       stressTestedEvidenceGrowth,

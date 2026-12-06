@@ -44,7 +44,7 @@ import {
 import { syncAllPortfolioValuations } from "../services/portfolio-market-valuation.service.js";
 import { pool } from "../db/pool.js";
 import { findThesisGaps } from "../services/thesis-driver-context.service.js";
-import { allocationGateEnabled } from "../services/allocation-relevance.service.js";
+import { allocationGateEnabled, evaluateNarrowMilestoneTrigger } from "../services/allocation-relevance.service.js";
 import { decideDirectAlertGate } from "../services/direct-alert-gate.service.js";
 import { getConfiguredProviders, initModelRegistry, settleModelRegistry, markModelsDirty } from "../services/llm.service.js";
 import { reportLlmHealth, dbStore } from "../services/llm-health.service.js";
@@ -701,6 +701,7 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
           !isSuppressedCorrigendum && (
           (aiResult.priority === "HIGH") ||
           isDocumentedOrderFiling({ title, text: announcementText, filingCategory }) ||
+          evaluateNarrowMilestoneTrigger({ category: filingCategory, impact: aiResult.impact, title, summary: aiResult.summary, text: announcementText }).match ||
           (isMajorCorporateAction && aiResult.priority !== "LOW" && !String(aiResult?.impact || "").includes("NEUTRAL")) ||
           (aiResult.priority === "MEDIUM" && !String(aiResult?.impact || "").includes("NEUTRAL") && aiResult.has_substantive_business_insights)
         );

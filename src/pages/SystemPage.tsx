@@ -49,12 +49,20 @@ export default function SystemPage() {
               <div className="mb-3 flex items-center gap-3 text-sm"><Progress value={totalAll ? (100 * totalDone) / totalAll : 0} className="h-2 w-64" /><span>{totalDone} of {totalAll} filings handled</span></div>
               <div className="overflow-x-auto">
                 <Table>
-                  <TableHeader><TableRow><TableHead>Share</TableHead><TableHead>Status</TableHead><TableHead>Progress</TableHead><TableHead>Retrying</TableHead><TableHead>Last run</TableHead><TableHead>Last error</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>Share</TableHead><TableHead>Status</TableHead><TableHead>Filings</TableHead><TableHead>Stages (XBRL · Price · SHP · Rev)</TableHead><TableHead>Retrying</TableHead><TableHead>Last run</TableHead><TableHead>Last error</TableHead></TableRow></TableHeader>
                   <TableBody>{s.guidanceBackfill.map((j) => (
                     <TableRow key={j.ticker}>
                       <TableCell><Link to={`/stocks/${j.ticker}`} className="font-mono text-primary hover:underline">{j.ticker}</Link></TableCell>
-                      <TableCell><StatusPill status={j.status} /></TableCell>
+                      <TableCell><div className="flex items-center gap-1"><StatusPill status={j.status} />{j.thesisProvisional && <StatusPill status="PROVISIONAL" />}</div></TableCell>
                       <TableCell className="font-mono text-xs">{j.documentsDone ?? 0}/{j.documentsTotal ?? "?"}</TableCell>
+                      <TableCell className="font-mono text-[11px] text-muted-foreground">
+                        {[
+                          j.xbrlSyncedAt ? `✓XBRL(${j.xbrlQuarters ?? 0})` : "·XBRL",
+                          j.priceSyncedAt ? "✓Price" : "·Price",
+                          j.ownershipSyncedAt ? `✓SHP(${j.ownershipQuarters ?? 0})` : "·SHP",
+                          j.candidatesSyncedAt ? `✓Rev(${j.candidatesCount ?? 0})` : "·Rev",
+                        ].join(" · ")}
+                      </TableCell>
                       <TableCell className="font-mono text-xs">{j.retrying ?? 0}</TableCell>
                       <TableCell className="text-xs">{ago(j.lastRunAt)}</TableCell>
                       <TableCell className="max-w-xs truncate text-xs text-red-700 dark:text-red-400" title={j.lastError ?? ""}>{j.lastError ?? ""}</TableCell>

@@ -44,7 +44,7 @@ function AddShareDialog() {
         body: JSON.stringify({ ...form, ticker: form.ticker.trim().toUpperCase(), bse_scrip_code: form.bse_scrip_code || null, sector: form.sector || null }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `Could not add (${res.status})`);
-      toast.success(`${form.ticker.toUpperCase()} added. Its 2-year filings and guidance history are read on the next nightly run.`);
+      toast.success(`${form.ticker.toUpperCase()} saved and queued for durable onboarding (8Q XBRL, prices, Reg 31, 2Y filings; Telegram stays silent).`);
       setOpen(false);
       setForm({ company_name: "", ticker: "", bse_scrip_code: "", screener_slug: "", sector: "", category: "Watchlist" });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
@@ -55,7 +55,7 @@ function AddShareDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm"><Plus className="mr-1 h-4 w-4" />Add share</Button></DialogTrigger>
       <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>Add a share</DialogTitle><DialogDescription>Search, check the codes, add. Prices and financials start at once; filings and guidance history are backfilled overnight with no Telegram alerts.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Add a share</DialogTitle><DialogDescription>Search, check the codes, add. Saved atomically with a durable backfill job; 8Q XBRL, adjusted prices, Reg 31 ownership, 2Y filings, and /review candidates run on Oracle with zero Telegram noise.</DialogDescription></DialogHeader>
         <div className="space-y-2">
           <Input placeholder="Search company (Screener)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search company" />
           {search.data && search.data.length > 0 && (
@@ -112,10 +112,29 @@ export default function UniversePage() {
               const j = jobs.get(r.ticker);
               return (
                 <TableRow key={r.ticker} className="align-top">
-                  <TableCell><Link to={`/stocks/${r.ticker}`} className="font-mono font-semibold text-primary hover:underline">{r.ticker}</Link><div className="text-xs text-muted-foreground">{r.companyName}</div></TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link to={`/stocks/${r.ticker}`} className="font-mono font-semibold text-primary hover:underline">{r.ticker}</Link>
+                      {r.thesisProvisional && <StatusPill status="PROVISIONAL" label="Provisional" />}
+                    </div>
+                    <div className="text-xs text-muted-foreground">{r.companyName}</div>
+                  </TableCell>
                   <TableCell className="text-sm">{r.category}</TableCell>
                   <TableCell className="text-sm">{fmtDate(r.nextResultsDate)}</TableCell>
-                  <TableCell>{j ? <div className="space-y-0.5"><StatusPill status={j.status} /><div className="font-mono text-[11px] text-muted-foreground">{j.documentsDone ?? 0}/{j.documentsTotal ?? "?"}</div></div> : <span className="text-xs text-muted-foreground">queued for tonight</span>}</TableCell>
+                  <TableCell>{j ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <StatusPill status={j.status} />
+                        <span className="font-mono text-[11px] text-muted-foreground">{j.documentsDone ?? 0}/{j.documentsTotal ?? "?"} docs</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 font-mono text-[10px] text-muted-foreground">
+                        <span className={j.xbrlSyncedAt ? "text-emerald-700 dark:text-emerald-400" : ""}>{j.xbrlSyncedAt ? `✓XBRL(${j.xbrlQuarters ?? 0})` : "·XBRL"}</span>
+                        <span className={j.priceSyncedAt ? "text-emerald-700 dark:text-emerald-400" : ""}>{j.priceSyncedAt ? "✓Price" : "·Price"}</span>
+                        <span className={j.ownershipSyncedAt ? "text-emerald-700 dark:text-emerald-400" : ""}>{j.ownershipSyncedAt ? `✓Reg31(${j.ownershipQuarters ?? 0})` : "·Reg31"}</span>
+                        <span className={j.candidatesSyncedAt ? "text-emerald-700 dark:text-emerald-400" : ""}>{j.candidatesSyncedAt ? `✓Rev(${j.candidatesCount ?? 0})` : "·Rev"}</span>
+                      </div>
+                    </div>
+                  ) : <span className="text-xs text-muted-foreground">queued for onboarding</span>}</TableCell>
                   <TableCell className="min-w-[120px]">{editing === r.ticker ? <EditRow row={r} onDone={() => setEditing(null)} /> : <Button size="sm" variant="outline" onClick={() => setEditing(r.ticker)}>Edit</Button>}</TableCell>
                 </TableRow>
               );

@@ -95,20 +95,77 @@ describe('dashboard read model', () => {
           ownership: {
             status: 'COMPARABLE',
             history: [
-              { quarter: 'Sep 2026', promoters: 47.48, fiis: 9.16, diis: 17.85, valid: true },
-              { quarter: 'Jun 2026', promoters: 47.57, fiis: 8.54, diis: 17.56, valid: true }
+              { quarter: 'Sep 2026', periodEnd: '2026-09-30', promoters: 47.48, fiis: 9.16, diis: 17.85, valid: true },
+              { quarter: 'Jun 2026', periodEnd: '2026-06-30', promoters: 47.57, fiis: 8.54, diis: 17.56, valid: true }
             ]
           },
           management: null
         }]
       }
     };
-    const richStocks = [{ ...stocks[0], share_price: '205.7', pe_ratio: '19.6', market_cap: '10169', roce_pct: '16.5', market_data_as_of: '2026-12-04T00:00:00Z' }];
+    const richStocks = [{ ...stocks[0], share_price: '205.7', pe_ratio: '19.6', market_cap: '10169', roce_pct: '16.5', market_data_as_of: '2026-12-01T00:00:00Z' }];
     const [row] = portfolioRows(richBundle, richStocks);
     expect(row.valuation).toMatchObject({ sharePrice: 205.7, peRatio: 19.6, marketCapCr: 10169, rocePct: 16.5 });
     expect(row.market).toMatchObject({ m6ReturnPct: 22.5, m3ReturnPct: 11.5, m1ReturnPct: 20.0, m6ExcessReturnPp: 14.0 });
     expect(row.momentum).toMatchObject({ regime: 'COMPOUNDING_STRONG', quartersCadence: 'ACCELERATING' });
     expect(row.momentum.quarterSeries).toHaveLength(3);
+  });
+
+  it('dashboard portfolioRows prevents missing latest PAT, stale valuation timestamps, and double-counted revisions', () => {
+    const buggyBundle = {
+      board: {
+        generatedAt: '2026-12-06T00:00:00Z',
+        note: 'n',
+        stocks: [{
+          ...bundle.board.stocks[0],
+          guidanceFulfilment: {
+            ...bundle.board.stocks[0].guidanceFulfilment,
+            revisions: [{ direction: 'CUT', text: 'FY27 Revenue growth: 20% -> 15%', metric: 'REVENUE_GROWTH', fy: 'FY27', lo: 15, hi: 15, source: { url: 'https://x/c.pdf' } }]
+          }
+        }],
+        trajectory: [{
+          ticker: 'AAA',
+          tracks: [{
+            kind: 'REVENUE_GROWTH', fy: 'FY27',
+            versions: [
+              { date: '2026-05-01', lo: 20, hi: 20, change: 'INITIAL', url: 'https://x/c0.pdf' },
+              { date: '2026-11-01', lo: 15, hi: 15, change: 'CUT', url: 'https://x/c.pdf' }
+            ]
+          }],
+          delivery: { label: 'ONE_GUIDE_JUDGED_MET', judged: 1, met: 1, corroborated: 1, cuts: 1 },
+          coverage: { CALL: {}, DECK: {}, RESULTS: {} },
+          statementsRead: 3,
+          job: { status: 'COMPLETE', documents_total: 10, documents_done: 10 }
+        }]
+      },
+      evidence: {
+        stocks: [{
+          ticker: 'AAA',
+          result: { periodEnd: '2026-09-30', revenueYoYPct: 28, patYoYPct: null },
+          resultHistory: [
+            { periodEnd: '2026-09-30', revenueYoYPct: 28, patYoYPct: null, patBasis: 'OWNERS' },
+            { periodEnd: '2026-06-30', revenueYoYPct: 22, patYoYPct: 40, patBasis: 'OWNERS' },
+            { periodEnd: '2026-03-31', revenueYoYPct: 14, patYoYPct: 25, patBasis: 'OWNERS' }
+          ],
+          ownership: {
+            status: 'COMPARABLE',
+            history: [
+              { quarter: 'Sep 2026', periodEnd: '2026-09-30', promoters: 50, fiis: 10, diis: null, valid: true },
+              { quarter: 'Jun 2026', periodEnd: '2026-06-30', promoters: 50, fiis: 12, diis: null, valid: true }
+            ]
+          }
+        }]
+      },
+      health: bundle.health
+    };
+    const staleStock = [{ ...stocks[0], share_price: 500, pe_ratio: 85, roce_pct: 30, market_data_as_of: '2026-11-10T00:00:00Z' }];
+    const [row] = portfolioRows(buggyBundle, staleStock);
+    expect(row.momentum.regime).not.toBe('COMPOUNDING_STRONG');
+    expect(row.momentum.expectations.deliveredPatYoYPct).toBeNull();
+    expect(row.momentum.ownershipFlow.instSpan).toBeNull();
+    expect(row.momentum.expectations.valuationFresh).toBe(false);
+    expect(row.momentum.cautions.some((c) => /1 guidance cut/.test(c))).toBe(true);
+    expect(row.momentum.cautions.some((c) => /2 guidance cut/.test(c))).toBe(false);
   });
 
   it('share detail adds thesis, guidance trajectory, ownership; unknown ticker is null', () => {

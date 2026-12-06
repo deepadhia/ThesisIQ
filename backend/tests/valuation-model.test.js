@@ -319,6 +319,72 @@ describe('evaluateEquityMispricing refuses to judge on incomplete data', () => {
       .toBe(MISPRICING_OPPORTUNITY_TIER.INSUFFICIENT_DATA);
   });
 
+  it('preserves negative and zero supplied implied growth rates and rejects negative expected growth instead of stripping minus signs', () => {
+    const negExpected = evaluateEquityMispricing({
+      ticker: 'NEG_EXP',
+      currentPrice: 100,
+      currentPE: 20,
+      expectedGrowthTrajectory: '-5% CAGR',
+      financialEvidence: { roce: 25 }
+    });
+    expect(negExpected.opportunityTier).toBe(MISPRICING_OPPORTUNITY_TIER.INSUFFICIENT_DATA);
+    expect(negExpected.metrics.expectedCagr).toBe(-5);
+
+    const zeroExpected = evaluateEquityMispricing({
+      ticker: 'ZERO_EXP',
+      currentPrice: 100,
+      currentPE: 20,
+      expectedGrowthTrajectory: '0% CAGR',
+      financialEvidence: { roce: 25 }
+    });
+    expect(zeroExpected.opportunityTier).toBe(MISPRICING_OPPORTUNITY_TIER.INSUFFICIENT_DATA);
+    expect(zeroExpected.metrics.expectedCagr).toBe(0);
+
+    const negImplied = evaluateEquityMispricing({
+      ticker: 'NEG_IMP',
+      companyName: 'Neg Implied Co',
+      thesisHealth: 'INTACT',
+      currentPrice: 100,
+      currentPE: 12,
+      expectedGrowthTrajectory: '15% CAGR',
+      impliedGrowthRate: '-5.2%',
+      financialEvidence: { roce: 25, ttmPat: 50, currentRevenue: 500 },
+      cashFlowEvidence: { cfoPatRatio: 0.9, debtToEquity: 0.0 }
+    });
+    expect(negImplied.metrics.impliedGrowth).toBe(-5.2);
+    expect(negImplied.metrics.expectationGap).toBe(20.2);
+
+    const zeroImplied = evaluateEquityMispricing({
+      ticker: 'ZERO_IMP',
+      companyName: 'Zero Implied Co',
+      thesisHealth: 'INTACT',
+      currentPrice: 100,
+      currentPE: 12,
+      expectedGrowthTrajectory: '15% CAGR',
+      impliedGrowthRate: 0,
+      financialEvidence: { roce: 25, ttmPat: 50, currentRevenue: 500 },
+      cashFlowEvidence: { cfoPatRatio: 0.9, debtToEquity: 0.0 }
+    });
+    expect(zeroImplied.metrics.impliedGrowth).toBe(0);
+    expect(zeroImplied.metrics.expectationGap).toBe(15);
+
+    const plusSigned = evaluateEquityMispricing({
+      ticker: 'PLUS_SIGN',
+      companyName: 'Plus Sign Co',
+      thesisHealth: 'INTACT',
+      currentPrice: 100,
+      currentPE: 12,
+      expectedGrowthTrajectory: '+20% CAGR',
+      impliedGrowthRate: '+12.5%',
+      financialEvidence: { roce: 25, ttmPat: 50, currentRevenue: 500 },
+      cashFlowEvidence: { cfoPatRatio: 0.9, debtToEquity: 0.0 }
+    });
+    expect(plusSigned.dataComplete).toBe(true);
+    expect(plusSigned.metrics.expectedCagr).toBe(20);
+    expect(plusSigned.metrics.impliedGrowth).toBe(12.5);
+    expect(plusSigned.metrics.expectationGap).toBe(7.5);
+  });
+
   it('ranks incomplete equities last', () => {
     const good = buildAuditedEquity(marketRow({ ticker: 'GOOD' }), assumption(), { now: NOW });
     const bad = buildAuditedEquity(marketRow({ ticker: 'BAD' }), null, { now: NOW });

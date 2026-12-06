@@ -31,6 +31,8 @@ function shortQuarter(periodEnd: string) {
 function MomentumCell({ row }: { row: PortfolioRow }) {
   const m = row.momentum;
   const v = row.valuation;
+  const exp = m?.expectations;
+  const wc = row.weaknessCheck;
   if (!m) return <span className="text-xs text-muted-foreground">not computed</span>;
   const series = m.quarterSeries.slice(-4);
   return (
@@ -39,6 +41,14 @@ function MomentumCell({ row }: { row: PortfolioRow }) {
         <StatusPill status={m.regime} label={humanize(m.regime)} />
         {m.quartersCadence && m.quartersCadence !== "INSUFFICIENT_HISTORY" && (
           <StatusPill status={m.quartersCadence} label={humanize(m.quartersCadence)} className="text-[10px]" />
+        )}
+        {wc?.eligible && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span><StatusPill status="INFLECTING_WATCH" label="Weakness watch" className="text-[10px]" /></span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs text-xs">Display-only watchlist (fundamentals intact in price weakness): {wc.context}</TooltipContent>
+          </Tooltip>
         )}
       </div>
       {series.length > 0 && (
@@ -66,9 +76,46 @@ function MomentumCell({ row }: { row: PortfolioRow }) {
           Watch: {m.cautions[0]}
         </div>
       )}
-      {v && (v.peRatio !== null && v.peRatio !== undefined || v.rocePct !== null && v.rocePct !== undefined) && (
-        <div className="font-mono text-[11px] text-muted-foreground">
-          {[v.peRatio != null ? `P/E ${v.peRatio.toFixed(1)}x` : null, v.rocePct != null ? `ROCE ${v.rocePct.toFixed(0)}%` : null].filter(Boolean).join(" · ")}
+      {(exp || v) && (
+        <div className="font-mono text-[11px] text-muted-foreground" title={exp?.guidedGrowthSummary ? `Guided: ${exp.guidedGrowthSummary}` : undefined}>
+          {[
+            exp?.deliveredRevYoYPct != null ? `Deliv ${fmtPct(exp.deliveredRevYoYPct, 0)}` : null,
+            exp?.valuationFresh && exp.peRatio != null ? `P/E ${exp.peRatio.toFixed(1)}x` : (!exp?.valuationFresh && v?.peRatio != null ? `P/E ${v.peRatio.toFixed(1)}x (stale)` : null),
+            exp?.impliedGrowthPct != null ? `Impl ${exp.impliedGrowthPct.toFixed(0)}%` : exp?.impliedGrowthStatus === "UNREACHABLE" ? "Impl >range" : null,
+          ].filter(Boolean).join(" · ")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MilestonesCell({ row }: { row: PortfolioRow }) {
+  const ms = row.milestones;
+  if (!ms || (!ms.latestChanged && !ms.nextExpected && !ms.provesNext)) {
+    return <span className="text-xs text-muted-foreground">No tracked milestone yet</span>;
+  }
+  return (
+    <div className="space-y-1 text-xs">
+      {ms.latestChanged && (
+        <div>
+          <div className="flex flex-wrap items-center gap-1">
+            <StatusPill status="INFLECTING_WATCH" label={humanize(ms.latestChanged.stage)} className="text-[10px]" />
+            {ms.latestChanged.corroborations > 1 && (
+              <span className="font-mono text-[10px] text-muted-foreground">{ms.latestChanged.corroborations} filings</span>
+            )}
+            {ms.latestChanged.sourceUrl && <SourceLink url={ms.latestChanged.sourceUrl} label="src" />}
+          </div>
+          <div className="mt-0.5 line-clamp-2 text-[11px]" title={ms.latestChanged.summary}>{ms.latestChanged.summary}</div>
+        </div>
+      )}
+      {ms.nextExpected && (
+        <div className="line-clamp-2 text-[11px] text-muted-foreground" title={ms.nextExpected}>
+          <span className="font-medium text-foreground">Next:</span> {ms.nextExpected}
+        </div>
+      )}
+      {ms.provesNext && (
+        <div className="line-clamp-2 text-[11px] text-sky-700 dark:text-sky-300" title={ms.provesNext}>
+          <span className="font-medium">Proves:</span> {ms.provesNext}
         </div>
       )}
     </div>
@@ -199,7 +246,8 @@ export default function PortfolioPage() {
               <TableRow>
                 <TableHead className="min-w-[150px]">Share</TableHead>
                 <TableHead className="min-w-[170px]">Latest result</TableHead>
-                <TableHead className="min-w-[230px]">Momentum &amp; 5–6M proof</TableHead>
+                <TableHead className="min-w-[230px]">Momentum &amp; Expectations</TableHead>
+                <TableHead className="min-w-[240px]">What changed / Proves next</TableHead>
                 <TableHead className="min-w-[150px]">Thesis</TableHead>
                 <TableHead className="min-w-[220px]">Guidance this year</TableHead>
                 <TableHead className="min-w-[200px]">Management track record</TableHead>
@@ -226,8 +274,12 @@ export default function PortfolioPage() {
                     ) : <span className="text-xs text-muted-foreground">no source-matched consolidated result</span>}
                   </TableCell>
                   <TableCell><MomentumCell row={r} /></TableCell>
+                  <TableCell><MilestonesCell row={r} /></TableCell>
                   <TableCell>
-                    <StatusPill status={r.thesisStatus} />
+                    <div className="flex flex-wrap items-center gap-1">
+                      <StatusPill status={r.thesisStatus} />
+                      {r.thesisProvisional && <StatusPill status="PROVISIONAL" label="Provisional" className="text-[10px]" />}
+                    </div>
                     {r.resultScore.sourceMatched !== null && r.resultScore.sourceMatched !== undefined && (
                       <div className="mt-1 text-[11px] text-muted-foreground">result score {r.resultScore.sourceMatched}/10{r.resultScore.strongScreen ? " · strong" : ""}</div>
                     )}
@@ -245,6 +297,7 @@ export default function PortfolioPage() {
                       {[r.market.m1ReturnPct != null ? `1M ${fmtPct(r.market.m1ReturnPct)}` : null,
                         r.market.latestReturnPct != null ? `Q2 ${fmtPct(r.market.latestReturnPct)}` : null].filter(Boolean).join(" · ")}
                     </div>
+                    {r.market.intradayRelease && <div className="text-[10px] text-amber-700 dark:text-amber-300">intraday bar</div>}
                     {r.market.historyGapDate && <div className="text-xs text-muted-foreground">Missing {fmtDate(r.market.historyGapDate)} close</div>}
                     {r.market.d5ExcessReturnPp !== null && r.market.d5ExcessReturnPp !== undefined && (
                       <div className="text-[11px] text-muted-foreground">D5 vs index {fmtPct(r.market.d5ExcessReturnPp)}</div>

@@ -21,6 +21,8 @@ import { fileURLToPath } from 'node:url';
 import { pool } from '../db/pool.js';
 import { runLlm } from '../services/llm.service.js';
 import { annotateStoredMeasures, ensureBackfillJobs, ingestPendingShares, runGuidanceHistoryBackfill } from '../services/guidance-history.service.js';
+import { runShareOnboardingBootstrap, recordCandidateSyncProgress } from '../services/onboarding-backfill.service.js';
+import { syncHistoryClaimsToLedger } from '../services/guidance-history-claim-sync.service.js';
 import { downloadAndExtractMp3, getWhisperApiKey, isYtDlpAvailable, resolveAudioMediaUrl, transcribeAudioWithGroqWhisper }
   from '../services/audio-transcript-analyzer.service.js';
 
@@ -70,6 +72,7 @@ export async function main(argv = process.argv) {
   const maxAudioDocs = Number(arg('max-audio-docs') ?? 4);
   const transcribeAudio = maxAudioDocs > 0 && getWhisperApiKey() ? url => transcribeCallRecording(url) : null;
   try {
+    const bootstrapOnly = argv.includes('--bootstrap-only');
     if (argv.includes('--night') && !insideNightWindowIst()) {
       console.log('[GUIDANCE HISTORY] outside the 00:00-07:30 IST window; nothing to do');
     } else {
@@ -78,15 +81,28 @@ export async function main(argv = process.argv) {
       if (created) console.log(`[GUIDANCE HISTORY] ${created} new share job(s) created`);
       const ingested = await ingestPendingShares(pool, { apply, tickers, resyncSources });
       if (ingested.length) console.log(`[GUIDANCE HISTORY] ingestion: ${JSON.stringify(ingested)}`);
-      // calls read before rupee targets kept their measure: re-read the text (no AI), bounded per run; a failure never stops the run
+      // Deterministic onboarding stages (8Q XBRL, adjusted price history, Reg 31 SHP --skip-conflicts)
       try {
-        const measures = await annotateStoredMeasures({ database: pool, tickers, apply });
-        if (measures.candidates) console.log(`[GUIDANCE HISTORY] target measures: ${JSON.stringify(measures)}`);
-      } catch (err) { console.error(`[GUIDANCE HISTORY] target measures: ${err.message}`); }
-      const summary = await runGuidanceHistoryBackfill({ database: pool, tickers, maxLlmDocs, maxOcrDocs, revisitSkipped, revisitEmpty, revisitUnreadable, allowOcr, apply, callLlm: runLlm,
-        transcribeAudio, maxAudioDocs,
-        deadline: Date.now() + minutes * 60000 });
-      console.log(`[GUIDANCE HISTORY] ${JSON.stringify(summary)}`);
+        const boot = await runShareOnboardingBootstrap({ database: pool, tickers, apply });
+        if (boot.length) console.log(`[ONBOARDING BOOTSTRAP] ${JSON.stringify(boot)}`);
+      } catch (err) { console.error(`[ONBOARDING BOOTSTRAP] ${err.message}`); }
+      if (!bootstrapOnly) {
+        // calls read before rupee targets kept their measure: re-read the text (no AI), bounded per run; a failure never stops the run
+        try {
+          const measures = await annotateStoredMeasures({ database: pool, tickers, apply });
+          if (measures.candidates) console.log(`[GUIDANCE HISTORY] target measures: ${JSON.stringify(measures)}`);
+        } catch (err) { console.error(`[GUIDANCE HISTORY] target measures: ${err.message}`); }
+        const summary = await runGuidanceHistoryBackfill({ database: pool, tickers, maxLlmDocs, maxOcrDocs, revisitSkipped, revisitEmpty, revisitUnreadable, allowOcr, apply, callLlm: runLlm,
+          transcribeAudio, maxAudioDocs,
+          deadline: Date.now() + minutes * 60000 });
+        console.log(`[GUIDANCE HISTORY] ${JSON.stringify(summary)}`);
+        // Sync newly read CALL/DECK guidance claims into management_guidance_claims as unreviewed CANDIDATE rows
+        try {
+          const candSync = await syncHistoryClaimsToLedger({ database: pool, tickers, apply });
+          await recordCandidateSyncProgress({ database: pool, byTicker: candSync.byTicker, apply });
+          if (candSync.claims) console.log(`[GUIDANCE CANDIDATES] ${JSON.stringify({ accepted: candSync.accepted, rejected: candSync.rejected, inserted: candSync.inserted })}`);
+        } catch (err) { console.error(`[GUIDANCE CANDIDATES] ${err.message}`); }
+      }
     }
   } catch (err) { console.error(`[GUIDANCE HISTORY] ${err.message}`); process.exitCode = 1; }
   finally { await pool.end(); }

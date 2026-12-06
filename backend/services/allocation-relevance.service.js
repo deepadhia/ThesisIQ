@@ -235,15 +235,71 @@ const CATEGORY_LABEL = {
  * the AI rated it HIGH (an acquisition of unknown size always pushes).
  * @returns {{push:boolean, reason:string}}
  */
-export function classifyDirectEvent({ category = "GENERAL", priority = "MEDIUM", impact = "", amountCr = null, marketCapCr = null } = {}) {
+const EXPLORATORY_MOU_RE = /\b(?:memorandum of understanding|\bmou\b|non-binding|under evaluation|preliminary discussions|letter of intent|\bloi\b|exploratory)\b/i;
+const FUTURE_PLANNED_RE = /\b(?:expected\s+(?:by|to|in|over|with|for|from|after|once)|proposed|to\s+be\s+commissioned|scheduled\s+for|will\s+commence|likely\s+(?:by|in))\b/i;
+const ACTUAL_COMMISSIONED_RE = /\b(?:has\s+commenced|have\s+commenced|already\s+commissioned|completed\s+commissioning|operationalized|commercial\s+production\s+(?:has\s+)?started)\b/i;
+const ROUTINE_EXCLUSION_RE = /\b(?:trading window|copy of newspaper|newspaper publication|loss of share|certificate under sebi|depositories and participants|postal ballot|shareholders meeting|\bagm\b|\begm\b|statement of deviation|takeover regulations|monitoring agency|cost auditor|code of conduct|rumour verification|spurt in volume|repayment of commercial paper|incorporation of (?:a )?wholly owned|analyst\s*\/\s*investor meet|con\.\s*call updates|litigation)\b/i;
+const CONFIRMED_COMMISSIONING_RE = /\b(?:commercial production (?:has )?(?:commenced|started|begun)|commenced commercial production|commenced commercial operations|commencement of (?:commercial )?(?:production|operations)|plant commissioned|facility commissioned|commissioned (?:the )?(?:new|greenfield|brownfield|phase|capacity|unit|line))\b/i;
+const STATUTORY_APPROVAL_RE = /\b(?:(?:receipt\s+of\s+)?(?:peso|usfda|fda|dcgi|dgca)\s+(?:statutory\s+|final\s+|regulatory\s+|manufacturing\s+)?(?:approval|clearance|permission|license)|(?:peso|usfda|fda|dcgi|dgca)\s+granted\s+(?:final\s+)?(?:[a-z]+\s+){0,2}(?:approval|clearance|permission|license)|sebi\s+(?:final\s+)?(?:approval|observation|clearance)|environmental clearance|consent to operate|\bcto\b\s+granted|statutory\s+approval(?:s)?\s+(?:granted|received|for)|type[- ]?iv[^.\n]{0,30}approval|regulatory\s+approval(?:s)?\s+(?:granted|received)|granted final approval|final nclt(?:\s+order|\s+approval)?)\b/i;
+const FIRST_ORDER_RE = /\b(?:first commercial order|maiden (?:commercial )?order|initial commercial supply|breakthrough commercial order)\b/i;
+const DELAY_CANCELLATION_RE = /\b(?:(?:order|contract|project|plant|facility|capex|execution|supply)\s+(?:has been\s+|was\s+)?(?:cancelled|terminated|deferred|delayed|put on hold)|(?:cancellation|termination|deferral|delay)\s+of\s+(?:the\s+)?(?:order|contract|project|plant|facility|capex|supply)|force majeure)\b/i;
+const NON_APPROVAL_REGULATORY_RE = /\b(?:corrigendum|routine|penalty|show cause|search|inspection|seizure|fine|warning letter|adjudication)\b/i;
+
+/**
+ * Narrow direct-alert milestone trigger checked alongside the >=3% MCap threshold.
+ * Rejects exploratory MoUs, future-expected plans, and boilerplate compliance/SAST/trading-window notices.
+ */
+export function evaluateNarrowMilestoneTrigger({
+  category = "GENERAL",
+  impact = "",
+  title = "",
+  summary = "",
+  text = ""
+} = {}) {
+  const cat = String(category || "GENERAL").toUpperCase();
+  const titleText = String(title || "");
+  const combined = `${titleText} ${summary} ${String(text || "").slice(0, 2500)}`.trim();
+  if (!combined) return { match: false, kind: null, reason: null };
+  if (ROUTINE_EXCLUSION_RE.test(titleText) || ["ROUTINE_COMPLIANCE", "AGM_DISCLOSURE"].includes(cat)) {
+    return { match: false, kind: null, reason: "Excluded routine/compliance/investor-meet notice" };
+  }
+
+  const isFuturePlanned = FUTURE_PLANNED_RE.test(combined) && !ACTUAL_COMMISSIONED_RE.test(combined);
+  const hasConfirmedCommissioning = !isFuturePlanned && CONFIRMED_COMMISSIONING_RE.test(combined);
+  const hasStatutoryApproval = !isFuturePlanned && STATUTORY_APPROVAL_RE.test(combined) && !NON_APPROVAL_REGULATORY_RE.test(combined);
+  const hasFirstOrder = !isFuturePlanned && FIRST_ORDER_RE.test(combined);
+  const hasDelayOrCancel = (String(impact).toUpperCase() === "NEGATIVE" && cat === "CAPEX_COMMISSIONING")
+    || (DELAY_CANCELLATION_RE.test(combined) && ["ORDER_WIN", "CAPEX_COMMISSIONING", "ACQUISITION", "REGULATORY_ACTION", "GENERAL"].includes(cat));
+
+  if (EXPLORATORY_MOU_RE.test(combined) && !hasConfirmedCommissioning && !hasStatutoryApproval && !hasFirstOrder) {
+    return { match: false, kind: null, reason: "Exploratory/proposed MoU without confirmed commissioning or approval" };
+  }
+  if (hasConfirmedCommissioning) {
+    return { match: true, kind: "COMMISSIONING_MILESTONE", reason: "Confirmed commissioning / commercial production milestone" };
+  }
+  if (hasStatutoryApproval) {
+    return { match: true, kind: "STATUTORY_APPROVAL", reason: "Statutory or regulatory approval milestone" };
+  }
+  if (hasFirstOrder) {
+    return { match: true, kind: "FIRST_COMMERCIAL_ORDER", reason: "First verified commercial order milestone" };
+  }
+  if (hasDelayOrCancel) {
+    return { match: true, kind: "MATERIAL_DELAY_OR_CANCELLATION", reason: "Material execution delay or cancellation" };
+  }
+  return { match: false, kind: null, reason: null };
+}
+
+export function classifyDirectEvent({ category = "GENERAL", priority = "MEDIUM", impact = "", amountCr = null, marketCapCr = null, title = "", summary = "", text = "" } = {}) {
   const cat = String(category || "GENERAL").toUpperCase();
   const label = CATEGORY_LABEL[cat] || "filing";
   const negative = /NEGATIVE/i.test(String(impact || ""));
   const neutral = /NEUTRAL/i.test(String(impact || ""));
   const high = String(priority || "").toUpperCase() === "HIGH";
+  const narrow = evaluateNarrowMilestoneTrigger({ category: cat, impact, title, summary, text });
 
   if (ALWAYS_PUSH.has(cat)) {
     if (neutral && !high) {
+      if (narrow.match) return { push: true, reason: narrow.reason, milestoneKind: narrow.kind };
       return { push: false, reason: `${label}: neutral impact, listed on the allocation board` };
     }
     return { push: true, reason: `${label}: a structural or risk event` };
@@ -255,10 +311,13 @@ export function classifyDirectEvent({ category = "GENERAL", priority = "MEDIUM",
     if (Number.isFinite(amt) && amt > 0 && Number.isFinite(mcap) && mcap > 0) {
       const pct = (amt / mcap) * 100;
       const shown = `${pct.toFixed(1)}% of market cap`;
-      return pct >= MATERIAL_PCT_OF_MCAP
-        ? { push: true, reason: `${label} of about ₹${Math.round(amt)} Cr, ${shown}` }
-        : { push: false, reason: `${label} of about ₹${Math.round(amt)} Cr, only ${shown}` };
+      if (pct >= MATERIAL_PCT_OF_MCAP) {
+        return { push: true, reason: `${label} of about ₹${Math.round(amt)} Cr, ${shown}` };
+      }
+      if (narrow.match) return { push: true, reason: narrow.reason, milestoneKind: narrow.kind };
+      return { push: false, reason: `${label} of about ₹${Math.round(amt)} Cr, only ${shown}` };
     }
+    if (narrow.match) return { push: true, reason: narrow.reason, milestoneKind: narrow.kind };
     if (cat === "ACQUISITION") {
       if (neutral && !high) {
         return { push: false, reason: "acquisition of unknown size with neutral impact" };
@@ -268,6 +327,7 @@ export function classifyDirectEvent({ category = "GENERAL", priority = "MEDIUM",
     return high ? { push: true, reason: `${label} rated high priority (size unknown)` } : { push: false, reason: `${label}, size unknown` };
   }
 
+  if (narrow.match) return { push: true, reason: narrow.reason, milestoneKind: narrow.kind };
   if (high && !neutral) return { push: true, reason: `${label} rated high priority` };
   return { push: false, reason: label };
 }

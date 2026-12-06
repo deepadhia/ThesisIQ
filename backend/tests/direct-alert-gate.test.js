@@ -94,4 +94,25 @@ describe("decideDirectAlertGate", () => {
       expect((await decideDirectAlertGate(call({ gateEnabled: false }))).boarded).toBe(false);
     });
   });
+
+  it("pushes narrow commissioning / statutory approval milestones cleanly and records milestone_trigger while keeping exploratory MoUs boarded", async () => {
+    const comm = await decideDirectAlertGate(base({
+      filingCategory: "CAPEX_COMMISSIONING",
+      title: "Commencement of commercial production/operations",
+      aiResult: { priority: "MEDIUM", impact: "POSITIVE", summary: "Commercial production commenced at the greenfield plant." },
+      announcementText: "We wish to inform that commercial production has commenced today.",
+      estimateAmountCr: () => null
+    }));
+    expect(comm.boarded).toBe(false);
+    expect(comm.eventAnalysis.milestone_trigger).toBe("COMMISSIONING_MILESTONE");
+
+    const mou = await decideDirectAlertGate(base({
+      filingCategory: "CAPEX_COMMISSIONING",
+      title: "Intimation of signing of Memorandum of Understanding",
+      aiResult: { priority: "MEDIUM", impact: "POSITIVE", summary: "Signed non-binding MoU for proposed capex under evaluation." },
+      announcementText: "Non-binding MoU signed with state government.",
+      estimateAmountCr: () => null
+    }));
+    expect(mou.boarded).toBe(true);
+  });
 });

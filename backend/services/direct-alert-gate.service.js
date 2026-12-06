@@ -73,8 +73,23 @@ export async function decideDirectAlertGate({
   }
 
   const amountCr = estimateAmountCr ? estimateAmountCr(`${title}\n${String(announcementText || "").slice(0, 6000)}`) : null;
-  const direct = classifyDirectEvent({ category: filingCategory, priority: aiResult.priority, impact: aiResult.impact, amountCr, marketCapCr });
-  if (direct.push) return pass;
+  const direct = classifyDirectEvent({
+    category: filingCategory,
+    priority: aiResult.priority,
+    impact: aiResult.impact,
+    amountCr,
+    marketCapCr,
+    title,
+    summary: aiResult.summary,
+    text: String(announcementText || "").slice(0, 2500)
+  });
+  if (direct.push) {
+    if (!direct.milestoneKind) return pass;
+    return {
+      boarded: false,
+      eventAnalysis: { ...(eventAnalysis || {}), milestone_trigger: direct.milestoneKind, milestone_reason: direct.reason }
+    };
+  }
 
   const summary = firstSentence(aiResult.summary);
   const gist = `${direct.reason}.${summary ? ` ${summary}` : ""}`;

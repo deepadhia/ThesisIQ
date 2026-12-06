@@ -10,6 +10,8 @@ import { evaluatePipelineHealth, gatherHealthSnapshot } from './pipeline-health.
 import { isPlausibleResultPeriod, reportedProfit } from './financial-validator.service.js';
 import { isOperatingGuidanceMetric } from './operating-insights.service.js';
 import { evaluateBusinessMomentum } from './business-momentum.service.js';
+import { getThesisContract } from './thesis-driver-context.service.js';
+import { evaluateOperatingMilestones, evaluateWeaknessWatchlist } from './operating-milestones.service.js';
 
 export const BOARD_TTL_MS = 5 * 60 * 1000;
 const cache = { value: null, at: 0, inFlight: null, error: null };
@@ -45,8 +47,71 @@ const pickFulfilment = (f) => !f ? null : ({
   legacy: (f.legacy || []).map((l) => ({ kind: l.kind, status: l.status, guidedText: l.guidedText, flags: l.flags, usableAsLead: Boolean(l.usableAsLead) })),
   caveat: f.caveat
 });
-const pickDelivery = (t) => !t ? null : ({ ...t.delivery, coverage: t.coverage, statementsRead: t.statementsRead,
-  job: t.job ? { status: t.job.status, documentsTotal: t.job.documents_total, documentsDone: t.job.documents_done, lastRunAt: t.job.last_run_at, lastError: t.job.last_error } : null });
+const pickJob = (j, stockMeta = null) => !j ? null : ({
+  status: j.status,
+  documentsTotal: j.documents_total,
+  documentsDone: j.documents_done,
+  lastRunAt: j.last_run_at,
+  lastError: j.last_error,
+  filingsIngestedAt: j.filings_ingested_at ?? null,
+  xbrlSyncedAt: j.xbrl_synced_at ?? j.stages?.xbrl?.updatedAt ?? null,
+  xbrlQuarters: num(j.xbrl_quarters ?? j.stages?.xbrl?.quarters) ?? 0,
+  priceSyncedAt: j.price_synced_at ?? j.stages?.price?.updatedAt ?? null,
+  ownershipSyncedAt: j.ownership_synced_at ?? j.stages?.ownership?.updatedAt ?? null,
+  ownershipQuarters: num(j.ownership_quarters ?? j.stages?.ownership?.quarters) ?? 0,
+  candidatesSyncedAt: j.candidates_synced_at ?? j.stages?.candidates?.updatedAt ?? null,
+  candidatesCount: num(j.candidates_count ?? j.stages?.candidates?.count) ?? 0,
+  thesisProvisional: isThesisProvisional({ ticker: j.ticker || stockMeta?.ticker, stockMeta })
+});
+const pickDelivery = (t, stockMeta = null) => !t ? null : ({ ...t.delivery, coverage: t.coverage, statementsRead: t.statementsRead,
+  job: pickJob(t.job, stockMeta) });
+
+export function isThesisProvisional({ ticker, stockMeta }) {
+  const contract = ticker ? getThesisContract(ticker) : null;
+  if (!contract || contract.provisional === true) return true;
+  const raw = String(stockMeta?.investment_thesis || '').trim();
+  if (!raw) return true;
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed?.enrichment?.provisional === true) return true;
+      return String(parsed?.primary_thesis || '').trim().length < 80;
+    } catch {
+      return raw.length < 80;
+    }
+  }
+  return raw.length < 80;
+}
+
+function pickOperatingHighlights(ev) {
+  const highlights = [...(ev?.executionEvidence?.business || []), ...(ev?.executionEvidence?.operational || [])]
+    .filter(item => item.sourceStatus === 'SOURCE_LINKED' && item.coverage === 'COMPLETE')
+    .sort((a, b) => Date.parse(b.filingDate) - Date.parse(a.filingDate));
+  const seen = new Set();
+  return highlights.filter(item => {
+    const key = String(item.text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 6);
+}
+
+function pickOperatingOutlook(row, generatedAt) {
+  const cutoff = Date.parse(generatedAt) - 120 * 86400000;
+  const ledgerTargets = (row.ledgerClaims || []).filter(item => item.sourceGrounded && ['CANDIDATE', 'REVIEWED'].includes(item.reviewStatus) &&
+    Date.parse(item.filingDate) >= cutoff && isOperatingGuidanceMetric(item.metric, item.accountingScope, item.businessScope));
+  const historyTargets = (row.operatingOutlook || []).map(item => ({ quote: item.sourceQuote, url: item.sourceUrl, filingDate: item.filingDate,
+    metric: item.metricKey, unit: item.unit || null, businessScope: item.businessScope, targetPeriod: item.targetPeriod, modality: item.modality, reviewStatus: 'CANDIDATE' }));
+  const outlook = new Map();
+  for (const item of [...ledgerTargets, ...historyTargets]) {
+    const key = item.quote?.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (key && /^https:\/\//i.test(item.url || '') && !outlook.has(key)) outlook.set(key, {
+      quote: item.quote, url: item.url, filingDate: item.filingDate, metric: item.metric, unit: item.unit || null,
+      businessScope: item.businessScope, targetPeriod: item.targetPeriod, modality: item.modality, reviewStatus: item.reviewStatus
+    });
+  }
+  return [...outlook.values()];
+}
 
 /** One compact row per tracked share for the Portfolio page. */
 export function portfolioRows(boardBundle, stocks = []) {
@@ -67,7 +132,30 @@ export function portfolioRows(boardBundle, stocks = []) {
     const resultHistory = ev?.resultHistory?.length ? ev.resultHistory : (row.result ? [row.result] : []);
     const momentum = evaluateBusinessMomentum({
       resultHistory, ownership: ev?.ownership || null, guidanceFulfilment: row.guidanceFulfilment,
-      delivery: t?.delivery || null, market: row.market, valuation, thesisStatus: row.thesisStatus
+      trajectoryTracks: t?.tracks || null, delivery: t?.delivery || null, market: row.market,
+      valuation, thesisStatus: row.thesisStatus, asOf: board.generatedAt
+    });
+    const operatingHighlights = pickOperatingHighlights(ev);
+    const milestoneHighlights = [...(ev?.executionEvidence?.business || []), ...(ev?.executionEvidence?.operational || [])]
+      .filter(item => item.sourceStatus === 'SOURCE_LINKED' && item.coverage === 'COMPLETE')
+      .sort((a, b) => Date.parse(b.filingDate) - Date.parse(a.filingDate));
+    const operatingOutlook = pickOperatingOutlook(row, board.generatedAt);
+    const milestones = evaluateOperatingMilestones({
+      commercialDevelopments: ev?.commentary?.commercialDevelopments || [],
+      initiatives: ev?.recentInitiatives || row.initiatives || [],
+      operatingHighlights: milestoneHighlights.length ? milestoneHighlights : operatingHighlights,
+      guidanceFulfilment: row.guidanceFulfilment,
+      operatingOutlook,
+      targets: row.targets || [],
+      result: row.result
+    });
+    const weaknessCheck = evaluateWeaknessWatchlist({
+      momentum,
+      milestones,
+      market: row.market,
+      thesisStatus: row.thesisStatus,
+      guidanceFulfilment: row.guidanceFulfilment,
+      result: row.result
     });
     return {
       ticker: row.ticker, companyName: row.companyName, category: m?.category || null, stockId: m?.id || null,
@@ -82,10 +170,13 @@ export function portfolioRows(boardBundle, stocks = []) {
         tier: row.fundamentalEvidenceTier, strongScreen: row.highFundamentalScreen },
       guidanceMovement: row.latestGuidanceMovement,
       fulfilment: pickFulfilment(row.guidanceFulfilment),
-      delivery: pickDelivery(t),
+      delivery: pickDelivery(t, m),
       reviewedDeliverySummary: row.reviewedDeliverySummary || null,
+      thesisProvisional: isThesisProvisional({ ticker: row.ticker, stockMeta: m }),
       valuation,
       momentum,
+      milestones,
+      weaknessCheck,
       market: row.market
     };
   });
@@ -100,29 +191,8 @@ export function shareDetail(boardBundle, ticker, stocks = []) {
   const h = health.stocks.find((s) => s.ticker === ticker) || {};
   const traj = (board.trajectory || []).find((t) => t.ticker === ticker) || null;
   const stock = stocks.find((s) => s.ticker === ticker) || {};
-  const highlights = [...(ev.executionEvidence?.business || []), ...(ev.executionEvidence?.operational || [])]
-    .filter(item => item.sourceStatus === 'SOURCE_LINKED' && item.coverage === 'COMPLETE')
-    .sort((a, b) => Date.parse(b.filingDate) - Date.parse(a.filingDate));
-  const seen = new Set();
-  const operatingHighlights = highlights.filter(item => {
-    const key = item.text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, 6);
-  const cutoff = Date.parse(board.generatedAt) - 120 * 86400000;
-  const ledgerTargets = (row.ledgerClaims || []).filter(item => item.sourceGrounded && ['CANDIDATE', 'REVIEWED'].includes(item.reviewStatus) &&
-    Date.parse(item.filingDate) >= cutoff && isOperatingGuidanceMetric(item.metric, item.accountingScope, item.businessScope));
-  const historyTargets = (row.operatingOutlook || []).map(item => ({ quote: item.sourceQuote, url: item.sourceUrl, filingDate: item.filingDate,
-    metric: item.metricKey, businessScope: item.businessScope, targetPeriod: item.targetPeriod, modality: item.modality, reviewStatus: 'CANDIDATE' }));
-  const outlook = new Map();
-  for (const item of [...ledgerTargets, ...historyTargets]) {
-    const key = item.quote?.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    if (key && /^https:\/\//i.test(item.url || '') && !outlook.has(key)) outlook.set(key, {
-      quote: item.quote, url: item.url, filingDate: item.filingDate, metric: item.metric, businessScope: item.businessScope,
-      targetPeriod: item.targetPeriod, modality: item.modality, reviewStatus: item.reviewStatus
-    });
-  }
+  const operatingHighlights = pickOperatingHighlights(ev);
+  const operatingOutlook = pickOperatingOutlook(row, board.generatedAt).slice(0, 10);
   return {
     ...portfolioRows(boardBundle, stocks).find((r) => r.ticker === ticker),
     investmentThesis: stock.investment_thesis || null, codes: { nse: stock.nse_symbol || null, bse: stock.bse_scrip_code || null },
@@ -131,7 +201,7 @@ export function shareDetail(boardBundle, ticker, stocks = []) {
     results: { latest: ev.result || null, history: ev.resultHistory || [], standalone: ev.standaloneResult || null },
     guidance: { targets: row.targets, changes: row.guidanceChanges, ledgerClaims: row.ledgerClaims, trajectory: traj ? traj.tracks : [],
       reviewedDelivery: ev.guidance?.pastPromises || [], openPromises: ev.guidance?.openPromises || [], reviewedContext: ev.guidance?.reviewedContext || [],
-      operatingOutlook: [...outlook.values()].slice(0, 10) },
+      operatingOutlook },
     commentary: { challenges: row.challenges, initiatives: row.initiatives, management: ev.management || null,
       commercialDevelopments: ev.commentary?.commercialDevelopments || [], operatingHighlights },
     ownership: ev.ownership || null,
@@ -210,9 +280,9 @@ export async function systemStatus(database, { now = Date.now() } = {}) {
     .map((s) => ({ provider: s.key.replace('llm_billing_cooldown_', ''), until: String(s.value).replace(/"/g, '') }))
     .filter((c) => Date.parse(c.until) > now);
   const jobs = (await database.query(`SELECT to_regclass('public.guidance_backfill_jobs') AS t`)).rows[0]?.t
-    ? (await database.query(`SELECT j.ticker, j.status, j.documents_total, j.documents_done, j.filings_ingested_at, j.last_run_at, j.last_error,
+    ? (await database.query(`SELECT j.*, s.investment_thesis,
         (SELECT count(*) FROM guidance_history_documents d WHERE d.ticker = j.ticker AND d.status IN ('INCOMPLETE','FAILED'))::int AS retrying
-        FROM guidance_backfill_jobs j ORDER BY j.ticker`)).rows : [];
+        FROM guidance_backfill_jobs j LEFT JOIN stocks s ON s.id = j.stock_id ORDER BY j.ticker`)).rows : [];
   const counts = (await database.query(`SELECT deep_dive_status AS status, count(*)::int AS n FROM corporate_announcements
     WHERE filing_date >= now() - interval '30 days' AND deep_dive_status IN ('pending_stage1','pending_stage2','pending_audio','needs_review','failed')
     GROUP BY 1`)).rows;
@@ -224,8 +294,18 @@ export async function systemStatus(database, { now = Date.now() } = {}) {
     scanner: { lease: byKey.get('scan_lease') ? { updatedAt: byKey.get('scan_lease').updated_at } : null },
     ai: { registryRefreshedAt: reg?.fetchedAt || byKey.get('llm_model_registry')?.updated_at || null, providers, billingCooldowns: cooldowns,
       quotaPause: byKey.get('llm_quota_pause') ? { value: byKey.get('llm_quota_pause').value, updatedAt: byKey.get('llm_quota_pause').updated_at } : null },
-    guidanceBackfill: jobs.map((j) => ({ ticker: j.ticker, status: j.status, documentsTotal: j.documents_total, documentsDone: j.documents_done,
-      retrying: j.retrying, filingsIngestedAt: j.filings_ingested_at, lastRunAt: j.last_run_at, lastError: j.last_error }))
+    guidanceBackfill: jobs.map((j) => ({
+      ticker: j.ticker, status: j.status, documentsTotal: j.documents_total, documentsDone: j.documents_done,
+      retrying: j.retrying, filingsIngestedAt: j.filings_ingested_at, lastRunAt: j.last_run_at, lastError: j.last_error,
+      xbrlSyncedAt: j.xbrl_synced_at ?? j.stages?.xbrl?.updatedAt ?? null,
+      xbrlQuarters: num(j.xbrl_quarters ?? j.stages?.xbrl?.quarters) ?? 0,
+      priceSyncedAt: j.price_synced_at ?? j.stages?.price?.updatedAt ?? null,
+      ownershipSyncedAt: j.ownership_synced_at ?? j.stages?.ownership?.updatedAt ?? null,
+      ownershipQuarters: num(j.ownership_quarters ?? j.stages?.ownership?.quarters) ?? 0,
+      candidatesSyncedAt: j.candidates_synced_at ?? j.stages?.candidates?.updatedAt ?? null,
+      candidatesCount: num(j.candidates_count ?? j.stages?.candidates?.count) ?? 0,
+      thesisProvisional: isThesisProvisional({ ticker: j.ticker, stockMeta: j })
+    }))
   };
 }
 

@@ -2,6 +2,8 @@ import { fetchAndStorePrice } from "../services/price.service.js";
 import { fetchAndStoreFinancials } from "../services/financials.service.js";
 import { pool } from "../db/pool.js";
 import { syncAnnouncementsForTicker } from "../services/announcement.service.js";
+import { resetBoardCache } from "../services/dashboard.service.js";
+import { requiredWindowDays } from "../services/guidance-history.service.js";
 import { currentSyntheses } from "../services/synthesis-freshness.service.js";
 
 /**
@@ -69,72 +71,95 @@ export async function scanAnnouncementsHandler(_req, res) {
 }
 
 /**
+ * Persist a new stock and enqueue its durable guidance/history onboarding job inside the same SQL transaction.
+ * Never triggers multi-service network fetches on the HTTP request thread.
+ */
+export async function createStockWithBackfill({ database = pool, payload = {}, now = new Date() } = {}) {
+  const {
+    company_name, ticker, sector, category, buy_price,
+    investment_thesis, screener_slug, bse_scrip_code, nse_symbol, next_results_date, profileConfig
+  } = payload;
+  const cleanName = String(company_name || '').trim();
+  const normalizedTicker = String(ticker || '').trim().toUpperCase();
+  if (!cleanName || !normalizedTicker) {
+    throw new Error('company_name and ticker are required');
+  }
+  const normalizedCategory = category || 'Watchlist';
+  const client = await database.connect();
+  let insertedStock;
+  let backfillJob = null;
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `INSERT INTO stocks (company_name, ticker, sector, category, buy_price, investment_thesis, screener_slug, bse_scrip_code, nse_symbol, next_results_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [
+        cleanName, normalizedTicker, sector || null, normalizedCategory,
+        buy_price || null, investment_thesis || null, screener_slug || normalizedTicker,
+        bse_scrip_code || null, nse_symbol || normalizedTicker, next_results_date || null
+      ]
+    );
+    insertedStock = result.rows[0];
+
+    if (profileConfig) {
+      await client.query(
+        `INSERT INTO stock_tracking_profiles (stock_id, config) VALUES ($1, $2)
+           ON CONFLICT (stock_id) DO UPDATE SET config = EXCLUDED.config`,
+        [insertedStock.id, profileConfig]
+      );
+      const trackingDirectives = typeof profileConfig.tracking_directives === 'string' ? profileConfig.tracking_directives : null;
+      const metricKeys = Array.isArray(profileConfig.metrics) ? profileConfig.metrics.filter((m) => m.key).map((m) => m.key) : null;
+      if (trackingDirectives || metricKeys) {
+        await client.query(
+          `UPDATE stocks SET tracking_directives = COALESCE($1, tracking_directives), metric_keys = COALESCE($2, metric_keys) WHERE id = $3`,
+          [trackingDirectives, metricKeys ? JSON.stringify(metricKeys) : null, insertedStock.id]
+        );
+      }
+    }
+
+    const hasJobsTable = (await client.query("SELECT to_regclass('public.guidance_backfill_jobs') AS t")).rows[0]?.t;
+    if (hasJobsTable && ['Core', 'Watchlist'].includes(normalizedCategory)) {
+      const windowDays = requiredWindowDays(now);
+      const jobRes = await client.query(
+        `INSERT INTO guidance_backfill_jobs (stock_id, ticker, status, window_days)
+           VALUES ($1, $2, 'PENDING', $3)
+           ON CONFLICT (stock_id) DO NOTHING RETURNING *`,
+        [insertedStock.id, normalizedTicker, windowDays]
+      );
+      backfillJob = jobRes.rows[0] || null;
+    }
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  resetBoardCache();
+  return { stock: insertedStock, backfillJob };
+}
+
+/**
  * POST /api/stocks
- * Creates a stock and triggers async sync for financials/prices
+ * Creates a stock and atomically enqueues its durable Oracle onboarding job (zero synchronous upstream fetches).
  */
 export async function createStockHandler(req, res) {
   try {
-    const { company_name, ticker, sector, category, buy_price, investment_thesis, screener_slug, bse_scrip_code, profileConfig } = req.body;
-    
-    if (!company_name || !ticker) {
-      return res.status(400).json({ ok: false, error: "company_name and ticker are required" });
+    const cleanName = String(req.body?.company_name || '').trim();
+    const cleanTicker = String(req.body?.ticker || '').trim();
+    if (!cleanName || !cleanTicker) {
+      return res.status(400).json({ ok: false, error: 'company_name and ticker are required' });
     }
-
-    const client = await pool.connect();
-    let insertedStock;
-    try {
-      await client.query('BEGIN');
-      const result = await client.query(
-        `INSERT INTO stocks (company_name, ticker, sector, category, buy_price, investment_thesis, screener_slug, bse_scrip_code)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-        [company_name, ticker.toUpperCase(), sector || null, category || 'Watchlist', buy_price || null, investment_thesis || null, screener_slug || ticker.toUpperCase(), bse_scrip_code || null]
-      );
-      insertedStock = result.rows[0];
-
-      if (profileConfig) {
-        await client.query(
-          `INSERT INTO stock_tracking_profiles (stock_id, config) VALUES ($1, $2)
-             ON CONFLICT (stock_id) DO UPDATE SET config = EXCLUDED.config`,
-          [insertedStock.id, profileConfig]
-        );
-        let trackingDirectives = null;
-        if (typeof profileConfig.tracking_directives === 'string') trackingDirectives = profileConfig.tracking_directives;
-        
-        let metricKeys = null;
-        if (profileConfig.metrics && Array.isArray(profileConfig.metrics)) {
-          metricKeys = profileConfig.metrics.filter(m => m.key).map(m => m.key);
-        }
-        
-        if (trackingDirectives || metricKeys) {
-           await client.query(
-             `UPDATE stocks SET tracking_directives = COALESCE($1, tracking_directives), metric_keys = COALESCE($2, metric_keys) WHERE id = $3`,
-             [trackingDirectives, metricKeys ? JSON.stringify(metricKeys) : null, insertedStock.id]
-           );
-        }
-      }
-
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-
-    // Async trigger: do not await this so the client gets an immediate response
-    fetchAndStorePrice({ ticker: insertedStock.ticker, backfill: false }).catch(err => console.error('Price fetch failed:', err));
-    fetchAndStoreFinancials({
-      stock_id: insertedStock.id,
-      ticker: insertedStock.ticker,
-      screener_slug: insertedStock.screener_slug
-    }).catch(err => console.error('Financial fetch failed:', err));
-
-    return res.json({ ok: true, stock: insertedStock });
+    const { stock, backfillJob } = await createStockWithBackfill({ database: pool, payload: req.body });
+    return res.json({ ok: true, stock, backfillJob });
   } catch (err) {
-    console.error("create-stock error:", err);
+    console.error('create-stock error:', err);
     return res.status(500).json({
       ok: false,
-      error: err instanceof Error ? err.message : "Unknown error",
+      error: err instanceof Error ? err.message : 'Unknown error',
+      hint: err?.code === '23505' ? 'Stock ticker already exists in the portfolio.' : undefined
     });
   }
 }

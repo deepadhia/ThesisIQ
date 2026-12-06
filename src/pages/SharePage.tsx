@@ -68,6 +68,7 @@ function SummaryTab({ share }: { share: ShareDetail }) {
                   {" · "}
                   <span className={pctTone(share.market.latestReturnPct)}>{fmtPct(share.market.latestReturnPct)}</span>
                 </div>
+                {share.market.intradayRelease && <div className="text-[10px] text-amber-700 dark:text-amber-300">intraday release (daily bar mixes pre/post news)</div>}
               </div>
               <div className="rounded border p-2">
                 <div className="text-[11px] text-muted-foreground">Valuation & ROCE</div>
@@ -128,7 +129,7 @@ function SummaryTab({ share }: { share: ShareDetail }) {
               </div>
             )}
 
-            <div className="grid gap-4 md:grid-cols-2">
+              <div className="grid gap-4 md:grid-cols-2">
               <div>
                 <h4 className="mb-1 text-xs font-semibold uppercase text-emerald-700 dark:text-emerald-400">Why thesis / price is working</h4>
                 {m.proofPoints.length ? (
@@ -150,6 +151,95 @@ function SummaryTab({ share }: { share: ShareDetail }) {
                 )}
               </div>
             </div>
+          {m.expectations && (
+            <div className="mt-3 grid gap-2 rounded border bg-muted/20 p-2.5 text-xs sm:grid-cols-3">
+              <div>
+                <div className="text-[11px] text-muted-foreground">Delivered (latest Q YoY)</div>
+                <div className="font-mono font-semibold">
+                  Rev {fmtPct(m.expectations.deliveredRevYoYPct)} · PAT {fmtPct(m.expectations.deliveredPatYoYPct)}
+                  {m.expectations.patBasis ? ` (${m.expectations.patBasis})` : ""}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">Management guidance</div>
+                <div className="font-medium">{m.expectations.guidedGrowthSummary || "No explicit full-year growth guide"}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">Market-implied growth (reverse DCF)</div>
+                <div className="font-mono font-semibold">
+                  {m.expectations.valuationFresh
+                    ? (m.expectations.impliedGrowthPct != null
+                        ? `${m.expectations.impliedGrowthPct.toFixed(1)}% CAGR (${m.expectations.peRatio?.toFixed(1)}x P/E)`
+                        : `${humanize(m.expectations.impliedGrowthStatus)} (${m.expectations.peRatio?.toFixed(1)}x P/E)`)
+                    : `Withheld (${m.expectations.valuationAgeDays != null ? `${m.expectations.valuationAgeDays}d old` : "stale"})`}
+                </div>
+              </div>
+            </div>
+          )}
+          </div>
+        </Section>
+      )}
+      {share.milestones && (
+        <Section
+          title="What changed in the business & what proves it next"
+          right={share.weaknessCheck?.eligible
+            ? <StatusPill status="INFLECTING_WATCH" label="Weakness watch (display-only)" />
+            : undefined}
+        >
+          <div className="space-y-2 text-xs">
+            {share.milestones.latestChanged && (
+              <div className="rounded border p-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusPill status="INFLECTING_WATCH" label={humanize(share.milestones.latestChanged.stage)} />
+                  <span className="text-muted-foreground">{fmtDate(share.milestones.latestChanged.date)}</span>
+                  {share.milestones.latestChanged.corroborations > 1 && (
+                    <span className="font-mono text-[11px] text-muted-foreground">{share.milestones.latestChanged.corroborations} corroborating disclosures</span>
+                  )}
+                  <SourceLink url={share.milestones.latestChanged.sourceUrl} />
+                </div>
+                <p className="mt-1">{share.milestones.latestChanged.summary}</p>
+              </div>
+            )}
+            {share.milestones.milestones.length > 1 && (
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase text-muted-foreground">Earlier milestones</div>
+                <ul className="space-y-1">
+                  {share.milestones.milestones.slice(1).map((ms, i) => (
+                    <li key={i} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <StatusPill status="INFLECTING_WATCH" label={humanize(ms.stage)} className="text-[10px]" />
+                      <span className="text-muted-foreground">{fmtDate(ms.date)}</span>
+                      <span>{ms.summary}</span>
+                      {ms.corroborations > 1 && <span className="font-mono text-muted-foreground">({ms.corroborations} filings)</span>}
+                      {ms.sourceUrl && <SourceLink url={ms.sourceUrl} />}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {share.milestones.multiHorizonTargets.length > 0 && (
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase text-muted-foreground">What management said happens next (by horizon &amp; unit)</div>
+                <ul className="list-disc space-y-1 pl-4">
+                  {share.milestones.multiHorizonTargets.map((t, i) => (
+                    <li key={i}>
+                      <span className="font-mono font-semibold">{t.horizon}</span>{" "}
+                      <span className="text-muted-foreground">({t.measure.toLowerCase()})</span>: {t.text}{" "}
+                      {t.sourceUrl && <SourceLink url={t.sourceUrl} />}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {share.milestones.provesNext && (
+              <div className="text-sky-700 dark:text-sky-300">
+                <span className="font-semibold">What counts as delivery next:</span> {share.milestones.provesNext}
+              </div>
+            )}
+            {share.weaknessCheck && (
+              <div className="text-[11px] text-muted-foreground">
+                Watchlist check: {share.weaknessCheck.eligible ? `Eligible (${share.weaknessCheck.context})` : `Not flagged (${share.weaknessCheck.disqualifiers.map(humanize).join(", ")})`}
+              </div>
+            )}
           </div>
         </Section>
       )}
@@ -187,7 +277,22 @@ function SummaryTab({ share }: { share: ShareDetail }) {
           </ul>
         </Section>
       )}
-      <Section title="Recorded thesis status" right={<StatusPill status={share.thesis.status} />}>
+      <Section title="Recorded thesis status" right={<div className="flex items-center gap-1.5">{share.thesisProvisional && <StatusPill status="PROVISIONAL" label="Provisional baseline" />}<StatusPill status={share.thesis.status} /></div>}>
+        {(share.thesisProvisional || (share.delivery?.job && share.delivery.job.status !== "COMPLETE")) && (
+          <div className="mb-3 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-900 dark:text-amber-200">
+            <span className="font-semibold">Provisional baseline:</span>{" "}
+            {share.delivery?.job ? (
+              <span>
+                Onboarding {share.delivery.job.status.toLowerCase()} ({share.delivery.job.documentsDone ?? 0}/{share.delivery.job.documentsTotal ?? "?"} filings
+                {share.delivery.job.xbrlSyncedAt ? ` · XBRL ${share.delivery.job.xbrlQuarters ?? 0}Q` : ""}
+                {share.delivery.job.priceSyncedAt ? " · Price synced" : ""}
+                {share.delivery.job.ownershipSyncedAt ? ` · Reg 31 ${share.delivery.job.ownershipQuarters ?? 0}Q` : ""}
+                {share.delivery.job.candidatesSyncedAt ? ` · ${share.delivery.job.candidatesCount ?? 0} /review candidates` : ""}).{" "}
+              </span>
+            ) : null}
+            Save a reviewed investment thesis below or review imported candidates in <Link to="/review" className="underline">Review Queue</Link>.
+          </div>
+        )}
         {share.thesis.drivers.length ? (
           <ul className="space-y-2">
             {share.thesis.drivers.map((d: { driver?: string; status?: string; evidence?: string; sourceUrl?: string; filingDate?: string }, i: number) => (
@@ -469,6 +574,7 @@ export default function SharePage() {
             <span className={`font-mono text-sm font-semibold ${pctTone(share.market.m6ReturnPct)}`}>{fmtPct(share.market.m6ReturnPct)} 6M</span>
           )}
           <span className={`font-mono text-sm ${pctTone(share.market.latestReturnPct)}`}>{fmtPct(share.market.latestReturnPct)} since result</span>
+          {share.market.intradayRelease && <StatusPill status="STRETCH" label="Intraday bar" className="text-[10px]" />}
           {share.market.baselineDate && share.market.latestObservationDate && <span className="text-xs text-muted-foreground">{fmtDate(share.market.baselineDate)} close → {fmtDate(share.market.latestObservationDate)} close</span>}
           {share.market.historyGapDate && <span className="text-xs text-muted-foreground">Price history missing for {fmtDate(share.market.historyGapDate)}</span>}
         </div>

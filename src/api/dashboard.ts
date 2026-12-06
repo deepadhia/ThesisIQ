@@ -46,20 +46,49 @@ export const Delivery = z.object({
   corroborated: z.number().default(0), conflicts: z.number().default(0), raises: z.number().default(0), cuts: z.number().default(0),
   inProgress: z.number().default(0), aheadNow: z.number().default(0), behindNow: z.number().default(0),
   statementsRead: z.number().default(0),
-  job: z.object({ status: z.string(), documentsTotal: n, documentsDone: n, lastRunAt: s, lastError: s }).nullable().optional(),
+  job: z.object({
+    status: z.string(), documentsTotal: n, documentsDone: n, lastRunAt: s, lastError: s,
+    filingsIngestedAt: s.optional(),
+    xbrlSyncedAt: s.optional(), xbrlQuarters: n,
+    priceSyncedAt: s.optional(),
+    ownershipSyncedAt: s.optional(), ownershipQuarters: n,
+    candidatesSyncedAt: s.optional(), candidatesCount: n,
+    thesisProvisional: z.boolean().optional(),
+  }).nullable().optional(),
 }).passthrough();
 export const Market = z.object({
   status: s, latestReturnPct: n, baselineDate: s, latestObservationDate: s, historyGapDate: s, d5ExcessReturnPp: n,
   m1ReturnPct: n, m3ReturnPct: n, m6ReturnPct: n, m6ExcessReturnPp: n,
+  intradayRelease: z.boolean().optional(),
 }).passthrough();
 export const Valuation = z.object({ sharePrice: n, peRatio: n, marketCapCr: n, rocePct: n, asOf: s }).nullable().optional();
 export const Momentum = z.object({
   regime: z.string(),
   quartersCadence: z.string(),
-  quarterSeries: z.array(z.object({ periodEnd: z.string(), revenueYoYPct: n, patYoYPct: n, ebitdaMarginPct: n, sourceStatus: s })).default([]),
-  ownershipFlow: z.object({ quarters: z.number(), spanLabel: s, promoter1q: n, promoterSpan: n, fiiSpan: n, diiSpan: n, instSpan: n, fiiTurningUp: z.boolean().optional() }).nullable().optional(),
+  quarterSeries: z.array(z.object({ periodEnd: z.string(), revenueYoYPct: n, patYoYPct: n, patBasis: s, ebitdaMarginPct: n, sourceStatus: s })).default([]),
+  ownershipFlow: z.object({ quarters: z.number(), spanLabel: s, latestQuarterLabel: s, promoter1q: n, promoterSpan: n, fii1q: n, fiiSpan: n, diiSpan: n, instSpan: n, fiiTurningUp: z.boolean().optional(), skippedQuarter: z.boolean().optional(), stale: z.boolean().optional() }).nullable().optional(),
+  revisionSummary: z.object({ raises: z.number(), cuts: z.number(), mixed: z.boolean() }).nullable().optional(),
+  expectations: z.object({
+    deliveredRevYoYPct: n, deliveredPatYoYPct: n, patBasis: s, guidedGrowthSummary: s,
+    peRatio: n, rocePct: n, impliedGrowthPct: n, impliedGrowthStatus: s,
+    valuationFresh: z.boolean(), valuationAsOf: s, valuationAgeDays: n, hasValuationInputs: z.boolean().optional(),
+  }).nullable().optional(),
   proofPoints: z.array(z.string()).default([]),
   cautions: z.array(z.string()).default([]),
+}).nullable().optional();
+export const Milestones = z.object({
+  latestChanged: z.object({ stage: z.string(), summary: z.string(), date: s, sourceUrl: s, corroborations: z.number() }).nullable().optional(),
+  nextExpected: s,
+  provesNext: s,
+  stagesObserved: z.array(z.string()).default([]),
+  milestones: z.array(z.object({ stage: z.string(), summary: z.string(), date: s, sourceUrl: s, corroborations: z.number() })).default([]),
+  multiHorizonTargets: z.array(z.object({ horizon: z.string(), measure: z.string(), text: z.string(), sourceUrl: s })).default([]),
+}).nullable().optional();
+export const WeaknessCheck = z.object({
+  eligible: z.boolean(),
+  label: s,
+  context: s,
+  disqualifiers: z.array(z.string()).default([]),
 }).nullable().optional();
 export const PortfolioRow = z.object({
   ticker: z.string(), companyName: z.string(), category: s, stockId: s, nextResultsDate: s,
@@ -72,8 +101,11 @@ export const PortfolioRow = z.object({
   delivery: Delivery.nullable(),
   reviewedDeliverySummary: z.object({ ledgerStatus: z.string(), due: z.number(), met: z.number(), missed: z.number(),
     pending: z.number(), unresolved: z.number(), conflicts: z.number(), candidates: z.number() }).nullish(),
+  thesisProvisional: z.boolean().optional(),
   valuation: Valuation,
   momentum: Momentum,
+  milestones: Milestones,
+  weaknessCheck: WeaknessCheck,
   market: Market,
 });
 export type PortfolioRow = z.infer<typeof PortfolioRow>;
@@ -126,7 +158,14 @@ const SystemResponse = z.object({
   scanner: z.object({ lease: z.object({ updatedAt: s }).nullable() }),
   ai: z.object({ registryRefreshedAt: s, providers: z.record(z.array(z.string())), billingCooldowns: z.array(z.object({ provider: z.string(), until: z.string() })),
     quotaPause: z.object({ value: z.any(), updatedAt: s }).nullable() }),
-  guidanceBackfill: z.array(z.object({ ticker: z.string(), status: z.string(), documentsTotal: n, documentsDone: n, retrying: n, filingsIngestedAt: s, lastRunAt: s, lastError: s })),
+  guidanceBackfill: z.array(z.object({
+    ticker: z.string(), status: z.string(), documentsTotal: n, documentsDone: n, retrying: n, filingsIngestedAt: s, lastRunAt: s, lastError: s,
+    xbrlSyncedAt: s.optional(), xbrlQuarters: n,
+    priceSyncedAt: s.optional(),
+    ownershipSyncedAt: s.optional(), ownershipQuarters: n,
+    candidatesSyncedAt: s.optional(), candidatesCount: n,
+    thesisProvisional: z.boolean().optional(),
+  })),
 });
 export type SystemStatus = z.infer<typeof SystemResponse>;
 
