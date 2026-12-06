@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-06T05:28:49.580Z",
+ "generatedAt": "2026-12-06T09:20:05.775Z",
  "periods": [
   "2024-12-31",
   "2025-03-31",
@@ -373,7 +373,7 @@
     "2026-03-31": {
      "status": "AVAILABLE",
      "source": "TRANSCRIPT",
-     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_15042026165620_InvetorPresentation.pdf"
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/ELECON2_22042026141909_CallTranscript.pdf"
     },
     "2026-06-30": {
      "status": "AVAILABLE",
@@ -1111,7 +1111,7 @@
     "2026-06-30": {
      "status": "AVAILABLE",
      "source": "TRANSCRIPT",
-     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_11082026194918_IntimationTranscriptofEarningsCallQ1FY27.pdf"
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/POLICYBZR_25092026141226_TrancriptofAnalystCall25092026.pdf"
     },
     "2026-09-30": {
      "status": "AVAILABLE",
@@ -1195,7 +1195,7 @@
     "2026-09-30": {
      "status": "AVAILABLE",
      "source": "TRANSCRIPT",
-     "sourceUrl": "https://nsearchives.nseindia.com/corporate/QPOWER1234_07112026175149_IntimationTranscriptOfEarningsConferenceCall07112026Sign.pdf"
+     "sourceUrl": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/f0eb0f9e-d4b5-4738-8872-8a9b175d7aef.pdf"
     }
    }
   },
@@ -1271,7 +1271,7 @@
     "2026-06-30": {
      "status": "AVAILABLE",
      "source": "TRANSCRIPT",
-     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_13082026124510_Earning_Call_Transcript_covering.pdf"
+     "sourceUrl": "https://nsearchives.nseindia.com/corporate/SBCL_04082026215049_NSEBSEupload.pdf"
     },
     "2026-09-30": {
      "status": "AVAILABLE",
