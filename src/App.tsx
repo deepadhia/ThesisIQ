@@ -16,6 +16,7 @@ const AlertsPage = lazy(() => import("./pages/AlertsPage"));
 const SystemPage = lazy(() => import("./pages/SystemPage"));
 const UniversePage = lazy(() => import("./pages/UniversePage"));
 const CalendarPage = lazy(() => import("./pages/CalendarPage"));
+const GuidanceReviewPage = lazy(() => import("./pages/GuidanceReviewPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient({
@@ -44,6 +45,7 @@ const App = () => (
                 <Route path="/stocks" element={<UniversePage />} />
                 <Route path="/stocks/:ticker" element={<SharePage />} />
                 <Route path="/alerts" element={<AlertsPage />} />
+                <Route path="/review" element={<GuidanceReviewPage />} />
                 <Route path="/calendar" element={<CalendarPage />} />
                 <Route path="/system" element={<SystemPage />} />
                 <Route path="*" element={<NotFound />} />

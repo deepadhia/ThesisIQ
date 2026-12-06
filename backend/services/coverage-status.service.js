@@ -77,10 +77,10 @@ export function callQuarterStatus({ period, docs = [], unreadFilings = 0, dispos
   const read = docs.find(d => d.status === 'COMPLETE');
   if (read) return { status: 'AVAILABLE', source: isRecording(read.source_url) ? 'RECORDING' : 'TRANSCRIPT', sourceUrl: read.source_url };
   if (unreadFilings || docs.some(docStillOwed)) return { status: 'PENDING', reason: pendingReason(docs, unreadFilings) };
+  if (disposition?.status === 'NOT_AVAILABLE') return fromDisposition(disposition);
   const removed = docs.find(d => exhausted(d) && isRecording(d.source_url) && /\b(?:404|410)\b/.test(String(d.last_error || '')));
   if (removed) return { status: 'NOT_AVAILABLE', reason: 'the issuer removed the only recording (HTTP 404) and no transcript was filed',
     evidence: [removed.source_url], confirmed: false };
-  if (disposition?.status === 'NOT_AVAILABLE') return fromDisposition(disposition);
   const gaveUp = docs.filter(exhausted);
   if (gaveUp.length) return { status: 'NEEDS_REVIEW', reason: `reader gave up: ${gaveUp.map(why).join('; ')}` };
   return { status: 'NOT_AVAILABLE', reason: docs.length ? 'no transcript or recording in the stored exchange feed (only invitations or notices)'

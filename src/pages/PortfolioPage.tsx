@@ -9,11 +9,71 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const VERDICT_ORDER = ["FULFILLING_AND_PROMISING", "FULFILLING", "PARTLY_FULFILLING", "PROMISING_NOT_YET_PROVEN", "AT_RISK", "NO_TRACKABLE_GUIDANCE"];
+const MOMENTUM_ORDER = ["COMPOUNDING_STRONG", "INFLECTING_WATCH", "MIXED_OR_DIGESTING", "LAGGING_OR_DEVIATING"];
 const DELIVERY_ORDER = ["DELIVERS_ON_GUIDANCE", "ONE_GUIDE_JUDGED_MET", "MIXED_DELIVERY", "ONE_GUIDE_JUDGED_PARTIAL", "ONLY_MID_YEAR_GUIDES_JUDGED", "NO_FULL_YEAR_GUIDE_JUDGED_YET",
   "ONE_GUIDE_JUDGED_MISSED", "PROMISES_MORE_THAN_DELIVERS", "NO_NUMERIC_GUIDANCE_FOUND"];
-type SortKey = "guidance" | "delivery" | "market" | "ticker";
+type SortKey = "guidance" | "momentum" | "m6" | "delivery" | "market" | "ticker";
 
 const rank = (list: string[], v?: string | null) => { const i = list.indexOf(v || ""); return i < 0 ? list.length : i; };
+
+function shortQuarter(periodEnd: string) {
+  const m = /^(\d{4})-(\d{2})/.exec(periodEnd);
+  if (!m) return periodEnd;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  if (mo === 3) return `Q4 '${String(y).slice(2)}`;
+  if (mo === 6) return `Q1 '${String(y + 1).slice(2)}`;
+  if (mo === 9) return `Q2 '${String(y + 1).slice(2)}`;
+  if (mo === 12) return `Q3 '${String(y + 1).slice(2)}`;
+  return periodEnd.slice(0, 7);
+}
+
+function MomentumCell({ row }: { row: PortfolioRow }) {
+  const m = row.momentum;
+  const v = row.valuation;
+  if (!m) return <span className="text-xs text-muted-foreground">not computed</span>;
+  const series = m.quarterSeries.slice(-4);
+  return (
+    <div className="space-y-1 text-xs">
+      <div className="flex flex-wrap items-center gap-1">
+        <StatusPill status={m.regime} label={humanize(m.regime)} />
+        {m.quartersCadence && m.quartersCadence !== "INSUFFICIENT_HISTORY" && (
+          <StatusPill status={m.quartersCadence} label={humanize(m.quartersCadence)} className="text-[10px]" />
+        )}
+      </div>
+      {series.length > 0 && (
+        <div className="flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[11px]">
+          {series.map((q) => (
+            <span key={q.periodEnd} title={`${q.periodEnd}: Rev ${fmtPct(q.revenueYoYPct, 0)} / PAT ${fmtPct(q.patYoYPct, 0)}`}>
+              <span className="text-muted-foreground">{shortQuarter(q.periodEnd)} </span>
+              <span className={pctTone(q.revenueYoYPct)}>{fmtPct(q.revenueYoYPct, 0)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {m.proofPoints[0] && (
+        <div className="line-clamp-2 text-[11px] text-emerald-700 dark:text-emerald-300" title={m.proofPoints.join(" · ")}>
+          {m.proofPoints[0]}
+        </div>
+      )}
+      {!m.proofPoints[0] && m.cautions[0] && (
+        <div className="line-clamp-2 text-[11px] text-amber-700 dark:text-amber-300" title={m.cautions.join(" · ")}>
+          {m.cautions[0]}
+        </div>
+      )}
+      {m.proofPoints[0] && m.cautions[0] && (
+        <div className="line-clamp-1 text-[11px] text-muted-foreground" title={m.cautions.join(" · ")}>
+          Watch: {m.cautions[0]}
+        </div>
+      )}
+      {v && (v.peRatio !== null && v.peRatio !== undefined || v.rocePct !== null && v.rocePct !== undefined) && (
+        <div className="font-mono text-[11px] text-muted-foreground">
+          {[v.peRatio != null ? `P/E ${v.peRatio.toFixed(1)}x` : null, v.rocePct != null ? `ROCE ${v.rocePct.toFixed(0)}%` : null].filter(Boolean).join(" · ")}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function GuidanceCell({ row }: { row: PortfolioRow }) {
   const f = row.fulfilment;
@@ -71,21 +131,25 @@ export default function PortfolioPage() {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("all");
   const [verdict, setVerdict] = useState("all");
+  const [momentumFilter, setMomentumFilter] = useState("all");
   const [sort, setSort] = useState<SortKey>("guidance");
 
   const rows = useMemo(() => {
     const list = (data?.stocks ?? []).filter((r) =>
       (category === "all" || r.category === category) &&
       (verdict === "all" || r.fulfilment?.verdict === verdict) &&
+      (momentumFilter === "all" || r.momentum?.regime === momentumFilter) &&
       (!q || `${r.ticker} ${r.companyName}`.toLowerCase().includes(q.toLowerCase())));
     const by: Record<SortKey, (a: PortfolioRow, b: PortfolioRow) => number> = {
       guidance: (a, b) => rank(VERDICT_ORDER, a.fulfilment?.verdict) - rank(VERDICT_ORDER, b.fulfilment?.verdict),
+      momentum: (a, b) => rank(MOMENTUM_ORDER, a.momentum?.regime) - rank(MOMENTUM_ORDER, b.momentum?.regime) || (b.market.m6ReturnPct ?? -Infinity) - (a.market.m6ReturnPct ?? -Infinity),
+      m6: (a, b) => (b.market.m6ReturnPct ?? -Infinity) - (a.market.m6ReturnPct ?? -Infinity),
       delivery: (a, b) => reviewedDeliveryRate(b) - reviewedDeliveryRate(a) || rank(DELIVERY_ORDER, a.delivery?.label) - rank(DELIVERY_ORDER, b.delivery?.label),
       market: (a, b) => (b.market.latestReturnPct ?? -Infinity) - (a.market.latestReturnPct ?? -Infinity),
       ticker: (a, b) => a.ticker.localeCompare(b.ticker),
     };
     return [...list].sort((a, b) => by[sort](a, b) || a.ticker.localeCompare(b.ticker));
-  }, [data, q, category, verdict, sort]);
+  }, [data, q, category, verdict, momentumFilter, sort]);
 
   return (
     <div>
@@ -108,10 +172,19 @@ export default function PortfolioPage() {
             {VERDICT_ORDER.map((v) => <SelectItem key={v} value={v}>{humanize(v)}</SelectItem>)}
           </SelectContent>
         </Select>
+        <Select value={momentumFilter} onValueChange={setMomentumFilter}>
+          <SelectTrigger className="h-8 w-52" aria-label="Momentum regime"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Any momentum regime</SelectItem>
+            {MOMENTUM_ORDER.map((m) => <SelectItem key={m} value={m}>{humanize(m)}</SelectItem>)}
+          </SelectContent>
+        </Select>
         <Select value={sort} onValueChange={(v) => setSort(v as SortKey)}>
           <SelectTrigger className="h-8 w-48" aria-label="Sort"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="guidance">Sort: guidance verdict</SelectItem>
+            <SelectItem value="momentum">Sort: business momentum</SelectItem>
+            <SelectItem value="m6">Sort: 6M return</SelectItem>
             <SelectItem value="delivery">Sort: track record</SelectItem>
             <SelectItem value="market">Sort: market since result</SelectItem>
             <SelectItem value="ticker">Sort: ticker</SelectItem>
@@ -126,10 +199,11 @@ export default function PortfolioPage() {
               <TableRow>
                 <TableHead className="min-w-[150px]">Share</TableHead>
                 <TableHead className="min-w-[170px]">Latest result</TableHead>
+                <TableHead className="min-w-[230px]">Momentum &amp; 5–6M proof</TableHead>
                 <TableHead className="min-w-[150px]">Thesis</TableHead>
                 <TableHead className="min-w-[220px]">Guidance this year</TableHead>
                 <TableHead className="min-w-[200px]">Management track record</TableHead>
-                <TableHead className="min-w-[110px] text-right">Since result</TableHead>
+                <TableHead className="min-w-[130px] text-right">6M / Since Q2</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -151,6 +225,7 @@ export default function PortfolioPage() {
                       </div>
                     ) : <span className="text-xs text-muted-foreground">no source-matched consolidated result</span>}
                   </TableCell>
+                  <TableCell><MomentumCell row={r} /></TableCell>
                   <TableCell>
                     <StatusPill status={r.thesisStatus} />
                     {r.resultScore.sourceMatched !== null && r.resultScore.sourceMatched !== undefined && (
@@ -160,7 +235,16 @@ export default function PortfolioPage() {
                   <TableCell><GuidanceCell row={r} /></TableCell>
                   <TableCell><DeliveryCell row={r} /></TableCell>
                   <TableCell className="text-right">
-                    <div className={`font-mono text-sm ${pctTone(r.market.latestReturnPct)}`}>{fmtPct(r.market.latestReturnPct)}</div>
+                    <div className={`font-mono text-sm font-semibold ${pctTone(r.market.m6ReturnPct ?? r.market.latestReturnPct)}`}>
+                      {r.market.m6ReturnPct != null ? `${fmtPct(r.market.m6ReturnPct)} 6M` : fmtPct(r.market.latestReturnPct)}
+                    </div>
+                    {r.market.m6ExcessReturnPp != null && (
+                      <div className="text-[11px] text-muted-foreground">6M vs idx {fmtPct(r.market.m6ExcessReturnPp)}</div>
+                    )}
+                    <div className="font-mono text-[11px] text-muted-foreground">
+                      {[r.market.m1ReturnPct != null ? `1M ${fmtPct(r.market.m1ReturnPct)}` : null,
+                        r.market.latestReturnPct != null ? `Q2 ${fmtPct(r.market.latestReturnPct)}` : null].filter(Boolean).join(" · ")}
+                    </div>
                     {r.market.historyGapDate && <div className="text-xs text-muted-foreground">Missing {fmtDate(r.market.historyGapDate)} close</div>}
                     {r.market.d5ExcessReturnPp !== null && r.market.d5ExcessReturnPp !== undefined && (
                       <div className="text-[11px] text-muted-foreground">D5 vs index {fmtPct(r.market.d5ExcessReturnPp)}</div>

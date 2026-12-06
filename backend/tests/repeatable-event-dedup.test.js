@@ -27,4 +27,33 @@ describe('repeatable contract alerts', () => {
       })).toBe(false);
     } finally { query.mockRestore(); }
   });
+
+  it('catches a delayed cross-exchange Press Release duplicate (>48h after alert) using the shared filing_date window', async () => {
+    const query = vi.spyOn(pool, 'query').mockImplementation(async (sql, params) => {
+      const q = String(sql);
+      // Only match when query anchors on filing_date window, not NOW() alone
+      const usesFilingWindow = q.includes('filing_date') && Array.isArray(params) && params.includes('2026-12-03T10:49:50Z');
+      if (usesFilingWindow && q.includes('sent_to_telegram = true')) {
+        return {
+          rows: [{
+            id: 'earlier-bse-mou',
+            title: 'Announcement under Regulation 30 (LODR)-Press Release / Media Release',
+            summary: 'Company signed a ₹500 Cr MoU with the Gujarat Government for cryogenic manufacturing.',
+            filing_category: 'GENERAL'
+          }]
+        };
+      }
+      return { rows: [] };
+    });
+    try {
+      expect(await isEventAlertRecentlySent({
+        ticker: 'EXAMPLE',
+        title: 'Press Release',
+        summary: 'Company signed a ₹500 Cr MoU with the Gujarat Government to expand cryogenic capacity.',
+        attachment_url: 'https://nsearchives.nseindia.com/corporate/EXAMPLE_03122026_PR.pdf',
+        filing_category: 'GENERAL',
+        filing_date: '2026-12-03T10:49:50Z'
+      })).toBe(true);
+    } finally { query.mockRestore(); }
+  });
 });

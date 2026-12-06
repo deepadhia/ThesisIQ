@@ -104,6 +104,9 @@ describe('call quarter status', () => {
   it('a reviewed disposition explains a quarter without calls, and is marked confirmed only once someone confirmed it', () => {
     const disposition = { status: 'NOT_AVAILABLE', reason: 'The company holds no quarterly earnings calls', confirmedBy: 'owner', evidence: [] };
     expect(callQuarterStatus({ period, docs: [], disposition })).toMatchObject({ status: 'NOT_AVAILABLE', confirmed: true, reason: disposition.reason });
+    const removed = call({ status: 'INCOMPLETE', attempts: 5, source_url: 'https://issuer.example/q1.mp3',
+      last_error: 'recording transcription: Failed to download audio stream: 404 Not Found' });
+    expect(callQuarterStatus({ period, docs: [removed], disposition })).toMatchObject({ status: 'NOT_AVAILABLE', confirmed: true });
   });
 });
 

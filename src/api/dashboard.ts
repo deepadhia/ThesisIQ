@@ -48,7 +48,19 @@ export const Delivery = z.object({
   statementsRead: z.number().default(0),
   job: z.object({ status: z.string(), documentsTotal: n, documentsDone: n, lastRunAt: s, lastError: s }).nullable().optional(),
 }).passthrough();
-export const Market = z.object({ status: s, latestReturnPct: n, baselineDate: s, latestObservationDate: s, historyGapDate: s, d5ExcessReturnPp: n }).passthrough();
+export const Market = z.object({
+  status: s, latestReturnPct: n, baselineDate: s, latestObservationDate: s, historyGapDate: s, d5ExcessReturnPp: n,
+  m1ReturnPct: n, m3ReturnPct: n, m6ReturnPct: n, m6ExcessReturnPp: n,
+}).passthrough();
+export const Valuation = z.object({ sharePrice: n, peRatio: n, marketCapCr: n, rocePct: n, asOf: s }).nullable().optional();
+export const Momentum = z.object({
+  regime: z.string(),
+  quartersCadence: z.string(),
+  quarterSeries: z.array(z.object({ periodEnd: z.string(), revenueYoYPct: n, patYoYPct: n, ebitdaMarginPct: n, sourceStatus: s })).default([]),
+  ownershipFlow: z.object({ quarters: z.number(), spanLabel: s, promoter1q: n, promoterSpan: n, fiiSpan: n, diiSpan: n, instSpan: n, fiiTurningUp: z.boolean().optional() }).nullable().optional(),
+  proofPoints: z.array(z.string()).default([]),
+  cautions: z.array(z.string()).default([]),
+}).nullable().optional();
 export const PortfolioRow = z.object({
   ticker: z.string(), companyName: z.string(), category: s, stockId: s, nextResultsDate: s,
   attention: z.string(), thesisStatus: z.string(), thesisStatusQuarter: s, currentness: s,
@@ -60,6 +72,8 @@ export const PortfolioRow = z.object({
   delivery: Delivery.nullable(),
   reviewedDeliverySummary: z.object({ ledgerStatus: z.string(), due: z.number(), met: z.number(), missed: z.number(),
     pending: z.number(), unresolved: z.number(), conflicts: z.number(), candidates: z.number() }).nullish(),
+  valuation: Valuation,
+  momentum: Momentum,
   market: Market,
 });
 export type PortfolioRow = z.infer<typeof PortfolioRow>;
@@ -182,5 +196,40 @@ export function useUpdateStock() {
       return body;
     },
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ["dashboard"] }); },
+  });
+}
+
+export const ReviewCandidate = z.object({
+  id: z.string(), ticker: z.string(), reviewStatus: z.string(), metricKey: z.string(),
+  businessScope: s, accountingScope: s, targetPeriod: z.string(), targetPeriodEnd: s,
+  unit: z.string(), targetLow: n, targetHigh: n, comparison: s, modality: z.string(),
+  speakerRole: s, sourceQuote: z.string(), sourceUrl: s, filingDate: s,
+  claimIdentitySha256: z.string(), reviewedBy: s, reviewedAt: s,
+});
+export type ReviewCandidate = z.infer<typeof ReviewCandidate>;
+
+export function useReviewQueue(ticker?: string) {
+  const query = ticker && ticker !== "ALL" ? `?ticker=${encodeURIComponent(ticker)}` : "";
+  return useQuery({
+    queryKey: ["dashboard", "guidance-review-queue", ticker || "ALL"] as const,
+    queryFn: () => getJson(`/api/dashboard/guidance/review-queue${query}`, z.object({ candidates: z.array(ReviewCandidate) })),
+    staleTime: 15_000,
+  });
+}
+
+export function useSubmitGuidanceReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (decisions: Array<{ kind: "CLAIM" | "EVALUATION"; id: string; decision: "REVIEWED" | "REJECTED"; expectedHash: string }>) => {
+      const res = await apiFetch("/api/dashboard/guidance/review", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisions }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new ApiError(body.error || `Review failed (${res.status})`, res.status);
+      return body as { reviewed: number };
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
   });
 }

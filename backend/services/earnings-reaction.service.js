@@ -74,11 +74,47 @@ export function analyseEarningsReaction({ publishedAt, bars, benchmarkBars = [],
     && volumeHistory.every(b => Math.abs(b.adjustedClose / b.close - first.adjustedClose / first.close) < 0.0001);
   const sortedVolume = comparableVolume ? volumeHistory.map(b => b.volume).sort((a, b) => a - b) : [];
   const medianVolume = comparableVolume ? (sortedVolume[9] + sortedVolume[10]) / 2 : null;
+  const endBar = series.at(-1);
+  const horizonReturns = (() => {
+    if (!endBar) return {};
+    const endTime = Date.parse(`${endBar.date}T00:00:00Z`);
+    const firstTime = Date.parse(`${series[0].date}T00:00:00Z`);
+    const endBm = benchmarkMap.get(endBar.date);
+    const horizons = [['M1', 30], ['M3', 90], ['M6', 180]];
+    const out = {};
+    for (const [label, days] of horizons) {
+      if ((endTime - firstTime) / 86400000 < Math.round(days * 0.78)) {
+        out[label] = { status: 'UNAVAILABLE' };
+        continue;
+      }
+      const target = endTime - days * 86400000;
+      const startBar = series.reduce((best, b) =>
+        Math.abs(Date.parse(`${b.date}T00:00:00Z`) - target) < Math.abs(Date.parse(`${best.date}T00:00:00Z`) - target) ? b : best, series[0]);
+      const spanDays = (endTime - Date.parse(`${startBar.date}T00:00:00Z`)) / 86400000;
+      if (spanDays < Math.round(days * 0.78) || Math.abs(spanDays - days) > 14) {
+        out[label] = { status: 'UNAVAILABLE' };
+        continue;
+      }
+      const returnPct = pct(endBar.adjustedClose, startBar.adjustedClose);
+      const startBm = benchmarkMap.get(startBar.date);
+      const benchmarkReturnPct = endBm && startBm ? pct(endBm.adjustedClose, startBm.adjustedClose) : null;
+      out[label] = {
+        status: 'OBSERVED',
+        startDate: startBar.date,
+        endDate: endBar.date,
+        returnPct,
+        benchmarkReturnPct,
+        excessReturnPp: benchmarkReturnPct === null ? null : returnPct - benchmarkReturnPct
+      };
+    }
+    return out;
+  })();
   return {
     version: 1, status: post.length ? 'OBSERVED' : 'PENDING', publishedAt: event.toISOString(), asOf: now.toISOString(),
     historyGapDate,
     baseline: { date: baseline.date, close: baseline.close, adjustedClose: baseline.adjustedClose }, sessionsObserved: post.length,
     windows: Object.fromEntries([1, 3, 5].map(n => [`D${n}`, post[n - 1] ? measure(post[n - 1]) : { status: 'PENDING', sessionsRequired: n }])),
+    horizonReturns,
     latest: latest ? measure(latest) : null,
     latestSession: latest && previous ? { date: latest.date, returnPct: pct(latest.adjustedClose, previous.adjustedClose) } : null,
     firstGapPct: first && positive(first.open) ? pct(first.open * first.adjustedClose / first.close, baseline.adjustedClose) : null,
@@ -129,7 +165,7 @@ export function createReactionHistoryClient({ fetcher = (...args) => fetch(...ar
     if (active >= concurrency) throw new Error('Market history provider busy; deferred');
     active++;
     const task = (async () => {
-      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=3mo&events=div%2Csplits`;
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1y&events=div%2Csplits`;
       const controller = new AbortController();
       let timer;
       const deadline = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error('Market history deadline exceeded')); }, timeoutMs); });

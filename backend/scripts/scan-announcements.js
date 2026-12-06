@@ -488,12 +488,27 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
           console.warn(`[OVERRIDE] results outcome queued for the deep-dive although classified ${filingCategory}${aiResult.is_earnings_release ? "" : " / not earnings"}: ${ticker} - ${title}`);
           deepDiveStatus = "pending_stage1";
         }
+        let pressDupSuppressed = false;
         if (deepDiveStatus === "not_required" && shouldQueueMaterialPressRelease({
           title, text: announcementText, priority: aiResult.priority, impact: aiResult.impact,
           hasSubstantiveBusinessInsights: aiResult.has_substantive_business_insights
         })) {
-          console.log(`[QUEUE PRESS] Material release queued for source-grounded thesis and guidance analysis: ${ticker} - ${title}`);
-          deepDiveStatus = "pending_stage1";
+          pressDupSuppressed = !forceReevaluate && await isEventAlertRecentlySent({
+            ticker,
+            title,
+            summary: aiResult.summary,
+            concall_type: concallType,
+            is_earnings_release: aiResult.is_earnings_release,
+            attachment_url: docUrl,
+            filing_category: filingCategory,
+            filing_date: timestamp
+          });
+          if (pressDupSuppressed) {
+            console.log(`[SKIP PRESS DUP] Material release already alerted for ${ticker}: ${title}`);
+          } else {
+            console.log(`[QUEUE PRESS] Material release queued for source-grounded thesis and guidance analysis: ${ticker} - ${title}`);
+            deepDiveStatus = "pending_stage1";
+          }
         }
         if (deepDiveStatus === "not_required" && shouldQueueUnreadableMaterialFiling({
           title, text: announcementText, filingCategory, attachmentUrl: docUrl
@@ -691,8 +706,8 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
         );
 
         // 7a. Event-level Deduplication Guard (Check if alert sent recently for same ticker & event identity)
-        let isDuplicateEvent = false;
-        if (shouldHaveAlerted && !forceReevaluate) {
+        let isDuplicateEvent = pressDupSuppressed;
+        if (shouldHaveAlerted && !isDuplicateEvent && !forceReevaluate) {
           // A rescheduled call must go out even though the original invitation was alerted
           isDuplicateEvent = !(isConcallScheduleAlert && aiResult.is_rescheduled) && await isEventAlertRecentlySent({
             ticker,
@@ -702,7 +717,7 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
             is_earnings_release: aiResult.is_earnings_release,
             attachment_url: docUrl,
             filing_category: filingCategory,
-            raw_text: announcementText
+            filing_date: timestamp
           });
           if (isDuplicateEvent) {
             console.log(`[SKIP DUP] Event alert already sent for ${ticker} ("${title}"). Skipping duplicate Telegram alert.`);

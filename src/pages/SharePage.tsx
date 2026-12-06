@@ -32,8 +32,127 @@ function ThesisEditor({ share }: { share: ShareDetail }) {
 }
 
 function SummaryTab({ share }: { share: ShareDetail }) {
+  const m = share.momentum;
+  const v = share.valuation;
   return (
     <>
+      {m && (
+        <Section
+          title="Business momentum & 5–6M attribution"
+          right={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusPill status={m.regime} />
+              {m.quartersCadence && m.quartersCadence !== "INSUFFICIENT_HISTORY" && (
+                <StatusPill status={m.quartersCadence} />
+              )}
+            </div>
+          }
+        >
+          <div className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded border p-2">
+                <div className="text-[11px] text-muted-foreground">6M return (vs Nifty 500)</div>
+                <div className={`font-mono text-sm font-semibold ${pctTone(share.market.m6ReturnPct)}`}>
+                  {fmtPct(share.market.m6ReturnPct)}
+                  {share.market.m6ExcessReturnPp != null && (
+                    <span className="ml-1.5 text-xs font-normal text-muted-foreground">({fmtPct(share.market.m6ExcessReturnPp)})</span>
+                  )}
+                </div>
+              </div>
+              <div className="rounded border p-2">
+                <div className="text-[11px] text-muted-foreground">3M / 1M / Since Q2</div>
+                <div className="font-mono text-xs">
+                  <span className={pctTone(share.market.m3ReturnPct)}>{fmtPct(share.market.m3ReturnPct)}</span>
+                  {" · "}
+                  <span className={pctTone(share.market.m1ReturnPct)}>{fmtPct(share.market.m1ReturnPct)}</span>
+                  {" · "}
+                  <span className={pctTone(share.market.latestReturnPct)}>{fmtPct(share.market.latestReturnPct)}</span>
+                </div>
+              </div>
+              <div className="rounded border p-2">
+                <div className="text-[11px] text-muted-foreground">Valuation & ROCE</div>
+                <div className="font-mono text-xs">
+                  {v
+                    ? [
+                        v.sharePrice != null ? `₹${v.sharePrice.toLocaleString("en-IN", { maximumFractionDigits: 1 })}` : null,
+                        v.peRatio != null ? `P/E ${v.peRatio.toFixed(1)}x` : null,
+                        v.rocePct != null ? `ROCE ${v.rocePct.toFixed(1)}%` : null,
+                        v.marketCapCr != null ? `MCap ${fmtCr(v.marketCapCr)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"
+                    : "—"}
+                </div>
+              </div>
+              <div className="rounded border p-2">
+                <div className="text-[11px] text-muted-foreground">Ownership flow {m.ownershipFlow?.spanLabel ? `(${m.ownershipFlow.spanLabel})` : ""}</div>
+                <div className="font-mono text-xs">
+                  {m.ownershipFlow
+                    ? [
+                        m.ownershipFlow.instSpan != null ? `Inst ${fmtPct(m.ownershipFlow.instSpan, 2).replace("%", "pp")}` : null,
+                        m.ownershipFlow.fiiSpan != null ? `FII ${fmtPct(m.ownershipFlow.fiiSpan, 2).replace("%", "pp")}` : null,
+                        m.ownershipFlow.diiSpan != null ? `DII ${fmtPct(m.ownershipFlow.diiSpan, 2).replace("%", "pp")}` : null,
+                        m.ownershipFlow.promoter1q != null ? `Prom 1Q ${fmtPct(m.ownershipFlow.promoter1q, 2).replace("%", "pp")}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "Flat / unavailable"
+                    : "Unavailable"}
+                </div>
+              </div>
+            </div>
+
+            {m.quarterSeries.length > 0 && (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Quarter end</TableHead>
+                      <TableHead className="text-right">Rev YoY</TableHead>
+                      <TableHead className="text-right">PAT YoY</TableHead>
+                      <TableHead className="text-right">EBITDA margin</TableHead>
+                      <TableHead>Evidence</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {m.quarterSeries.map((q) => (
+                      <TableRow key={q.periodEnd}>
+                        <TableCell className="font-mono text-xs">{fmtDate(q.periodEnd)}</TableCell>
+                        <TableCell className={`text-right font-mono text-xs ${pctTone(q.revenueYoYPct)}`}>{fmtPct(q.revenueYoYPct)}</TableCell>
+                        <TableCell className={`text-right font-mono text-xs ${pctTone(q.patYoYPct)}`}>{fmtPct(q.patYoYPct)}</TableCell>
+                        <TableCell className="text-right font-mono text-xs">{q.ebitdaMarginPct != null ? `${q.ebitdaMarginPct.toFixed(1)}%` : "—"}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{humanize(q.sourceStatus)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <h4 className="mb-1 text-xs font-semibold uppercase text-emerald-700 dark:text-emerald-400">Why thesis / price is working</h4>
+                {m.proofPoints.length ? (
+                  <ul className="list-disc space-y-1 pl-4 text-xs">
+                    {m.proofPoints.map((pt, i) => <li key={i}>{pt}</li>)}
+                  </ul>
+                ) : (
+                  <span className="text-xs text-muted-foreground">No strong positive drivers triggered yet.</span>
+                )}
+              </div>
+              <div>
+                <h4 className="mb-1 text-xs font-semibold uppercase text-amber-700 dark:text-amber-400">Friction / risks to watch</h4>
+                {m.cautions.length ? (
+                  <ul className="list-disc space-y-1 pl-4 text-xs">
+                    {m.cautions.map((c, i) => <li key={i}>{c}</li>)}
+                  </ul>
+                ) : (
+                  <span className="text-xs text-muted-foreground">No immediate friction flags.</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </Section>
+      )}
       {share.result && (
         <Section title={`Consolidated result · ${fmtDate(share.result.periodEnd)}`} right={<SourceLink url={share.result.url} label="filing" />}>
           <dl className="space-y-1">
@@ -318,7 +437,9 @@ function OwnershipTab({ share }: { share: ShareDetail }) {
                 {[h.promoters, h.fiis, h.diis, h.public_holding].map((v, i) => <TableCell key={i} className="text-right font-mono text-xs">{v?.toFixed(2)}%</TableCell>)}</TableRow>
             ))}</TableBody>
           </Table>
-          <p className="mt-2 text-[11px] text-muted-foreground">Source: {humanize(o.sourceStatus)} (secondary import, hashed). <SourceLink url={o.history[0]?.sourceUrl} /></p>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Source: {humanize(o.sourceStatus)} ({o.sourceStatus === "OFFICIAL_EXCHANGE_REG31" ? "NSE/BSE Reg 31 XBRL, hashed" : "secondary import, hashed"}). <SourceLink url={o.history[0]?.sourceUrl} />
+          </p>
         </>
       )}
     </Section>
@@ -339,10 +460,14 @@ export default function SharePage() {
           <h1 className="font-mono text-xl font-semibold">{share.ticker}</h1>
           <p className="text-sm text-muted-foreground">{share.companyName} · {share.category}{share.codes.nse ? ` · NSE ${share.codes.nse}` : ""}{share.codes.bse ? ` · BSE ${share.codes.bse}` : ""}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusPill status={share.thesisStatus} />
+          {share.momentum && <StatusPill status={share.momentum.regime} />}
           {share.fulfilment && <StatusPill status={share.fulfilment.verdict} />}
           {share.delivery && <StatusPill status={share.delivery.label} />}
+          {share.market.m6ReturnPct != null && (
+            <span className={`font-mono text-sm font-semibold ${pctTone(share.market.m6ReturnPct)}`}>{fmtPct(share.market.m6ReturnPct)} 6M</span>
+          )}
           <span className={`font-mono text-sm ${pctTone(share.market.latestReturnPct)}`}>{fmtPct(share.market.latestReturnPct)} since result</span>
           {share.market.baselineDate && share.market.latestObservationDate && <span className="text-xs text-muted-foreground">{fmtDate(share.market.baselineDate)} close → {fmtDate(share.market.latestObservationDate)} close</span>}
           {share.market.historyGapDate && <span className="text-xs text-muted-foreground">Price history missing for {fmtDate(share.market.historyGapDate)}</span>}

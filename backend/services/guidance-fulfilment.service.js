@@ -18,6 +18,7 @@
  */
 import { computeGuidancePacing, paceStructuredGuide, pacingSeverity } from './guidance-pacing.service.js';
 import { QUOTE_MUST_SAY, claimMetricKind, normaliseClaimUnit as normaliseUnit, parseRelativeRevision, statedRevenueBasis } from './guidance-measure-basis.service.js';
+import { latestConsolidatedRevisions } from './xbrl/integratedStatementReplay.js';
 
 /** Outlook thresholds (percent growth guided for the company as a whole). One documented, generic config. */
 export const OUTLOOK = { strongGrowthPct: 20, growthPct: 12, lookbackDays: 200 };
@@ -462,12 +463,57 @@ export function buildGuidanceFulfilment({ ticker, companyName = null, fin = null
 const VERDICT_RANK = Object.fromEntries(VERDICT_ORDER.map((v, i) => [v, i]));
 export const sortByVerdict = rows => [...rows].sort((a, b) => (VERDICT_RANK[a.verdict] - VERDICT_RANK[b.verdict]) || String(a.ticker).localeCompare(String(b.ticker)));
 
+/** Build a consolidated 6M/9M fin statement from integrated_result_evidence XBRL when PDFs omit cumulative columns. */
+export function xbrlRecordsToYtdFin(records = [], { asOf = Date.now() } = {}) {
+  const cutoff = typeof asOf === 'number' ? asOf : Date.parse(asOf);
+  const revisions = latestConsolidatedRevisions(records, cutoff);
+  const ytdMonthsOf = (ytd, periodEnd) => {
+    const start = String(ytd?.start || '');
+    const end = String(ytd?.end || periodEnd || '').slice(0, 10);
+    const y = Number(end.slice(0, 4));
+    if (end.endsWith('-09-30') && start === `${y}-04-01`) return 6;
+    if (end.endsWith('-12-31') && start === `${y}-04-01`) return 9;
+    return null;
+  };
+  const valid = [...revisions.entries()]
+    .filter(([, entry]) => !entry.conflict && Number.isFinite(entry.record?.statement?.ytd?.revenueCr) && entry.record.statement.ytd.revenueCr > 0)
+    .map(([periodEnd, entry]) => ({ periodEnd, record: entry.record, ytdMonths: ytdMonthsOf(entry.record.statement.ytd, periodEnd) }))
+    .filter((row) => row.ytdMonths)
+    .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd));
+  const cur = valid[0];
+  if (!cur) return null;
+  const year = Number(cur.periodEnd.slice(0, 4));
+  const priorYtdRec = revisions.get(`${year - 1}-${cur.periodEnd.slice(5)}`)?.conflict ? null : revisions.get(`${year - 1}-${cur.periodEnd.slice(5)}`)?.record;
+  const priorFyRec = revisions.get(`${year}-03-31`)?.conflict ? null : revisions.get(`${year}-03-31`)?.record;
+  const ytd = cur.record.statement.ytd;
+  const pYtd = priorYtdRec?.statement?.ytd || null;
+  const pFy = priorFyRec?.statement?.ytd || null;
+  const rev = Number(ytd.revenueCr);
+  const revPrior = Number.isFinite(pYtd?.revenueCr) ? Number(pYtd.revenueCr) : null;
+  const fyPriorRev = Number.isFinite(pFy?.revenueCr) ? Number(pFy.revenueCr) : null;
+  // Use one consistent PAT basis (owners' if reconciled across periods, else group); never mix bases.
+  const patBasis = Number.isFinite(ytd.ownersPatCr) ? 'ownersPatCr' : Number.isFinite(ytd.groupPatCr) ? 'groupPatCr' : null;
+  const ytdPat = patBasis && Number.isFinite(ytd[patBasis]) ? Number(ytd[patBasis]) : null;
+  const ytdPatPrior = patBasis && Number.isFinite(pYtd?.[patBasis]) ? Number(pYtd[patBasis]) : null;
+  const fyPriorPat = patBasis && Number.isFinite(pFy?.[patBasis]) ? Number(pFy[patBasis]) : null;
+  const pctDiff = (a, b) => (a != null && b > 0 ? Number(((a - b) / b * 100).toFixed(2)) : null);
+  return {
+    fin: {
+      quarterEnded: cur.periodEnd, ytdMonths: cur.ytdMonths, statementScope: 'CONSOLIDATED', isVerified: true,
+      ytdRevenue: rev, ytdRevenuePrior: revPrior, fyPriorRevenue: fyPriorRev, ytdRevenueYoYGrowthPct: pctDiff(rev, revPrior),
+      ytdPat, ytdPatPrior, fyPriorPat, ytdPatYoYGrowthPct: pctDiff(ytdPat, ytdPatPrior)
+    },
+    finFiling: { id: null, url: cur.record.statement.ixbrlUrl || cur.record.statement.xbrlUrl || null, filingDate: cur.record.published_at || null }
+  };
+}
+
 /** Read-only inputs for every tracked share. */
 export async function loadGuidanceFulfilmentInputs(pool, { asOf = new Date().toISOString() } = {}) {
   const { rows: stocks } = await pool.query("SELECT id,ticker,company_name FROM stocks WHERE category IN ('Core','Watchlist') ORDER BY ticker");
   const tickers = stocks.map(s => s.ticker);
   if (!tickers.length) return { stocks, asOf, byTicker: {} };
   const since = new Date(Date.parse(asOf) - (OUTLOOK.lookbackDays + 30) * dayMs).toISOString();
+  const xbrlSince = new Date(Date.parse(asOf) - 730 * dayMs).toISOString().slice(0, 10);
   const [{ rows: finRows }, { rows: filingRows }, { rows: tables }] = await Promise.all([
     pool.query(`SELECT id,ticker,filing_date,attachment_url,event_analysis->'institutional_verdict'->'verified_financials' AS fin
       FROM corporate_announcements WHERE ticker=ANY($1::text[]) AND filing_date >= $2
@@ -482,18 +528,33 @@ export async function loadGuidanceFulfilmentInputs(pool, { asOf = new Date().toI
         AND COALESCE(event_analysis->>'foreign_filing','false')<>'true'
         AND (jsonb_array_length(COALESCE(event_analysis->'institutional_verdict'->'concall_highlights'->'annual_guidance','[]'::jsonb))>0
           OR jsonb_array_length(COALESCE(event_analysis->'institutional_verdict'->'concall_highlights'->'guidance_changes','[]'::jsonb))>0)`, [tickers, since]),
-    pool.query("SELECT to_regclass('public.management_guidance_claims') AS claims, to_regclass('public.guidance_pacing_history') AS pacing")
+    pool.query("SELECT to_regclass('public.management_guidance_claims') AS claims, to_regclass('public.guidance_pacing_history') AS pacing, to_regclass('public.integrated_result_evidence') AS xbrl")
   ]);
   const claims = tables[0]?.claims ? (await pool.query(`SELECT c.* FROM management_guidance_claims c
       JOIN corporate_announcements a ON a.id=c.source_announcement_id AND a.ticker=c.ticker WHERE c.ticker=ANY($1::text[])`, [tickers])).rows : [];
   const pacing = tables[0]?.pacing ? (await pool.query('SELECT * FROM guidance_pacing_history WHERE ticker=ANY($1::text[])', [tickers])).rows : [];
+  const xbrlRows = tables[0]?.xbrl ? (await pool.query(`SELECT stock_id, period_end::text AS period_end, published_at, first_verified_at, content_sha256, statement
+      FROM integrated_result_evidence WHERE stock_id=ANY($1::uuid[]) AND period_end >= $2`, [stocks.map(s => s.id), xbrlSince])).rows : [];
   const byTicker = {};
   for (const s of stocks) byTicker[s.ticker] = { companyName: s.company_name || null, fin: null, finFiling: null, filings: [], claims: [], legacyPacing: [] };
   // latest statement period first; within one period the consolidated statement is preferred
-  const rank = row => `${String(row.fin?.fyEnded || row.fin?.quarterEnded || '').slice(0, 10)}|${row.fin?.statementScope === 'CONSOLIDATED' ? 1 : 0}`;
-  for (const row of [...finRows].sort((a, b) => rank(b).localeCompare(rank(a)))) {
+  const rank = fin => `${String(fin?.fyEnded || fin?.quarterEnded || '').slice(0, 10)}|${fin?.statementScope === 'CONSOLIDATED' ? 1 : 0}`;
+  for (const row of [...finRows].sort((a, b) => rank(b.fin).localeCompare(rank(a.fin)))) {
     const slot = byTicker[row.ticker];
     if (slot && !slot.fin && row.fin) { slot.fin = row.fin; slot.finFiling = { id: row.id, url: row.attachment_url, filingDate: row.filing_date }; }
+  }
+  const xbrlByStock = new Map();
+  for (const row of xbrlRows) {
+    if (!xbrlByStock.has(row.stock_id)) xbrlByStock.set(row.stock_id, []);
+    xbrlByStock.get(row.stock_id).push(row);
+  }
+  for (const s of stocks) {
+    const slot = byTicker[s.ticker];
+    const xbrl = xbrlRecordsToYtdFin(xbrlByStock.get(s.id) || [], { asOf });
+    if (xbrl && (!slot.fin || ((!slot.fin.ytdMonths || slot.fin.statementScope !== 'CONSOLIDATED') && xbrl.fin.quarterEnded >= String(slot.fin.quarterEnded || '')))) {
+      slot.fin = xbrl.fin;
+      slot.finFiling = xbrl.finFiling;
+    }
   }
   for (const row of filingRows) byTicker[row.ticker]?.filings.push({ id: row.id, filingDate: new Date(row.filing_date).toISOString(), url: row.attachment_url,
     kind: row.kind, annualGuidance: asList(row.annual_guidance), guidanceChanges: asList(row.guidance_changes) });

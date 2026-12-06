@@ -3,7 +3,7 @@
  * cache. Synthetic data only; no database access.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { alertState, getBoard, listStatements, portfolioRows, resetBoardCache, shareDetail, BOARD_TTL_MS } from '../services/dashboard.service.js';
+import { alertState, getBoard, listReviewCandidates, listStatements, portfolioRows, resetBoardCache, shareDetail, BOARD_TTL_MS } from '../services/dashboard.service.js';
 import { validatePatch } from '../routes/dashboard.routes.js';
 import { listIssuerTranscripts, saveIssuerTranscript } from '../services/issuer-history-evidence.service.js';
 
@@ -71,6 +71,44 @@ describe('dashboard read model', () => {
       delivery: { label: 'ONE_GUIDE_JUDGED_MET', corroborated: 1, job: { documentsDone: 4 } } });
     expect(row.fulfilment.items[0].source).toEqual({ tier: 'FILING_HIGHLIGHT', url: 'https://x/c.pdf' });
     expect(JSON.stringify(row)).not.toContain('SHOULD NOT LEAK');
+  });
+
+  it('attaches multi-quarter business momentum, trailing 6M/3M/1M returns and valuation to portfolio rows', () => {
+    const richBundle = {
+      ...bundle,
+      board: {
+        ...bundle.board,
+        stocks: [{
+          ...bundle.board.stocks[0],
+          market: { latestReturnPct: 18.2, m6ReturnPct: 22.5, m3ReturnPct: 11.5, m1ReturnPct: 20.0, m6ExcessReturnPp: 14.0 }
+        }]
+      },
+      evidence: {
+        stocks: [{
+          ticker: 'AAA',
+          result: { periodEnd: '2026-09-30', revenueYoYPct: 32.0, patYoYPct: 26.6 },
+          resultHistory: [
+            { periodEnd: '2026-09-30', revenueYoYPct: 32.0, patYoYPct: 26.6 },
+            { periodEnd: '2026-06-30', revenueYoYPct: 25.1, patYoYPct: 22.2 },
+            { periodEnd: '2026-03-31', revenueYoYPct: 14.2, patYoYPct: 20.4 }
+          ],
+          ownership: {
+            status: 'COMPARABLE',
+            history: [
+              { quarter: 'Sep 2026', promoters: 47.48, fiis: 9.16, diis: 17.85, valid: true },
+              { quarter: 'Jun 2026', promoters: 47.57, fiis: 8.54, diis: 17.56, valid: true }
+            ]
+          },
+          management: null
+        }]
+      }
+    };
+    const richStocks = [{ ...stocks[0], share_price: '205.7', pe_ratio: '19.6', market_cap: '10169', roce_pct: '16.5', market_data_as_of: '2026-12-04T00:00:00Z' }];
+    const [row] = portfolioRows(richBundle, richStocks);
+    expect(row.valuation).toMatchObject({ sharePrice: 205.7, peRatio: 19.6, marketCapCr: 10169, rocePct: 16.5 });
+    expect(row.market).toMatchObject({ m6ReturnPct: 22.5, m3ReturnPct: 11.5, m1ReturnPct: 20.0, m6ExcessReturnPp: 14.0 });
+    expect(row.momentum).toMatchObject({ regime: 'COMPOUNDING_STRONG', quartersCadence: 'ACCELERATING' });
+    expect(row.momentum.quarterSeries).toHaveLength(3);
   });
 
   it('share detail adds thesis, guidance trajectory, ownership; unknown ticker is null', () => {
@@ -147,9 +185,26 @@ describe('login is required', () => {
   afterAll(() => new Promise((r) => server.close(r)));
 
   it.each(['/api/dashboard/portfolio', '/api/dashboard/stocks/AAA', '/api/dashboard/stocks/AAA/filings', '/api/dashboard/stocks/AAA/statements', '/api/dashboard/stocks/AAA/issuer-transcripts', '/api/dashboard/alerts',
-    '/api/dashboard/system', '/api/dashboard/calendar'])('GET %s without a session is 401', async (route) => {
+    '/api/dashboard/system', '/api/dashboard/calendar', '/api/dashboard/guidance/review-queue'])('GET %s without a session is 401', async (route) => {
     const res = await fetch(`${base}${route}`);
     expect(res.status).toBe(401);
+  });
+
+  it('POST /api/dashboard/guidance/review without a session is 401', async () => {
+    const res = await fetch(`${base}/api/dashboard/guidance/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"decisions":[]}' });
+    expect(res.status).toBe(401);
+  });
+
+  it('lists guidance candidates cleanly via listReviewCandidates', async () => {
+    const database = { query: vi.fn()
+      .mockResolvedValueOnce({ rows: [{ t: 'management_guidance_claims' }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'c1', ticker: 'AAA', review_status: 'CANDIDATE', metric_key: 'REVENUE_GROWTH',
+        business_scope: 'COMPANY', accounting_scope: 'CONSOLIDATED', target_period: 'FY27', target_period_end: '2027-03-31',
+        unit: 'PCT', target_low: 20, target_high: 25, comparison: 'RANGE', modality: 'FIRM', speaker_role: 'MANAGEMENT',
+        source_quote: 'We guide 20-25%', source_url: 'https://x/c.pdf', filing_date: '2026-11-05', claim_identity_sha256: 'a'.repeat(64) }] }) };
+    const { candidates } = await listReviewCandidates(database, { ticker: 'AAA' });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({ id: 'c1', ticker: 'AAA', targetPeriod: 'FY27', claimIdentitySha256: 'a'.repeat(64) });
   });
 
   it('only the configured frontend (and, if set, this project\'s own Vercel previews) may call with the session cookie', async () => {

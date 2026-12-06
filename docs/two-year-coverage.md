@@ -1,6 +1,6 @@
 # Two-year coverage: results and earnings calls
 
-Generated 2026-12-06T11:48:52.358Z. Read-only.
+Generated 2026-12-06T14:27:33.884Z. Read-only.
 
 E = exchange XBRL. P = results PDF read with a proven period. S = filed standalone comparative. T = earnings-call transcript. R = transcribed earnings-call recording.
 … = pending. n/a = no source located or source unavailable (n/a✓ = confirmed by the owner). ? = needs review.
@@ -52,11 +52,11 @@ Calls: AVAILABLE 134, STANDALONE_COMPARATIVE 0, PENDING 1, NOT_AVAILABLE 24, NEE
 | POLICYBZR | T | T | T | T | T | T | T | T |
 | QPOWER | T | T | T | T | T | T | T | T |
 | SBCL | T | T | T | T | T | T | T | T |
-| SHAKTIPUMP | n/a | n/a | n/a | R | T | T | T | T |
+| SHAKTIPUMP | n/a✓ | n/a✓ | n/a✓ | R | T | T | T | T |
 | SJS | T | T | T | T | T | T | T | T |
 | SKIPPER | T | T | T | T | T | T | T | T |
 | TIMETECHNO | T | T | T | T | T | R | T | T |
-| TRANSRAILL | T | T | n/a | T | T | T | T | T |
+| TRANSRAILL | T | T | n/a✓ | T | T | T | T | T |
 
 ## Filed standalone comparatives
 
@@ -65,10 +65,10 @@ Calls: AVAILABLE 134, STANDALONE_COMPARATIVE 0, PENDING 1, NOT_AVAILABLE 24, NEE
 
 ## Source gaps with evidence
 
-- **SHAKTIPUMP CALL Dec 24**: the issuer removed the only recording (HTTP 404) and no transcript was filed (awaiting owner confirmation) — [evidence 1](https://www.shaktipumps.com/pdf/conference_call_transcript/10029074.mp3)
-- **SHAKTIPUMP CALL Mar 25**: the issuer removed the only recording (HTTP 404) and no transcript was filed (awaiting owner confirmation) — [evidence 1](https://www.shaktipumps.com/pdf/conference_call_transcript/10031907.mp3)
-- **SHAKTIPUMP CALL Jun 25**: the issuer removed the only recording (HTTP 404) and no transcript was filed (awaiting owner confirmation) — [evidence 1](https://www.shaktipumps.com/pdf/conference_call_transcript/10034706.mp3)
-- **TRANSRAILL CALL Jun 25**: the issuer removed the only recording (HTTP 404) and no transcript was filed (awaiting owner confirmation) — [evidence 1](https://transrail.in/images/files/financials/Q1FY26%20-%20Audio%20Transcript.mp3)
+- **SHAKTIPUMP CALL Dec 24**: The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed. (confirmed) — [evidence 1](https://www.shaktipumps.com/pdf/conference_call_transcript/10029074.mp3)
+- **SHAKTIPUMP CALL Mar 25**: The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed. (confirmed) — [evidence 1](https://www.shaktipumps.com/pdf/conference_call_transcript/10031907.mp3)
+- **SHAKTIPUMP CALL Jun 25**: The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed. (confirmed) — [evidence 1](https://www.shaktipumps.com/pdf/conference_call_transcript/10034706.mp3)
+- **TRANSRAILL CALL Jun 25**: The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed. (confirmed) — [evidence 1](https://transrail.in/images/files/financials/Q1FY26%20-%20Audio%20Transcript.mp3)
 
 Quarters with no earnings-call transcript or recording located in the stored feed (20): ANANTRAJ Dec 24, ANANTRAJ Mar 25, ANANTRAJ Jun 25, ANANTRAJ Dec 25, ANANTRAJ Mar 26, ANANTRAJ Jun 26, ANANTRAJ Sep 26, HBLENGINE Dec 24, HBLENGINE Mar 25, HBLENGINE Jun 25, HBLENGINE Sep 25, HBLENGINE Dec 25, HBLENGINE Mar 26, HBLENGINE Jun 26, JSLL Dec 24, MOREPENLAB Jun 25, MOREPENLAB Sep 25, MOREPENLAB Dec 25, MOREPENLAB Mar 26, MOREPENLAB Jun 26.
 

@@ -1164,34 +1164,45 @@ function amountsDiffer(a, b) {
  * Prevents duplicate alerts when NSE and BSE publish slightly different titles or multiple
  * circulars for the exact same underlying event, while allowing distinct events to pass.
  */
-export async function isEventAlertRecentlySent({ ticker, title, summary, concall_type, is_earnings_release, attachment_url, filing_category }) {
+export async function isEventAlertRecentlySent({ ticker, title, summary, concall_type, is_earnings_release, attachment_url, filing_category, filing_date = null }) {
   if (!ticker) return false;
+  const hasFilingDate = filing_date != null && !Number.isNaN(Date.parse(filing_date));
+  const windowWhere = (baseParams, hours) => {
+    if (!hasFilingDate) return { clause: `processed_at > NOW() - interval '${hours} hours'`, params: baseParams };
+    const idx = baseParams.length + 1;
+    return {
+      clause: `(processed_at > NOW() - interval '${hours} hours' OR (filing_date IS NOT NULL AND ABS(EXTRACT(EPOCH FROM (filing_date - $${idx}::timestamptz))) <= ${hours * 3600}))`,
+      params: [...baseParams, String(filing_date)]
+    };
+  };
 
   // 1. Check attachment URL / filename matching first if present (Exact & Base Document Deduplication)
   if (attachment_url) {
     const rawFilename = attachment_url.split('/').pop()?.split('?')[0];
     if (rawFilename && rawFilename.length > 8) {
       // 1a. Exact filename match
+      const exactWin = windowWhere([ticker, `%${rawFilename}%`], 24);
       const res = await pool.query(
         `SELECT id FROM corporate_announcements 
          WHERE ticker = $1 
            AND sent_to_telegram = true 
            AND attachment_url ILIKE $2 
-           AND processed_at > NOW() - interval '24 hours'`,
-        [ticker, `%${rawFilename}%`]
+           AND ${exactWin.clause}`,
+        exactWin.params
       );
       if (res.rows.length > 0) return true;
 
       // 1b. Base document match (stripping NSE timestamp prefix e.g. TIMETECHNO_29092026204150_Outcome29092026_signed.pdf -> Outcome29092026_signed.pdf)
       const baseFilename = rawFilename.replace(/^[A-Z0-9]+_\d{14}_/i, "").replace(/^\d{14}_/, "");
       if (baseFilename && baseFilename.length >= 10 && baseFilename !== rawFilename) {
+        const baseWin = windowWhere([ticker, `%${baseFilename}%`], 24);
         const baseRes = await pool.query(
           `SELECT id FROM corporate_announcements 
            WHERE ticker = $1 
              AND sent_to_telegram = true 
              AND attachment_url ILIKE $2 
-             AND processed_at > NOW() - interval '24 hours'`,
-          [ticker, `%${baseFilename}%`]
+             AND ${baseWin.clause}`,
+          baseWin.params
         );
         if (baseRes.rows.length > 0) return true;
       }
@@ -1205,13 +1216,14 @@ export async function isEventAlertRecentlySent({ ticker, title, summary, concall
 
   // 2. Earnings Release deduplication check (1 release alert per ticker per 24 hours)
   if (is_earnings_release) {
+    const earnWin = windowWhere([ticker], 24);
     const res = await pool.query(
       `SELECT id FROM corporate_announcements 
        WHERE ticker = $1 
          AND sent_to_telegram = true 
          AND is_earnings_release = true 
-         AND processed_at > NOW() - interval '24 hours'`,
-      [ticker]
+         AND ${earnWin.clause}`,
+      earnWin.params
     );
     if (res.rows.length > 0) return true;
   }
@@ -1224,6 +1236,7 @@ export async function isEventAlertRecentlySent({ ticker, title, summary, concall
     const keywordPattern = (typeKeyword === 'audio' || typeKeyword === 'transcript')
       ? `%${typeKeyword}%`
       : `%call%`;
+    const callWin = windowWhere([ticker, keywordPattern], 24);
     const res = await pool.query(
       `SELECT id FROM corporate_announcements 
        WHERE ticker = $1 
@@ -1232,8 +1245,8 @@ export async function isEventAlertRecentlySent({ ticker, title, summary, concall
            title ILIKE $2 
            OR summary ILIKE $2
          ) 
-         AND processed_at > NOW() - interval '24 hours'`,
-      [ticker, keywordPattern]
+         AND ${callWin.clause}`,
+      callWin.params
     );
     if (res.rows.length > 0) return true;
   }
@@ -1297,12 +1310,13 @@ export async function isEventAlertRecentlySent({ ticker, title, summary, concall
     const tokens = title.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(w => w.length > 3 && !stopWords.has(w));
     
     if (tokens.length > 0) {
+      const idWin = windowWhere([ticker], 12);
       const { rows } = await pool.query(
         `SELECT id, title, summary, raw_text, filing_category FROM corporate_announcements 
          WHERE ticker = $1 
            AND sent_to_telegram = true 
-           AND processed_at > NOW() - interval '12 hours'`,
-        [ticker]
+           AND ${idWin.clause}`,
+        idWin.params
       );
       
       for (const prev of rows) {
@@ -1323,12 +1337,13 @@ export async function isEventAlertRecentlySent({ ticker, title, summary, concall
   // Catches duplicate marketing disclosures (e.g. "Press Release" or "General Updates")
   // that accompany or follow statutory disclosures (e.g. strategic partnership, subsidiary incorporation, order win)
   if (summary) {
+    const sumWin = windowWhere([ticker], 12);
     const { rows: sumRows } = await pool.query(
       `SELECT id, title, summary, raw_text, filing_category FROM corporate_announcements 
        WHERE ticker = $1 
          AND sent_to_telegram = true 
-         AND processed_at > NOW() - interval '12 hours'`,
-      [ticker]
+         AND ${sumWin.clause}`,
+      sumWin.params
     );
 
     const SUMMARY_STOP_WORDS = new Set([

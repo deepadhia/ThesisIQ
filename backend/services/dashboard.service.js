@@ -9,6 +9,7 @@ import { assembleOutlookBoard } from './outlook-board-data.service.js';
 import { evaluatePipelineHealth, gatherHealthSnapshot } from './pipeline-health.service.js';
 import { isPlausibleResultPeriod, reportedProfit } from './financial-validator.service.js';
 import { isOperatingGuidanceMetric } from './operating-insights.service.js';
+import { evaluateBusinessMomentum } from './business-momentum.service.js';
 
 export const BOARD_TTL_MS = 5 * 60 * 1000;
 const cache = { value: null, at: 0, inFlight: null, error: null };
@@ -49,15 +50,28 @@ const pickDelivery = (t) => !t ? null : ({ ...t.delivery, coverage: t.coverage, 
 
 /** One compact row per tracked share for the Portfolio page. */
 export function portfolioRows(boardBundle, stocks = []) {
-  const { board, health } = boardBundle;
+  const { board, health, evidence } = boardBundle;
   const meta = new Map(stocks.map((s) => [s.ticker, s]));
   const traj = new Map((board.trajectory || []).map((t) => [t.ticker, t]));
   const healthBy = new Map((health?.stocks || []).map((h) => [h.ticker, h]));
+  const evBy = new Map((evidence?.stocks || []).map((e) => [e.ticker, e]));
   return board.stocks.map((row) => {
     const h = healthBy.get(row.ticker)?.fundamental || {};
+    const m = meta.get(row.ticker);
+    const ev = evBy.get(row.ticker);
+    const t = traj.get(row.ticker);
+    const sharePrice = num(m?.share_price), peRatio = num(m?.pe_ratio), marketCapCr = num(m?.market_cap), rocePct = num(m?.roce_pct);
+    const asOf = m?.market_data_as_of ? new Date(m.market_data_as_of).toISOString() : null;
+    const valuation = sharePrice !== null || peRatio !== null || marketCapCr !== null || rocePct !== null
+      ? { sharePrice, peRatio, marketCapCr, rocePct, asOf } : null;
+    const resultHistory = ev?.resultHistory?.length ? ev.resultHistory : (row.result ? [row.result] : []);
+    const momentum = evaluateBusinessMomentum({
+      resultHistory, ownership: ev?.ownership || null, guidanceFulfilment: row.guidanceFulfilment,
+      delivery: t?.delivery || null, market: row.market, valuation, thesisStatus: row.thesisStatus
+    });
     return {
-      ticker: row.ticker, companyName: row.companyName, category: meta.get(row.ticker)?.category || null, stockId: meta.get(row.ticker)?.id || null,
-      nextResultsDate: meta.get(row.ticker)?.next_results_date || null,
+      ticker: row.ticker, companyName: row.companyName, category: m?.category || null, stockId: m?.id || null,
+      nextResultsDate: m?.next_results_date || null,
       attention: row.attention, thesisStatus: row.thesisStatus, thesisStatusQuarter: h.statusQuarter || null, currentness: h.currentness || null,
       result: row.result ? { periodEnd: row.result.periodEnd, revenueCr: num(row.result.revenueCr), revenueYoYPct: num(row.result.revenueYoYPct),
         patCr: num(row.result.patCr), patYoYPct: num(row.result.patYoYPct), patBasis: row.result.patBasis || null,
@@ -68,8 +82,10 @@ export function portfolioRows(boardBundle, stocks = []) {
         tier: row.fundamentalEvidenceTier, strongScreen: row.highFundamentalScreen },
       guidanceMovement: row.latestGuidanceMovement,
       fulfilment: pickFulfilment(row.guidanceFulfilment),
-      delivery: pickDelivery(traj.get(row.ticker)),
+      delivery: pickDelivery(t),
       reviewedDeliverySummary: row.reviewedDeliverySummary || null,
+      valuation,
+      momentum,
       market: row.market
     };
   });
@@ -237,7 +253,45 @@ export async function listStatements(database, { ticker }) {
   return { statements };
 }
 
+export async function listReviewCandidates(database, { ticker = null, status = 'CANDIDATE', limit = 200 } = {}) {
+  const exists = (await database.query(`SELECT to_regclass('public.management_guidance_claims') AS t`)).rows[0]?.t;
+  if (!exists) return { candidates: [] };
+  const lim = Math.max(1, Math.min(500, Number(limit) || 200));
+  const reviewStatus = ['CANDIDATE', 'REVIEWED', 'REJECTED'].includes(status) ? status : 'CANDIDATE';
+  const { rows } = await database.query(`
+    SELECT c.id, c.ticker, c.review_status, c.metric_key, c.business_scope, c.accounting_scope,
+           c.target_period, c.target_period_end::text AS target_period_end, c.unit,
+           c.target_low, c.target_high, c.comparison, c.modality, c.speaker_role,
+           c.source_quote, c.source_url, a.filing_date, c.claim_identity_sha256,
+           c.reviewed_by, c.reviewed_at
+      FROM management_guidance_claims c
+      JOIN corporate_announcements a ON a.id = c.source_announcement_id AND a.ticker = c.ticker
+     WHERE COALESCE(a.event_analysis->>'foreign_filing', 'false') <> 'true'
+       AND c.review_status = $1
+       AND ($2::text IS NULL OR c.ticker = $2)
+     ORDER BY c.ticker, c.target_period_end NULLS LAST, a.filing_date DESC
+     LIMIT $3`, [reviewStatus, ticker, lim]);
+  return {
+    candidates: rows.map((r) => ({
+      id: r.id, ticker: r.ticker, reviewStatus: r.review_status, metricKey: r.metric_key,
+      businessScope: r.business_scope, accountingScope: r.accounting_scope,
+      targetPeriod: r.target_period, targetPeriodEnd: r.target_period_end || null,
+      unit: r.unit, targetLow: num(r.target_low), targetHigh: num(r.target_high),
+      comparison: r.comparison, modality: r.modality, speakerRole: r.speaker_role,
+      sourceQuote: r.source_quote, sourceUrl: r.source_url, filingDate: r.filing_date || null,
+      claimIdentitySha256: r.claim_identity_sha256,
+      reviewedBy: r.reviewed_by || null, reviewedAt: r.reviewed_at || null
+    }))
+  };
+}
+
 export async function trackedStocks(database) {
-  return (await database.query(`SELECT id, ticker, company_name, category, nse_symbol, bse_scrip_code, next_results_date, investment_thesis
-    FROM stocks WHERE category IN ('Core','Watchlist') ORDER BY ticker`)).rows;
+  return (await database.query(`SELECT s.id, s.ticker, s.company_name, s.category, s.nse_symbol, s.bse_scrip_code, s.next_results_date, s.investment_thesis,
+    m.share_price, m.pe_ratio, m.market_cap, m.roce_pct, m.market_data_as_of
+    FROM stocks s
+    LEFT JOIN LATERAL (
+      SELECT share_price, pe_ratio, market_cap, roce_pct, market_data_as_of
+      FROM market_data_snapshots m WHERE m.ticker = s.ticker ORDER BY m.market_data_as_of DESC LIMIT 1
+    ) m ON true
+    WHERE s.category IN ('Core','Watchlist') ORDER BY s.ticker`)).rows;
 }

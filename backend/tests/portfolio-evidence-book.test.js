@@ -282,4 +282,40 @@ describe('source-linked portfolio evidence book', () => {
     expect(report.stocks[0].guidance.targets).toHaveLength(19);
     expect(report.stocks[0].guidance.targets.at(-1).text).toContain('9 crore in 9 years');
   });
+
+  it('fills 4-quarter history and missing XBRL YoY/margins from corroborated completed guidance_history_documents', () => {
+    const withId = [{ id: 's1', ticker: 'AAA', company_name: 'Alpha Ltd' }];
+    const integratedResults = [{
+      stock_id: 's1', published_at: '2026-11-03T13:56:00Z', first_verified_at: '2026-11-03T14:00:00Z',
+      content_sha256: 'x'.repeat(64),
+      statement: { basis: 'consolidated', periodEnd: '2026-09-30', ixbrlUrl: 'https://example.com/xbrl.html',
+        quarter: { revenueCr: 2056.27, groupPatCr: 103.94, ownersPatCr: 103.94, ownersPatStatus: 'RECONCILED' }, priorQuarter: null }
+    }];
+    const historyDocs = [
+      { ticker: 'AAA', filing_date: '2026-11-03T13:50:00Z', source_url: 'https://example.com/q2.pdf',
+        statement: { statementScope: 'CONSOLIDATED', quarterEnded: '2026-09-30', revenue: 2030.22, revenueYoYGrowthPct: 32.33, patYoYGrowthPct: 12.46, ebitdaMarginPct: 11.72, ebitdaMarginBpsDelta: -45 } },
+      { ticker: 'AAA', filing_date: '2026-08-05T14:00:00Z', source_url: 'https://example.com/q1.pdf',
+        statement: { statementScope: 'CONSOLIDATED', quarterEnded: '2026-06-30', revenue: 1736.03, pat: 107.9, revenueYoYGrowthPct: 4.59, patYoYGrowthPct: 2.56, ebitdaMarginPct: 11.67 } }
+    ];
+    const report = buildPortfolioEvidenceBook({ stocks: withId, integratedResults, historyDocs, generatedAt: '2026-12-06T00:00:00Z' });
+    expect(report.stocks[0].resultHistory.map(r => r.periodEnd)).toEqual(['2026-09-30', '2026-06-30']);
+    // 2056.27 vs 2030.22 agrees within 2% tolerance -> enriches missing XBRL YoY & EBITDA margin cleanly
+    expect(report.stocks[0].resultHistory[0]).toMatchObject({ revenueYoYPct: 32.33, patYoYPct: 12.46, ebitdaMarginPct: 11.72, sourceStatus: 'EXCHANGE_XBRL' });
+    expect(report.stocks[0].resultHistory[1]).toMatchObject({ revenueYoYPct: 4.59, ebitdaMarginPct: 11.67, sourceStatus: 'HISTORY_PDF_VERIFIED' });
+  });
+
+  it('falls back cleanly to Group-to-Group PAT comparison when prior quarter lacks ownersPatCr', () => {
+    const withId = [{ id: 's2', ticker: 'BBB', company_name: 'Beta Ltd' }];
+    const integratedResults = [
+      {
+        stock_id: 's2', published_at: '2026-11-12T12:00:00Z', first_verified_at: '2026-11-12T12:05:00Z',
+        content_sha256: 'a'.repeat(64),
+        statement: { basis: 'consolidated', periodEnd: '2026-09-30', ixbrlUrl: 'https://example.com/b-sep26.html',
+          quarter: { revenueCr: 262.80, groupPatCr: 51.08, ownersPatCr: 51.08, ownersPatStatus: 'RECONCILED' },
+          priorQuarter: { revenueCr: 214.59, groupPatCr: 23.90, ownersPatCr: null } }
+      }
+    ];
+    const report = buildPortfolioEvidenceBook({ stocks: withId, integratedResults, generatedAt: '2026-12-06T00:00:00Z' });
+    expect(report.stocks[0].result).toMatchObject({ revenueYoYPct: 22.47, patBasis: 'GROUP', patYoYPct: 113.72 });
+  });
 });

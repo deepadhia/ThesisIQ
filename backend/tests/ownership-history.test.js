@@ -55,4 +55,13 @@ describe('shareholding movement', () => {
     expect(report.changesPp).toEqual({ promoters: 2, fiis: 2, diis: 0 });
     expect(report.allThreeIncreased).toBe(false);
   });
+
+  it('distinguishes official exchange Reg 31 XBRL sources from secondary imports', () => {
+    const official = buildOwnershipHistory([
+      { ...holding('Jun 2026', 74.86, 6.2, 7.3, 11.64), source_url: 'https://nsearchives.nseindia.in/corporate/xbrl/SHP_1.xml', source_sha256: 'a'.repeat(64) },
+      { ...holding('Sep 2026', 74.73, 6.63, 7.44, 11.2), source_url: 'https://nsearchives.nseindia.in/corporate/xbrl/SHP_2.xml', source_sha256: 'b'.repeat(64) },
+    ], { asOf });
+    expect(official.sourceStatus).toBe('OFFICIAL_EXCHANGE_REG31');
+    expect(official.changesPp.fiis).toBe(0.43);
+  });
 });

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { auditLegacyPacingRow, bulletToGuide, bulletToGuides, buildGuidanceFulfilment, claimGrowthGuides, forwardGrowthGuides, ledgerClaimToGuide,
-  normaliseGuidanceText, sortByVerdict } from '../services/guidance-fulfilment.service.js';
+  loadGuidanceFulfilmentInputs, normaliseGuidanceText, sortByVerdict, xbrlRecordsToYtdFin } from '../services/guidance-fulfilment.service.js';
 import { computeGuidancePacing, paceStructuredGuide } from '../services/guidance-pacing.service.js';
 
 const fin = {
@@ -313,6 +313,29 @@ describe('source-linked ledger claims', () => {
     expect(r.items).toEqual([expect.objectContaining({ kind: 'PAT_ABS', status: 'AHEAD' })]);
   });
 
+  it('builds a paceable consolidated H1 statement from integrated XBRL when PDF statements lack YTD columns', () => {
+    const xbrl = [
+      { period_end: '2026-09-30', published_at: '2026-10-16T13:55:00Z', first_verified_at: '2026-10-16T14:00:00Z', content_sha256: 'a'.repeat(64),
+        statement: { basis: 'consolidated', periodEnd: '2026-09-30', ixbrlUrl: 'https://example.test/h1_27.html', ytd: { start: '2026-04-01', end: '2026-09-30', revenueCr: 3123.31, ownersPatCr: 461.84, groupPatCr: 459.75 } } },
+      { period_end: '2026-03-31', published_at: '2026-04-23T15:30:00Z', first_verified_at: '2026-04-23T15:35:00Z', content_sha256: 'b'.repeat(64),
+        statement: { basis: 'consolidated', periodEnd: '2026-03-31', ixbrlUrl: 'https://example.test/fy26.html', ytd: { start: '2025-04-01', end: '2026-03-31', revenueCr: 4660.7, ownersPatCr: 751.34, groupPatCr: 755.07 } } },
+      { period_end: '2025-09-30', published_at: '2025-10-17T15:00:00Z', first_verified_at: '2025-10-17T15:05:00Z', content_sha256: 'c'.repeat(64),
+        statement: { basis: 'consolidated', periodEnd: '2025-09-30', ixbrlUrl: 'https://example.test/h1_26.html', ytd: { start: '2025-04-01', end: '2025-09-30', revenueCr: 2189.32, ownersPatCr: 358.35, groupPatCr: 355.5 } } }
+    ];
+    const built = xbrlRecordsToYtdFin(xbrl, { asOf: '2026-12-06T00:00:00Z' });
+    expect(built?.fin).toMatchObject({
+      quarterEnded: '2026-09-30', ytdMonths: 6, statementScope: 'CONSOLIDATED', isVerified: true,
+      ytdRevenue: 3123.31, ytdRevenuePrior: 2189.32, fyPriorRevenue: 4660.7,
+      ytdPat: 461.84, ytdPatPrior: 358.35, fyPriorPat: 751.34
+    });
+    expect(built?.finFiling?.url).toBe('https://example.test/h1_27.html');
+    const r = buildGuidanceFulfilment({
+      ticker: 'AAA', fin: built.fin, finFiling: built.finFiling, asOf: AS_OF,
+      claims: [claim({ review_status: 'CANDIDATE', metric_key: 'PAT', unit: 'INR_CR', target_low: 800, target_high: 800, source_quote: 'Target PAT of ₹800 Cr in FY27.' })]
+    });
+    expect(r.items[0]).toMatchObject({ kind: 'PAT_ABS', status: 'AHEAD' });
+  });
+
   it('paceStructuredGuide uses the same arithmetic as text pacing and refuses another fiscal year', () => {
     const text = computeGuidancePacing({ commitments: [{ statement: 'We guide for FY27 full year revenue growth of 20-25%.', metric: 'Revenue growth FY27', target_value: '20-25%', timeline: 'FY27' }], fin }).items[0];
     const structured = paceStructuredGuide({ kind: 'REVENUE_GROWTH', lo: 20, hi: 25, fy: 'FY27', fin });
@@ -345,6 +368,32 @@ describe('legacy pacing rows (from management_commitments) are audited, never us
       legacyPacing: [{ kind: 'REVENUE_GROWTH', fiscal_year: 'FY27', as_of: '2026-09-30', status: 'BEHIND', guided_text: '35% growth', statement: 'Targeting revenue growth of 35% for FY27' }] });
     expect(r.legacy[0].flags).toContain('DIFFERS_FROM_SOURCE_LINKED_GUIDE');
     expect(r.fulfilment).toBe('AHEAD');
+  });
+
+  it('prefers consolidated XBRL H1 statement over a same-period standalone PDF statement in loadGuidanceFulfilmentInputs', async () => {
+    const fakePool = {
+      query: async (sql) => {
+        if (sql.includes('FROM stocks')) return { rows: [{ id: 's1', ticker: 'AAA', company_name: 'Alpha' }] };
+        if (sql.includes('verified_financials')) {
+          return { rows: [{ id: 'ca1', ticker: 'AAA', filing_date: '2026-11-12T00:00:00Z', attachment_url: 'https://ex/standalone.pdf',
+            fin: { quarterEnded: '2026-09-30', ytdMonths: 6, statementScope: 'STANDALONE', ytdRevenue: 400, ytdRevenuePrior: 380 } }] };
+        }
+        if (sql.includes('to_regclass')) return { rows: [{ claims: null, pacing: null, xbrl: 'integrated_result_evidence' }] };
+        if (sql.includes('FROM integrated_result_evidence')) {
+          return { rows: [
+            { stock_id: 's1', period_end: '2026-09-30', published_at: '2026-11-12T12:00:00Z', first_verified_at: '2026-11-12T12:05:00Z', content_sha256: 'c'.repeat(64),
+              statement: { basis: 'consolidated', periodEnd: '2026-09-30', ixbrlUrl: 'https://ex/consol.html', ytd: { start: '2026-04-01', end: '2026-09-30', revenueCr: 439.47, groupPatCr: 63.43, ownersPatCr: 63.43 } } },
+            { stock_id: 's1', period_end: '2025-09-30', published_at: '2025-11-12T12:00:00Z', first_verified_at: '2025-11-12T12:05:00Z', content_sha256: 'd'.repeat(64),
+              statement: { basis: 'consolidated', periodEnd: '2025-09-30', ixbrlUrl: 'https://ex/prior.html', ytd: { start: '2025-04-01', end: '2025-09-30', revenueCr: 414.31, groupPatCr: 23.90 } } },
+          ] };
+        }
+        return { rows: [] };
+      }
+    };
+    const inputs = await loadGuidanceFulfilmentInputs(fakePool, { asOf: '2026-12-06T00:00:00Z' });
+    expect(inputs.byTicker.AAA.fin.statementScope).toBe('CONSOLIDATED');
+    expect(inputs.byTicker.AAA.fin.ytdRevenue).toBeCloseTo(439.47, 2);
+    expect(typeof xbrlRecordsToYtdFin).toBe('function');
   });
 });
 

@@ -4,8 +4,9 @@
  */
 import express from 'express';
 import { pool } from '../db/pool.js';
-import { getBoard, listAlerts, listFilings, listStatements, portfolioRows, shareDetail, systemStatus, trackedStocks } from '../services/dashboard.service.js';
+import { getBoard, listAlerts, listFilings, listReviewCandidates, listStatements, portfolioRows, resetBoardCache, shareDetail, systemStatus, trackedStocks } from '../services/dashboard.service.js';
 import { listIssuerTranscripts } from '../services/issuer-history-evidence.service.js';
+import { reviewManagementGuidanceEvidence } from '../services/management-guidance-review.service.js';
 
 export const dashboardRouter = express.Router();
 
@@ -73,6 +74,33 @@ dashboardRouter.get('/api/dashboard/calendar', async (_req, res) => {
     const stocks = await trackedStocks(pool);
     send(res, { stocks: stocks.map((s) => ({ ticker: s.ticker, companyName: s.company_name, category: s.category, nextResultsDate: s.next_results_date })) });
   } catch (err) { fail(res, err, 'calendar'); }
+});
+
+dashboardRouter.get('/api/dashboard/guidance/review-queue', async (req, res) => {
+  const ticker = req.query.ticker ? String(req.query.ticker).toUpperCase() : null;
+  if (ticker && !TICKER.test(ticker)) return res.status(400).json({ error: 'invalid ticker' });
+  const status = req.query.status ? String(req.query.status).toUpperCase() : 'CANDIDATE';
+  try {
+    res.set('Cache-Control', 'no-store').json(await listReviewCandidates(pool, { ticker, status, limit: req.query.limit }));
+  } catch (err) { fail(res, err, 'guidance review queue'); }
+});
+
+dashboardRouter.post('/api/dashboard/guidance/review', async (req, res) => {
+  const decisions = req.body?.decisions;
+  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 100) {
+    return res.status(400).json({ error: '1–100 review decisions are required' });
+  }
+  const reviewer = String(req.admin?.username || 'dashboard-admin').trim();
+  try {
+    const result = await reviewManagementGuidanceEvidence({ reviewer, decisions }, { database: pool, apply: true });
+    resetBoardCache();
+    console.log(`[DASHBOARD] ${reviewer} reviewed ${result.reviewed} guidance claim(s)`);
+    res.json({ reviewed: result.reviewed, candidates: result.candidates });
+  } catch (err) {
+    const status = /Invalid review|Candidate .* is missing|Original claim|Evidence hash|Review conflict/i.test(err.message) ? 400 : 500;
+    console.error(`[DASHBOARD] guidance review: ${err.message}`);
+    res.status(status).json({ error: status === 400 ? err.message : 'guidance review unavailable' });
+  }
 });
 
 /** Editable fields only. Validated, parameterised, and the cached board is left to refresh on its own timer. */

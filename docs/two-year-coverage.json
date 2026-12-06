@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-06T11:48:52.358Z",
+ "generatedAt": "2026-12-06T14:27:33.884Z",
  "periods": [
   "2024-12-31",
   "2025-03-31",
@@ -1304,27 +1304,30 @@
    "calls": {
     "2024-12-31": {
      "status": "NOT_AVAILABLE",
-     "reason": "the issuer removed the only recording (HTTP 404) and no transcript was filed",
+     "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
      "evidence": [
       "https://www.shaktipumps.com/pdf/conference_call_transcript/10029074.mp3"
      ],
-     "confirmed": false
+     "confirmed": true,
+     "disposition": true
     },
     "2025-03-31": {
      "status": "NOT_AVAILABLE",
-     "reason": "the issuer removed the only recording (HTTP 404) and no transcript was filed",
+     "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
      "evidence": [
       "https://www.shaktipumps.com/pdf/conference_call_transcript/10031907.mp3"
      ],
-     "confirmed": false
+     "confirmed": true,
+     "disposition": true
     },
     "2025-06-30": {
      "status": "NOT_AVAILABLE",
-     "reason": "the issuer removed the only recording (HTTP 404) and no transcript was filed",
+     "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
      "evidence": [
       "https://www.shaktipumps.com/pdf/conference_call_transcript/10034706.mp3"
      ],
-     "confirmed": false
+     "confirmed": true,
+     "disposition": true
     },
     "2025-09-30": {
      "status": "AVAILABLE",
@@ -1645,11 +1648,12 @@
     },
     "2025-06-30": {
      "status": "NOT_AVAILABLE",
-     "reason": "the issuer removed the only recording (HTTP 404) and no transcript was filed",
+     "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
      "evidence": [
       "https://transrail.in/images/files/financials/Q1FY26%20-%20Audio%20Transcript.mp3"
      ],
-     "confirmed": false
+     "confirmed": true,
+     "disposition": true
     },
     "2025-09-30": {
      "status": "AVAILABLE",

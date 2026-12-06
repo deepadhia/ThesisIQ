@@ -17,13 +17,16 @@ const TONE: Record<Tone, string> = {
 const STATUS_TONE: Record<string, Tone> = {
   AHEAD: "good", ON_TRACK: "good", MET: "good", FULFILLING_AND_PROMISING: "good", FULFILLING: "good", DELIVERS_ON_GUIDANCE: "good",
   ONE_GUIDE_JUDGED_MET: "good", THESIS_CONFIRMED_BEAT: "good", RAISED: "good", STRONG_GROWTH_GUIDE: "good", SENT: "good", COMPLETE: "good",
-  CORROBORATED: "good",
+  CORROBORATED: "good", COMPOUNDING_STRONG: "good", ACCELERATING: "good", COMPOUNDING: "good", REVIEWED: "good",
   STRETCH: "warn", PARTIAL: "warn", PARTLY_FULFILLING: "warn", MIXED: "warn", MIXED_DELIVERY: "warn", MIXED_REVISION: "warn",
   ONE_GUIDE_JUDGED_PARTIAL: "warn", TEMPORARY_FRICTION: "warn", GROWING_BUT_THESIS_UNCONFIRMED: "warn", PARKED_RETRYING: "warn",
-  ON_EVENING_BOARD: "info", WAITING_FOR_DIGEST: "info", PROCESSING: "info", READING: "info", PROMISING_NOT_YET_PROVEN: "info",
+  MIXED_OR_DIGESTING: "warn", DECELERATING: "warn",
+  ON_EVENING_BOARD: "info", WAITING_FOR_DIGEST: "info", PROCESSING: "info", READING: "info", PROMISING_NOT_YET_PROVEN: "info", CANDIDATE: "info",
   GROWTH_GUIDE: "ok", SINGLE_STATEMENT: "ok", IN_PROGRESS: "ok", ONLY_MID_YEAR_GUIDES_JUDGED: "neutral",
+  INFLECTING_WATCH: "ok", INFLECTING_UP: "ok",
   BEHIND: "bad", MISSED: "bad", AT_RISK: "bad", CUT: "bad", PROMISES_MORE_THAN_DELIVERS: "bad", ONE_GUIDE_JUDGED_MISSED: "bad",
   THESIS_DEVIATION: "bad", NEEDS_REVIEW: "bad", FAILED_RETRYING: "bad", CONFLICT: "bad", STATEMENT_CONFLICT: "bad",
+  LAGGING_OR_DEVIATING: "bad", PROFIT_LAGGING: "bad", REJECTED: "bad",
 };
 export const humanize = (s?: string | null) => (s ? s.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : "—");
 

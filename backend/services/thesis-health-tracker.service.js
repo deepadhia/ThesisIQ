@@ -127,6 +127,7 @@ export function assessThesisHealth({ stock, snapshots = [], filings = [], reacti
       reactionStatus: measured ? 'OBSERVED' : reaction?.reaction?.status || 'UNAVAILABLE',
       resultFilingId: reaction?.filingId || null,
       windows: measured?.windows || null,
+      horizonReturns: measured?.horizonReturns || null,
       latestObservationDate: measured?.latest?.date || null,
       baselineDate: measured?.baseline?.date || null,
       historyGapDate: measured?.historyGapDate || null,

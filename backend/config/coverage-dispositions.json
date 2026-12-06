@@ -18,6 +18,46 @@
       "reason": "The August 2025 filing publishes a standalone March 2025 quarter as the balancing figure between FY25 and the first nine months. It identifies June 2025 as its first consolidated reporting quarter.",
       "evidence": ["https://nsearchives.nseindia.com/corporate/JEENASIKHO_14082025114852_Outcome_of_Meeting-_Sign.pdf#page=3", "https://nsearchives.nseindia.com/corporate/JEENASIKHO_14082025114852_Outcome_of_Meeting-_Sign.pdf#page=8"],
       "recordedOn": "2026-12-05"
+    },
+    {
+      "ticker": "SHAKTIPUMP",
+      "kind": "CALL",
+      "period": "2024-12-31",
+      "status": "NOT_AVAILABLE",
+      "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
+      "evidence": ["https://www.shaktipumps.com/pdf/conference_call_transcript/10029074.mp3"],
+      "confirmedBy": "owner",
+      "recordedOn": "2026-12-06"
+    },
+    {
+      "ticker": "SHAKTIPUMP",
+      "kind": "CALL",
+      "period": "2025-03-31",
+      "status": "NOT_AVAILABLE",
+      "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
+      "evidence": ["https://www.shaktipumps.com/pdf/conference_call_transcript/10031907.mp3"],
+      "confirmedBy": "owner",
+      "recordedOn": "2026-12-06"
+    },
+    {
+      "ticker": "SHAKTIPUMP",
+      "kind": "CALL",
+      "period": "2025-06-30",
+      "status": "NOT_AVAILABLE",
+      "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
+      "evidence": ["https://www.shaktipumps.com/pdf/conference_call_transcript/10034706.mp3"],
+      "confirmedBy": "owner",
+      "recordedOn": "2026-12-06"
+    },
+    {
+      "ticker": "TRANSRAILL",
+      "kind": "CALL",
+      "period": "2025-06-30",
+      "status": "NOT_AVAILABLE",
+      "reason": "The issuer removed the recording MP3 (HTTP 404) and no written transcript was filed.",
+      "evidence": ["https://transrail.in/images/files/financials/Q1FY26%20-%20Audio%20Transcript.mp3"],
+      "confirmedBy": "owner",
+      "recordedOn": "2026-12-06"
     }
   ]
 }

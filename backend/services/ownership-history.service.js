@@ -18,10 +18,12 @@ function snapshot(row) {
   const shares = Object.fromEntries([...KEYS, 'public_holding', 'others'].map(key => [key, percentage(row[key])]));
   const total = Object.values(shares).reduce((sum, value) => sum + (value ?? 0), 0);
   const valid = Object.values(shares).some(value => value !== null) && total >= 98 && total <= 102;
+  const officialUrl = /^https:\/\/(?:www\.)?(?:nsearchives\.nseindia\.(?:in|com)|bseindia\.com)\//i.test(String(row.source_url || ''));
   return { quarter: row.quarter, periodEnd, ...shares, totalPct: Math.round(total * 100) / 100,
     valid, importedAt: row.created_at || null, sourceUrl: row.source_url || null,
     sourceSha256: row.source_sha256 || null, fetchedAt: row.fetched_at || null,
-    sourceStatus: row.source_sha256 && row.source_url ? 'SECONDARY_HASHED_IMPORT' : 'SECONDARY_NO_HASH' };
+    sourceStatus: row.source_sha256 && officialUrl ? 'OFFICIAL_EXCHANGE_REG31'
+      : row.source_sha256 && row.source_url ? 'SECONDARY_HASHED_IMPORT' : 'SECONDARY_NO_HASH' };
 }
 
 function expectedQuarterEnd(asOf) {

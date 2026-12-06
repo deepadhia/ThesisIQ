@@ -1,4 +1,4 @@
-import { LayoutDashboard, List, BellRing, Activity, CalendarClock, HeartPulse } from "lucide-react";
+import { LayoutDashboard, List, BellRing, Activity, CalendarClock, HeartPulse, ClipboardCheck } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation } from "react-router-dom";
 import {
@@ -15,6 +15,7 @@ import {
 
 const items = [
   { title: "Portfolio", url: "/", icon: LayoutDashboard },
+  { title: "Review Queue", url: "/review", icon: ClipboardCheck },
   { title: "Alerts", url: "/alerts", icon: BellRing },
   { title: "Calendar", url: "/calendar", icon: CalendarClock },
   { title: "Universe", url: "/stocks", icon: List },

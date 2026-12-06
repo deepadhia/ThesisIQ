@@ -125,4 +125,29 @@ describe('bounded and shared market history provider', () => {
     await expect(client.get('BBB.NS')).rejects.toThrow(/cooldown/i);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+
+  it('fetches 1y history and computes M1/M3/M6 trailing returns + benchmark excess when available', async () => {
+    const fetcher = vi.fn(async () => ({ ok: true, json: async () => chart() }));
+    const client = createReactionHistoryClient({ fetcher });
+    await client.get('AAA.NS');
+    expect(fetcher.mock.calls[0][0]).toContain('range=1y');
+
+    const longBars = [
+      bar('2026-06-05', 100), bar('2026-09-04', 120), bar('2026-11-05', 130),
+      bar('2026-11-06', 135), bar('2026-12-04', 150)
+    ];
+    const longBench = [
+      bar('2026-06-05', 100), bar('2026-09-04', 110), bar('2026-11-05', 112),
+      bar('2026-11-06', 113), bar('2026-12-04', 115)
+    ];
+    const r = analyseEarningsReaction({
+      publishedAt: '2026-11-05T15:00:00Z',
+      bars: longBars,
+      benchmarkBars: longBench,
+      now: new Date('2026-12-05T12:00:00Z')
+    });
+    expect(r.horizonReturns.M6).toMatchObject({ status: 'OBSERVED', returnPct: expect.closeTo(50), excessReturnPp: expect.closeTo(35) });
+    expect(r.horizonReturns.M3).toMatchObject({ status: 'OBSERVED', returnPct: expect.closeTo(25) });
+    expect(r.horizonReturns.M1).toMatchObject({ status: 'OBSERVED', returnPct: expect.closeTo(15.3846, 2) });
+  });
 });

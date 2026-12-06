@@ -111,39 +111,77 @@ function resultHistory(rows, scope = 'CONSOLIDATED', limit = 4) {
   return [...byPeriod.values()].sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).slice(0, limit);
 }
 
-function mergeIntegratedResults(results, records, asOf) {
+function historyResults(docs = [], cutoff = Date.now()) {
+  const byPeriod = new Map();
+  for (const row of [...docs].sort(newest)) {
+    const fin = row?.statement;
+    if (!fin || fin.statementScope !== 'CONSOLIDATED' || fin.figuresFromOcr && !fin.quarterEnded) continue;
+    const periodEnd = String(fin.quarterEnded || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd) || dateValue(row.filing_date) > cutoff) continue;
+    const rev = validNumber(fin.revenue);
+    if (!(rev > 0) || byPeriod.has(periodEnd)) continue;
+    byPeriod.set(periodEnd, {
+      periodEnd, revenueCr: rev, revenueYoYPct: validNumber(fin.revenueYoYGrowthPct),
+      groupPatCr: validNumber(fin.patTotalIncludingMinority ?? fin.pat),
+      ebitdaMarginPct: validNumber(fin.ebitdaMarginPct), ebitdaMarginBpsDelta: validNumber(fin.ebitdaMarginBpsDelta),
+      patCr: validNumber(fin.pat), patYoYPct: validNumber(fin.patYoYGrowthPct),
+      patBasis: fin.patBasis || null, filingId: null, filingDate: row.filing_date || null,
+      url: row.source_url || null, sourceHash: null, sourceStatus: 'HISTORY_PDF_VERIFIED', coverage: 'COMPLETE'
+    });
+  }
+  return byPeriod;
+}
+
+function mergeIntegratedResults(results, records, asOf, historyDocs = []) {
+  const historyByPeriod = historyResults(historyDocs, asOf);
   const byPeriod = new Map(results.map(item => [item.periodEnd, item]));
+  for (const [periodEnd, item] of historyByPeriod) {
+    if (!byPeriod.has(periodEnd)) byPeriod.set(periodEnd, item);
+  }
   const latest = latestConsolidatedRevisions(records, asOf);
   const growth = (current, prior) => Number.isFinite(current) && Number.isFinite(prior) && prior > 0
     ? Math.round((current / prior - 1) * 10000) / 100 : null;
   const agrees = (pdfValue, exchangeValue) => Number.isFinite(pdfValue) && Number.isFinite(exchangeValue) &&
     Math.abs(pdfValue - exchangeValue) <= 0.015;
+  const nearRevenue = (pdfVal, xbrlVal) => Number.isFinite(pdfVal) && Number.isFinite(xbrlVal) && xbrlVal > 0 &&
+    Math.abs(pdfVal - xbrlVal) / xbrlVal <= 0.025;
   for (const [periodEnd, { record, conflict }] of latest) {
     if (conflict) continue;
     const { quarter, priorQuarter, ixbrlUrl, xbrlUrl } = record.statement;
     const pdf = byPeriod.get(periodEnd);
+    const histPdf = historyByPeriod.get(periodEnd);
     const url = ixbrlUrl || xbrlUrl;
     const hasOwners = quarter.ownersPatStatus === 'RECONCILED' && Number.isFinite(quarter.ownersPatCr);
     // Keep supplemental PDF metrics and the result-score connection only when the underlying result agrees.
-    const corroboratedPdf = pdf && agrees(pdf.revenueCr, quarter.revenueCr) &&
+    const corroboratedPdf = pdf && pdf.filingId && agrees(pdf.revenueCr, quarter.revenueCr) &&
       (pdf.groupPatCr === null || agrees(pdf.groupPatCr, quarter.groupPatCr)) &&
       (pdf.patBasis !== 'OWNERS' || (hasOwners && agrees(pdf.patCr, quarter.ownersPatCr))) ? pdf : null;
-    const patCr = hasOwners ? quarter.ownersPatCr : quarter.groupPatCr;
+    const matchedHist = histPdf && nearRevenue(histPdf.revenueCr, quarter.revenueCr) ? histPdf : null;
     const yearAgo = (Number(periodEnd.slice(0, 4)) - 1) + periodEnd.slice(4);
     const priorRecord = latest.get(yearAgo);
     const previousStatement = priorRecord && !priorRecord.conflict ? priorRecord.record.statement : null;
-    const comparativePat = hasOwners ? priorQuarter?.ownersPatCr : priorQuarter?.groupPatCr;
-    const previouslyFiledPat = hasOwners ? previousStatement?.quarter.ownersPatCr : previousStatement?.quarter.groupPatCr;
+    const comparativeOwners = hasOwners ? priorQuarter?.ownersPatCr : null;
+    const previouslyFiledOwners = hasOwners ? previousStatement?.quarter.ownersPatCr : null;
+    const ownersPrior = comparativeOwners ?? previouslyFiledOwners;
+    const canCompareGroup = Number.isFinite(quarter.groupPatCr) &&
+      (priorQuarter?.groupPatCr != null || previousStatement?.quarter.groupPatCr != null);
+    const useOwners = Boolean(hasOwners && (ownersPrior != null || !canCompareGroup));
+    const patCr = useOwners ? quarter.ownersPatCr : quarter.groupPatCr;
+    const comparativePat = useOwners ? priorQuarter?.ownersPatCr : priorQuarter?.groupPatCr;
+    const previouslyFiledPat = useOwners ? previousStatement?.quarter.ownersPatCr : previousStatement?.quarter.groupPatCr;
     const priorPat = comparativePat ?? previouslyFiledPat;
     const patComparisonSourceUrl = comparativePat != null ? url
       : previouslyFiledPat != null ? previousStatement.ixbrlUrl || previousStatement.xbrlUrl : null;
+    const xbrlRevYoY = growth(quarter.revenueCr, priorQuarter?.revenueCr ?? previousStatement?.quarter.revenueCr);
+    const xbrlPatYoY = growth(patCr, priorPat);
     byPeriod.set(periodEnd, { periodEnd, revenueCr: quarter.revenueCr, groupPatCr: quarter.groupPatCr,
-      revenueYoYPct: growth(quarter.revenueCr, priorQuarter?.revenueCr ?? previousStatement?.quarter.revenueCr),
-      ebitdaMarginPct: corroboratedPdf?.ebitdaMarginPct ?? null,
-      ebitdaMarginBpsDelta: corroboratedPdf?.ebitdaMarginBpsDelta ?? null,
+      revenueYoYPct: xbrlRevYoY ?? matchedHist?.revenueYoYPct ?? null,
+      ebitdaMarginPct: corroboratedPdf?.ebitdaMarginPct ?? matchedHist?.ebitdaMarginPct ?? null,
+      ebitdaMarginBpsDelta: corroboratedPdf?.ebitdaMarginBpsDelta ?? matchedHist?.ebitdaMarginBpsDelta ?? null,
       url, filingDate: corroboratedPdf?.filingDate ?? record.published_at,
       filingId: corroboratedPdf?.filingId ?? null, sourceStatus: 'EXCHANGE_XBRL',
-      patCr, patYoYPct: growth(patCr, priorPat), patBasis: hasOwners ? 'OWNERS' : 'GROUP', patSourceUrl: url, patComparisonSourceUrl });
+      patCr, patYoYPct: xbrlPatYoY ?? matchedHist?.patYoYPct ?? null, patBasis: useOwners ? 'OWNERS' : 'GROUP',
+      patSourceUrl: url, patComparisonSourceUrl });
   }
   return [...byPeriod.values()].sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).slice(0, 4);
 }
@@ -239,8 +277,13 @@ function reviewedLedgerForTicker(ticker, claims, evaluations, asOf, ledgerStatus
 }
 
 /** Read-only, source-linked observations. Unknown promise outcomes remain unknown rather than becoming failures or wins. */
-export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims = [], evaluations = [], holdings = [], integratedResults = [], ledgerStatus = 'NOT_LOADED', generatedAt = new Date().toISOString() } = {}) {
+export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims = [], evaluations = [], holdings = [], integratedResults = [], historyDocs = [], ledgerStatus = 'NOT_LOADED', generatedAt = new Date().toISOString() } = {}) {
   const byTicker = new Map();
+  const historyByTicker = new Map();
+  for (const doc of historyDocs) {
+    if (!historyByTicker.has(doc.ticker)) historyByTicker.set(doc.ticker, []);
+    historyByTicker.get(doc.ticker).push(doc);
+  }
   const holdingsByStock = new Map();
   for (const holding of holdings) {
     if (!holdingsByStock.has(holding.stock_id)) holdingsByStock.set(holding.stock_id, []);
@@ -275,7 +318,7 @@ export function buildPortfolioEvidenceBook({ stocks = [], filings = [], claims =
         commercialDevelopments.push({ text: item.quote, stage: item.stage, ...source, url });
       }
     }
-    const results = mergeIntegratedResults(resultHistory(sourceRows), integratedResults.filter(row => row.stock_id === stock.id), dateValue(generatedAt));
+    const results = mergeIntegratedResults(resultHistory(sourceRows), integratedResults.filter(row => row.stock_id === stock.id), dateValue(generatedAt), historyByTicker.get(ticker) || []);
     const standaloneResults = resultHistory(sourceRows, 'STANDALONE');
     return {
       ticker, companyName: stock.company_name || ticker,
@@ -394,11 +437,14 @@ export async function loadPortfolioEvidenceInputs(pool) {
           AND COALESCE(ca.event_analysis->>'foreign_filing','false')<>'true'
           AND ca.event_analysis->'institutional_verdict' IS NOT NULL) x WHERE x.rn<=40`, [tickers]),
     pool.query("SELECT stock_id,quarter,promoters,fiis,diis,public_holding,others,created_at,source_url,source_sha256,fetched_at FROM shareholding WHERE stock_id=ANY($1::uuid[])", [stockIds]),
-    pool.query("SELECT to_regclass('public.management_guidance_claims') AS claims, to_regclass('public.management_guidance_evaluations') AS evaluations, to_regclass('public.integrated_result_evidence') AS integrated")
+    pool.query("SELECT to_regclass('public.management_guidance_claims') AS claims, to_regclass('public.management_guidance_evaluations') AS evaluations, to_regclass('public.integrated_result_evidence') AS integrated, to_regclass('public.guidance_history_documents') AS history")
   ]);
   const integratedResults = ledgerTables[0]?.integrated ? (await pool.query(`SELECT stock_id, published_at, first_verified_at, content_sha256, statement
     FROM integrated_result_evidence WHERE stock_id=ANY($1::uuid[]) AND period_end >= CURRENT_DATE - 730`, [stockIds])).rows : [];
-  if (!ledgerTables[0]?.claims || !ledgerTables[0]?.evaluations) return { stocks, filings, claims: [], evaluations: [], holdings, integratedResults, ledgerStatus: 'MIGRATION_PENDING' };
+  const historyDocs = ledgerTables[0]?.history ? (await pool.query(`SELECT ticker, filing_date, source_url, statement
+    FROM guidance_history_documents WHERE ticker=ANY($1::text[]) AND doc_kind='RESULTS' AND status='COMPLETE'
+      AND statement IS NOT NULL AND filing_date >= NOW()-INTERVAL '730 days' ORDER BY filing_date DESC`, [tickers])).rows : [];
+  if (!ledgerTables[0]?.claims || !ledgerTables[0]?.evaluations) return { stocks, filings, claims: [], evaluations: [], holdings, integratedResults, historyDocs, ledgerStatus: 'MIGRATION_PENDING' };
   const [{ rows: claims }, { rows: evaluations }] = await Promise.all([
     pool.query(`SELECT c.*, c.target_period_end::text AS target_period_end, a.filing_date AS source_filing_date FROM management_guidance_claims c
       JOIN corporate_announcements a ON a.id=c.source_announcement_id AND a.ticker=c.ticker
@@ -408,5 +454,5 @@ export async function loadPortfolioEvidenceInputs(pool) {
       JOIN corporate_announcements a ON a.id=e.outcome_announcement_id AND a.ticker=c.ticker
       WHERE c.ticker=ANY($1::text[]) AND COALESCE(a.event_analysis->>'foreign_filing','false') <> 'true' ORDER BY e.created_at DESC`, [tickers])
   ]);
-  return { stocks, filings, claims, evaluations, holdings, integratedResults, ledgerStatus: 'AVAILABLE' };
+  return { stocks, filings, claims, evaluations, holdings, integratedResults, historyDocs, ledgerStatus: 'AVAILABLE' };
 }
