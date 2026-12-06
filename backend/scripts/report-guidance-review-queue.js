@@ -75,7 +75,8 @@ async function run(output) {
         : track.measure === 'UNCLEAR' ? `measure unclear: the year-to-date figure management cited (₹${track.versions[0].ytdAnchorCr} Cr) is not revenue, and total income was not read`
         : track.state === 'IN_PROGRESS' && track.pacing.length ? `in progress, ${track.pacing.at(-1).ytd} ${clean(track.pacing.at(-1).status)}` : track.state.replaceAll('_', ' ').toLowerCase();
       const actual = track.fullYearStatementUrl ? `${link('Full-year result', track.fullYearStatementUrl)}: ${outcome}` : outcome;
-      lines.push(`| ${track.fy} ${track.label} | ${link(track.original.text, first.url)} · ${first.date} | ${link(track.final.text, last.url)} · ${last.date} | ${actual} | ${clean(reviewStep(track))} |`);
+      const finalLabel = last?.derived ? `~${track.final.text} (derived${last.modality === 'CONDITIONAL' ? ' conditional' : ''} ${last.change.toLowerCase()})` : track.final.text;
+      lines.push(`| ${track.fy} ${track.label} | ${link(track.original.text, first.url)} · ${first.date} | ${link(finalLabel, last.url)} · ${last.date} | ${actual} | ${clean(reviewStep(track))} |`);
     }
     lines.push('');
   }

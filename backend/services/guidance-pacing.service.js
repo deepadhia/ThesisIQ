@@ -120,20 +120,33 @@ export function computeGuidancePacing({ commitments = [], fin = null } = {}) {
   return { items, fiscalYear: fy, mode: finalMode ? "FINAL" : "PACING" };
 }
 
+const RUPEE_ABS_CFG = {
+  REVENUE_ABS: {
+    ytd: f => f.ytdRevenue, ytdPy: f => f.ytdRevenuePrior, fyPy: f => f.fyPriorRevenue, ytdGrowth: f => f.ytdRevenueYoYGrowthPct,
+    fy: f => f.fyRevenue, fyPyEnd: f => f.fyRevenuePrior, label: f => f.measureLabel || "Revenue"
+  },
+  PAT_ABS: {
+    ytd: f => f.ytdPat, ytdPy: f => f.ytdPatPrior, fyPy: f => f.fyPriorPat, ytdGrowth: f => f.ytdPatYoYGrowthPct,
+    fy: f => f.fyPat, fyPyEnd: f => f.fyPatPrior, label: () => "Profit"
+  }
+};
+
 function buildItem({ kind, lo, hi, isRange, fin, fy, ytdLabel, restLabel, statement }) {
   const base = { kind, fy, ytdLabel, restLabel, statement: String(statement || "").slice(0, 200), key: `${kind}|${fy}` };
 
-  if (kind === "REVENUE_GROWTH" || kind === "REVENUE_ABS") {
-    const { ytdRevenue: ytd, ytdRevenuePrior: ytdPy, fyPriorRevenue: fyPy } = fin;
-    if (!(ytdPy > 0)) return null;
+  if (kind === "REVENUE_GROWTH" || kind === "REVENUE_ABS" || kind === "PAT_ABS") {
+    const absCfg = RUPEE_ABS_CFG[kind];
+    const ytd = absCfg ? absCfg.ytd(fin) : fin.ytdRevenue;
+    const ytdPy = absCfg ? absCfg.ytdPy(fin) : fin.ytdRevenuePrior;
+    const fyPy = absCfg ? absCfg.fyPy(fin) : fin.fyPriorRevenue;
+    if (typeof ytd !== "number" || !(ytdPy > 0)) return null;
     const haveBase = Number.isFinite(fyPy) && fyPy > ytdPy;
     const restPrior = haveBase ? fyPy - ytdPy : null;
-    const ytdGrowth = fin.ytdRevenueYoYGrowthPct ?? ((ytd / ytdPy) - 1) * 100;
-    // A full-year revenue target can be neither below what the year to date already reported nor far outside last year's revenue:
-    // such a figure is a segment, a quarter or a mis-extraction (real: CCL "Rs 550 Cr" against H1 revenue of 2,411 Cr).
-    if (kind === "REVENUE_ABS") {
-      if (hi < ytd) return null;
-      if (haveBase && (hi < 0.9 * fyPy || lo > 3 * fyPy)) return null;
+    const rawGrowth = absCfg ? absCfg.ytdGrowth(fin) : fin.ytdRevenueYoYGrowthPct;
+    const ytdGrowth = rawGrowth ?? ((ytd / ytdPy) - 1) * 100;
+    if (absCfg) {
+      if (kind === "REVENUE_ABS" && (hi < ytd || (haveBase && (hi < 0.9 * fyPy || lo > 3 * fyPy)))) return null;
+      if (kind === "PAT_ABS" && haveBase && (lo < 0.25 * fyPy || (fyPy > 20 && lo > 10 * fyPy))) return null;
       if (!haveBase) return null;   // what the rest of the year must deliver cannot be said without last year's full year
     }
     if (kind === "REVENUE_GROWTH" && !haveBase) return runRateItem({ base, label: "Revenue growth", lo, hi, isRange, ytdGrowth, ytdLabel, fy });
@@ -141,7 +154,7 @@ function buildItem({ kind, lo, hi, isRange, fin, fy, ytdLabel, restLabel, statem
     const targetHi = kind === "REVENUE_GROWTH" ? fyPy * (1 + hi / 100) : hi;
     const needLo = targetLo - ytd, needHi = targetHi - ytd;
     const guidedText = kind === "REVENUE_GROWTH" ? `${band(lo, isRange ? hi : null)} growth` : `₹${inr(lo)}${isRange && hi !== lo ? `–${inr(hi)}` : ""} Cr`;
-    const label = kind === "REVENUE_GROWTH" ? "Revenue growth" : fin.measureLabel || "Revenue";
+    const label = absCfg ? absCfg.label(fin) : "Revenue growth";
     if (needLo <= 0) {
       return { ...base, guidedText, status: "AHEAD", ytdGrowthPct: ytdGrowth, requiredLowPct: null, requiredHighPct: null, gapPts: null,
         line: `${EMOJI.AHEAD} *AHEAD* — ${label} ${fy} guide ${guidedText}: target already exceeded by ${ytdLabel} (₹${inr(ytd)} Cr)` };
@@ -287,7 +300,7 @@ export function compactPacing(items = []) {
   }));
 }
 
-const KIND_LABEL = { REVENUE_GROWTH: "Revenue growth", REVENUE_ABS: "Revenue", PAT_GROWTH: "Profit growth", EBITDA_MARGIN: "EBITDA margin" };
+const KIND_LABEL = { REVENUE_GROWTH: "Revenue growth", REVENUE_ABS: "Revenue", PAT_GROWTH: "Profit growth", PAT_ABS: "Profit", EBITDA_MARGIN: "EBITDA margin" };
 
 
 /** Growth guide when the filing does not print last year's full year: the year-to-date growth against the band (no claim about what the rest must deliver). */
@@ -310,14 +323,16 @@ function buildFinalItem({ kind, lo, hi, isRange, fin, fy, statement }) {
     const status = a >= lo ? "MET" : a >= lo - PACING.partialGrowthPts ? "PARTIAL" : "MISSED";
     return done(status, "Revenue growth", `${band(lo, isRange ? hi : null)} growth`, `${sgn(a)} (₹${inr(fin.fyRevenue)} Cr vs ₹${inr(fin.fyRevenuePrior)} Cr)`, { gapPts: n1(lo - a) });
   }
-  if (kind === "REVENUE_ABS") {
-    const a = fin.fyRevenue;
-    if (!(a > 0) || !(fin.fyRevenuePrior > 0) || lo < 0.5 * fin.fyRevenuePrior || lo > 3 * fin.fyRevenuePrior) return null;
+  if (kind === "REVENUE_ABS" || kind === "PAT_ABS") {
+    const absCfg = RUPEE_ABS_CFG[kind];
+    const a = absCfg.fy(fin), prior = absCfg.fyPyEnd(fin);
+    if (typeof a !== "number") return null;
+    if (kind === "REVENUE_ABS" && (!(a > 0) || !(prior > 0) || lo < 0.5 * prior || lo > 3 * prior)) return null;
+    if (kind === "PAT_ABS" && prior > 0 && (lo < 0.25 * prior || (prior > 20 && lo > 10 * prior))) return null;
     const inLine = !(isRange && hi > lo) && a < lo && a >= lo * (1 - PACING.inLinePointPct / 100);
-    const status = a >= lo || inLine ? "MET" : (a / lo) * 100 >= PACING.partialRupeePct ? "PARTIAL" : "MISSED";
-    // the measure management named: revenue from operations, or total income (revenue + other income)
-    return done(status, fin.measureLabel || "Revenue", `₹${inr(lo)}${isRange && hi !== lo ? `–${inr(hi)}` : ""} Cr`,
-      `₹${inr(a)} Cr (${n1((a / lo) * 100)}% of the target${inLine ? ", in line with a point target" : ""})`, { gapPts: n1(((lo - a) / lo) * 100) });
+    const status = a >= lo || inLine ? "MET" : a > 0 && (a / lo) * 100 >= PACING.partialRupeePct ? "PARTIAL" : "MISSED";
+    const delivered = a > 0 ? `₹${inr(a)} Cr (${n1((a / lo) * 100)}% of the target${inLine ? ", in line with a point target" : ""})` : `₹${inr(a)} Cr`;
+    return done(status, absCfg.label(fin), `₹${inr(lo)}${isRange && hi !== lo ? `–${inr(hi)}` : ""} Cr`, delivered, { gapPts: n1(((lo - a) / lo) * 100) });
   }
   if (kind === "PAT_GROWTH") {
     const a = fin.fyPatYoYGrowthPct;
@@ -336,7 +351,7 @@ function buildFinalItem({ kind, lo, hi, isRange, fin, fy, statement }) {
   return null;
 }
 
-const KIND_NAME = { REVENUE_GROWTH: "Revenue growth", REVENUE_ABS: "Revenue", PAT_GROWTH: "Profit growth", EBITDA_MARGIN: "EBITDA margin" };
+const KIND_NAME = { REVENUE_GROWTH: "Revenue growth", REVENUE_ABS: "Revenue", PAT_GROWTH: "Profit growth", PAT_ABS: "Profit", EBITDA_MARGIN: "EBITDA margin" };
 
 /**
  * The verified track record of a stock's ORIGINAL full-year guides (rows of guidance_outcomes, initial = true), most recent first.

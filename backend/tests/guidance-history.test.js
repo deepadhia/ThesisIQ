@@ -1201,4 +1201,47 @@ describe('closing coverage gaps (2026-12-05 audit)', () => {
     expect(fy25Margin).toMatchObject({ state: 'JUDGED', outcomeOnOriginal: { status: 'MET' } });
     expect(fy26Growth).toMatchObject({ state: 'JUDGED', outcomeOnOriginal: { status: 'MET' } });
   });
+
+  it('chains conditional relative percentage and pp revisions onto existing same-year tracks without replacing the original guide or inventing orphan tracks', () => {
+    const docs = [
+      callDoc('2025-05-02T10:00:00Z', [
+        claim({ metricKey: 'CONSOLIDATED_REVENUE', unit: 'INR crores', targetPeriod: "FY '26", targetLow: 2650, targetHigh: 2650,
+          businessScope: 'CONSOLIDATED', accountingScope: 'CONSOLIDATED',
+          sourceQuote: "As we look ahead to FY '26, we are providing a guidance of INR 2,650 crores in consolidated revenue" }),
+      ]),
+      callDoc('2025-10-18T10:00:00Z', [
+        claim({ metricKey: 'CONSOLIDATED_REVENUE', unit: 'INR crores', targetPeriod: 'FY26', targetLow: 2650, targetHigh: 2650,
+          businessScope: 'CONSOLIDATED', accountingScope: 'CONSOLIDATED',
+          sourceQuote: 'We reiterate our consolidated revenue guidance of INR 2,650 crores for FY26.' }),
+        claim({ metricKey: 'EBITDA_MARGIN', unit: 'PERCENT', targetPeriod: 'FY26', targetLow: 24, targetHigh: 24,
+          businessScope: 'CONSOLIDATED', accountingScope: 'CONSOLIDATED',
+          sourceQuote: 'We maintain our EBITDA margin guidance of 24% for FY26.' }),
+      ]),
+      callDoc('2026-01-17T10:00:00Z', [
+        claim({ metricKey: 'REVENUE', unit: 'PERCENT', targetPeriod: 'FY2026', modality: 'CONDITIONAL', targetLow: null, targetHigh: 5,
+          businessScope: 'CONSOLIDATED', accountingScope: 'CONSOLIDATED',
+          sourceQuote: "On a consolidated basis, FY '26 revenue may be lower by up to approximately 5 percentage and adjusted EBITDA margins may be lower by up to approximately 2 percentage compared to our earlier guidance." }),
+        claim({ metricKey: 'EBITDA_MARGIN', unit: 'PERCENT', targetPeriod: 'FY2026', modality: 'CONDITIONAL', targetLow: null, targetHigh: 2,
+          businessScope: 'CONSOLIDATED', accountingScope: 'CONSOLIDATED',
+          sourceQuote: "On a consolidated basis, FY '26 revenue may be lower by up to approximately 5 percentage and adjusted EBITDA margins may be lower by up to approximately 2 percentage compared to our earlier guidance." }),
+        // Relative cut on a metric/year with NO prior guide must never invent an orphan track
+        claim({ metricKey: 'EBITDA_MARGIN', unit: 'PERCENT', targetPeriod: 'FY28', modality: 'FIRM', targetLow: 1.5, targetHigh: 2.5,
+          businessScope: 'CONSOLIDATED', accountingScope: 'CONSOLIDATED',
+          sourceQuote: 'our margin comes down maybe by 1.5% to 2.5% compared to our earlier guidance.' }),
+      ]),
+    ];
+
+    const res = buildShareTrajectory({ ticker: 'AAA', documents: docs, asOf: '2026-06-01T00:00:00Z' });
+    expect(res.tracks).toHaveLength(2);
+    const rev = res.tracks.find(t => t.kind === 'REVENUE_ABS' && t.fy === 'FY26');
+    const margin = res.tracks.find(t => t.kind === 'EBITDA_MARGIN' && t.fy === 'FY26');
+    expect(rev.original).toMatchObject({ date: '2025-05-02', text: '₹2650 Cr' });
+    expect(rev.versions.at(-1)).toMatchObject({ date: '2026-01-17', change: 'CUT', lo: 2517.5, hi: 2650, derived: true, modality: 'CONDITIONAL' });
+    expect(rev.cut).toBe(1);
+    expect(margin.original).toMatchObject({ date: '2025-10-18', text: '24%' });
+    expect(margin.versions.at(-1)).toMatchObject({ date: '2026-01-17', change: 'CUT', lo: 22, hi: 24, derived: true, modality: 'CONDITIONAL' });
+
+    const md = trajectoryMarkdown([res]).join('\n');
+    expect(md).toContain('derived conditional cut');
+  });
 });

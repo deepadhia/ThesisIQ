@@ -6,7 +6,7 @@
  * revenue it read as a 96.7% miss; on management's measure it is 99.75%.
  */
 import { describe, expect, it } from 'vitest';
-import { measureContext, metricMentionInContext, statedRevenueBasis } from '../services/guidance-measure-basis.service.js';
+import { QUOTE_MUST_SAY, claimMetricKind, measureContext, metricMentionInContext, statedRevenueBasis } from '../services/guidance-measure-basis.service.js';
 
 const inox = `Yes. Good morning, gentlemen. My first question is you seem to be very confident on the guidance which you had given earlier, which is 20% for the year, which effectively implies almost a 50% jump in the 4Q revenue. What gives you confidence of such a sharp execution ramp-up in 4Q?
 I don't think 50% we have to achieve because so far, we have achieved around INR 971 crores and our target numbers are around INR 1,350 crores for this year. So, it's around INR 400 crores we have to do.`;
@@ -89,5 +89,30 @@ Analyst: Got it. And what about volume expansion for this year? Management: I wo
       unit: 'percent',
       sourceQuote: 'a quote missing from the transcript'
     }, unrelated)).toBe(false);
+  });
+});
+
+describe('paceable metric kinds including rupee PAT targets', () => {
+  it('recognises company-wide rupee PAT / profitability targets as PAT_ABS while rejecting JV share, per-ton profit, and margin declines', () => {
+    expect(claimMetricKind({ metricKey: 'PAT', unit: 'INR_CR' })).toBe('PAT_ABS');
+    expect(claimMetricKind({ metricKey: 'profitability', unit: 'INR_CRORES' })).toBe('PAT_ABS');
+    expect(claimMetricKind({ metricKey: 'profit', unit: 'INR_CRORES' })).toBe('PAT_ABS');
+    expect(QUOTE_MUST_SAY.PAT_ABS.test('A year back, we projected to double our profitability to Rs. +800 crores.')).toBe(true);
+    expect(QUOTE_MUST_SAY.PAT_ABS.test('On track for ₹1,000 Cr PAT in FY27.')).toBe(true);
+
+    expect(claimMetricKind({ metricKey: 'share of profit', unit: 'INR crores' })).toBeNull();
+    expect(claimMetricKind({ metricKey: 'copper profitability', unit: 'INR/TON' })).toBeNull();
+    expect(claimMetricKind({ metricKey: 'PAT', unit: 'INR' })).toBeNull();
+    expect(claimMetricKind({ metricKey: 'EBITDA margin decline', unit: 'PERCENT' })).toBeNull();
+    expect(claimMetricKind({ metricKey: 'EBITDA margin growth', unit: 'PERCENT' })).toBeNull();
+  });
+
+  it('confirms PAT_ABS in surrounding Q&A context only when both profit/PAT and crore/rupee units appear nearby', () => {
+    const call = 'Analyst: Where do you see FY27 net profit heading?\nCFO: We are very confident of crossing 800 crores by FY27.';
+    expect(metricMentionInContext({
+      metricKey: 'PAT',
+      unit: 'INR_CRORES',
+      sourceQuote: 'We are very confident of crossing 800 crores by FY27.'
+    }, call)).toBe(true);
   });
 });

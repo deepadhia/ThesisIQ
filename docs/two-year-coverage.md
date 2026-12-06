@@ -1,11 +1,11 @@
 # Two-year coverage: results and earnings calls
 
-Generated 2026-12-06T09:20:05.775Z. Read-only.
+Generated 2026-12-06T10:59:19.752Z. Read-only.
 
 E = exchange XBRL. P = results PDF read with a proven period. S = filed standalone comparative. T = earnings-call transcript. R = transcribed earnings-call recording.
 … = pending. n/a = no source located or source unavailable (n/a✓ = confirmed by the owner). ? = needs review.
 
-Results: AVAILABLE 155, STANDALONE_COMPARATIVE 2, PENDING 3, NOT_AVAILABLE 0, NEEDS_REVIEW 0.
+Results: AVAILABLE 158, STANDALONE_COMPARATIVE 2, PENDING 0, NOT_AVAILABLE 0, NEEDS_REVIEW 0.
 Calls: AVAILABLE 134, STANDALONE_COMPARATIVE 0, PENDING 1, NOT_AVAILABLE 24, NEEDS_REVIEW 1.
 
 ## Results statements
@@ -17,7 +17,7 @@ Calls: AVAILABLE 134, STANDALONE_COMPARATIVE 0, PENDING 1, NOT_AVAILABLE 24, NEE
 | CCL | E | E | E | E | P | E | E | E |
 | ELECON | P | E | P | E | P | E | P | E |
 | GRAVITA | E | E | E | E | P | E | P | E |
-| HBLENGINE | … | E | P | P | … | E | E | E |
+| HBLENGINE | P | E | P | P | P | E | E | E |
 | HSCL | P | E | P | E | E | E | E | E |
 | INOXINDIA | E | E | E | E | E | E | E | E |
 | JSLL | S | S | E | E | E | E | P | E |
@@ -26,7 +26,7 @@ Calls: AVAILABLE 134, STANDALONE_COMPARATIVE 0, PENDING 1, NOT_AVAILABLE 24, NEE
 | MOREPENLAB | P | E | P | E | P | E | P | E |
 | POLICYBZR | P | E | E | E | E | E | E | E |
 | QPOWER | E | E | E | E | E | E | E | E |
-| SBCL | … | E | P | E | E | E | P | E |
+| SBCL | P | E | P | E | E | E | P | E |
 | SHAKTIPUMP | P | E | E | E | P | E | P | E |
 | SJS | E | E | E | E | E | E | E | E |
 | SKIPPER | E | E | E | E | E | E | E | E |
@@ -77,7 +77,4 @@ Quarters with no earnings-call transcript or recording located in the stored fee
 | Share | Kind | Quarter | Status | Why |
 |---|---|---|---|---|
 | GRAVITA | CALL | Dec 25 | NEEDS_REVIEW | reader gave up: INCOMPLETE: recording transcription: fetch failed: UND_ERR_CONNECT_TIMEOUT; https fallback: timeout |
-| HBLENGINE | RESULTS | Dec 24 | PENDING | retrying: PENDING: OCR_REQUIRED; PENDING: OCR_REQUIRED \| 1 read(s) due for the current reader |
-| HBLENGINE | RESULTS | Dec 25 | PENDING | retrying: INCOMPLETE: OCR_REQUIRED \| 1 read(s) due for the current reader |
-| HBLENGINE | CALL | Sep 26 | PENDING | 1 read(s) due for the current reader |
-| SBCL | RESULTS | Dec 24 | PENDING | retrying: PENDING: OCR_REQUIRED; PENDING: OCR_REQUIRED |
+| HBLENGINE | CALL | Sep 26 | PENDING | retrying: INCOMPLETE |

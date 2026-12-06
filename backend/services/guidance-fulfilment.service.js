@@ -17,7 +17,7 @@
  * Pure, except loadGuidanceFulfilmentInputs (read-only SELECTs). No ticker-specific logic.
  */
 import { computeGuidancePacing, paceStructuredGuide, pacingSeverity } from './guidance-pacing.service.js';
-import { QUOTE_MUST_SAY, claimMetricKind, normaliseClaimUnit as normaliseUnit, statedRevenueBasis } from './guidance-measure-basis.service.js';
+import { QUOTE_MUST_SAY, claimMetricKind, normaliseClaimUnit as normaliseUnit, parseRelativeRevision, statedRevenueBasis } from './guidance-measure-basis.service.js';
 
 /** Outlook thresholds (percent growth guided for the company as a whole). One documented, generic config. */
 export const OUTLOOK = { strongGrowthPct: 20, growthPct: 12, lookbackDays: 200 };
@@ -108,25 +108,62 @@ export function bulletToGuides(text, ctx) {
 const COMPANY_SCOPE = /\b(?:COMPANY|CONSOLIDATED|GROUP|OVERALL|TOTAL|ENTITY|WHOLE|ENTIRE)\b/;
 // words in the QUOTE that make a figure a part of the business, whatever scope the extractor assigned
 const PART_OF_BUSINESS = /\b(?:segment|division|vertical|subsidiary|subsidiaries|jv|jvc|joint venture|brand|export|domestic|aftermarket|business unit|plant|facility)\b/i;
-const CURRENT_YEAR_WORDS = /^(?:THISYEAR|CURRENTYEAR|YEAREND|YEAR-END|FULLYEAR|FORTHEYEAR|THEYEAR|CURRENTFISCALYEAR|THISFISCALYEAR|FY|ANNUAL)$/;
+const CURRENT_YEAR_WORDS = /^(?:THISYEAR|CURRENTYEAR|CURRENTFY|THISFY|YEAREND|YEAR-END|FULLYEAR|FORTHEYEAR|THEYEAR|CURRENTFISCALYEAR|THISFISCALYEAR|FY|ANNUAL)$/;
+const NEXT_YEAR_WORDS = /^(?:NEXTYEAR|NEXTFISCALYEAR|NEXTFY|FOLLOWINGYEAR)$/;
+
+const stripLegalSuffix = value => String(value || '').toUpperCase()
+  .replace(/\bSHARE\s+PRICE\b/g, '')
+  .replace(/\b(?:PRIVATE|PVT\.?|PUBLIC)?\s*(?:LIMITED|LTD\.?|INC\.?|CORP\.?)\b/g, '')
+  .replace(/[^A-Z0-9]+/g, ' ').trim();
+
+function isListedCompanyScope(businessScope, companyName) {
+  if (!businessScope || !companyName) return false;
+  const a = stripLegalSuffix(businessScope);
+  const b = stripLegalSuffix(companyName);
+  return Boolean(a && b && a.length >= 4 && a === b);
+}
+
+/** Parse a single fiscal year label (`FY26`, `FY 2026-27`, `FY '25-'26`), or relative current/next year when allowed. */
+function parseFiscalYearPeriod(rawPeriod, quote, { allowRelative = false, currentFy = null } = {}) {
+  const compact = String(rawPeriod || '').toUpperCase().replace(/[\u2018\u2019']/g, '').replace(/[\u2013\u2014]/g, '-').replace(/[\s_]+/g, '');
+  let fy = /^FY(\d{2}|20\d{2})$/.exec(compact)?.[1];
+  let relative = false;
+  if (!fy && !/\bblended\b/i.test(String(quote || ''))) {
+    const m4 = /^FY(20\d{2})-(\d{2}|20\d{2})$/.exec(compact);
+    const m2 = !m4 && /^FY(\d{2})-(\d{2})$/.exec(compact);
+    if (m4) {
+      const y1 = Number(m4[1]), y2 = m4[2].length === 4 ? Number(m4[2]) : 2000 + Number(m4[2]);
+      if (y2 === y1 + 1) fy = String(y2);
+    } else if (m2) {
+      const y1 = 2000 + Number(m2[1]), y2 = 2000 + Number(m2[2]);
+      if (y2 === y1 + 1) fy = String(y2);
+    }
+  }
+  if (!fy && allowRelative && currentFy) {
+    if (CURRENT_YEAR_WORDS.test(compact)) { fy = currentFy.slice(2); relative = true; }
+    else if (NEXT_YEAR_WORDS.test(compact)) { fy = String(Number(currentFy.slice(2)) + 1).padStart(2, '0'); relative = true; }
+  }
+  return fy ? { fy: `FY${fy.slice(-2)}`, relative } : null;
+}
 
 /**
  * Shared reading of a ledger/discovery claim: fiscal year, company-wide or not, and the inferences made to get there.
  * A REVIEWED claim must state CONSOLIDATED/STANDALONE, a company-wide business scope and an explicit fiscal year. An unreviewed
  * (candidate or discovered) claim is display-only, so two inferences are allowed and recorded as flags: an UNRESOLVED accounting
- * scope when the business scope is company-wide or unstated and the quote names no part of the business (SCOPE_INFERRED), and a
- * relative "this year / year end / full year" period read as the statement's fiscal year (PERIOD_FROM_RELATIVE_WORDING).
+ * scope when the business scope is company-wide, the listed parent name, or unstated and the quote names no part of the business
+ * (SCOPE_INFERRED), and relative current/next year wording resolved against the filing fiscal year (PERIOD_FROM_RELATIVE_WORDING).
  */
-function readClaim(c, { currentFy = null } = {}) {
+function readClaim(c, { currentFy = null, companyName = null, allowConditional = false } = {}) {
   const status = String(c.review_status ?? c.reviewStatus ?? 'CANDIDATE').toUpperCase();
   const reviewed = status === 'REVIEWED' && !c.tier;
   const flags = [];
   if (status === 'REJECTED') return { skip: 'REJECTED_IN_REVIEW' };
-  if (String(c.modality || '').toUpperCase() !== 'FIRM') return { skip: 'NOT_FIRM' };
+  const modality = String(c.modality || '').toUpperCase();
+  if (modality !== 'FIRM' && !(allowConditional && modality === 'CONDITIONAL')) return { skip: 'NOT_FIRM' };
   const quote = String(c.source_quote ?? c.sourceQuote ?? '');
   let scope = String(c.accounting_scope ?? c.accountingScope ?? '').toUpperCase();
   const business = String(c.business_scope ?? c.businessScope ?? '').toUpperCase().replace(/_/g, ' ').trim();
-  const businessCompany = COMPANY_SCOPE.test(business);
+  const businessCompany = COMPANY_SCOPE.test(business) || (!reviewed && !PART_OF_BUSINESS.test(quote) && isListedCompanyScope(business, companyName));
   const businessUnstated = !business || /^(?:UNRESOLVED|UNKNOWN|N\/?A|NULL)$/.test(business);
   if (!['CONSOLIDATED', 'STANDALONE'].includes(scope)) {
     if (reviewed || scope === 'SEGMENT' || !(businessCompany || businessUnstated) || PART_OF_BUSINESS.test(quote)) return { skip: 'SCOPE_NOT_COMPANY' };
@@ -136,21 +173,45 @@ function readClaim(c, { currentFy = null } = {}) {
     if (reviewed || !businessUnstated || PART_OF_BUSINESS.test(quote)) return { skip: 'BUSINESS_SCOPE_NOT_COMPANY_WIDE' };
     flags.push('SCOPE_INFERRED');
   }
-  const period = String(c.target_period ?? c.targetPeriod ?? '').toUpperCase().replace(/[\s_]+/g, '');
-  let fy = /^FY'?(\d{2}|20\d{2})$/.exec(period)?.[1];
-  if (!fy && !reviewed && currentFy && CURRENT_YEAR_WORDS.test(period)) { fy = currentFy.slice(2); flags.push('PERIOD_FROM_RELATIVE_WORDING'); }
-  if (!fy) return { skip: 'PERIOD_NOT_A_SINGLE_FISCAL_YEAR' };
-  return { status, scope, fy: `FY${fy.slice(-2)}`, flags, quote };
+  const period = parseFiscalYearPeriod(c.target_period ?? c.targetPeriod, quote, { allowRelative: !reviewed, currentFy });
+  if (!period) return { skip: 'PERIOD_NOT_A_SINGLE_FISCAL_YEAR' };
+  if (period.relative) flags.push('PERIOD_FROM_RELATIVE_WORDING');
+  return { status, modality, scope, fy: period.fy, flags, quote };
+}
+
+/** A relative percentage or percentage-point revision against an earlier company guide, or null. */
+export function readRelativeRevisionClaim(claim, { currentFy = null, companyName = null } = {}) {
+  const c = claim || {};
+  const rev = parseRelativeRevision(c);
+  if (!rev) return null;
+  const read = readClaim(c, { currentFy, companyName, allowConditional: true });
+  if (read.skip) return null;
+  return {
+    ...rev,
+    fy: read.fy,
+    accountingScope: read.scope,
+    modality: read.modality,
+    statement: read.quote,
+    flags: read.flags,
+    ytdAnchorCr: num(c.ytdAnchorCr ?? c.ytd_anchor_cr),
+    source: {
+      tier: c.tier || (read.status === 'REVIEWED' ? 'REVIEWED_LEDGER' : 'LEDGER_CANDIDATE'),
+      claimId: c.id ?? null,
+      filingId: c.source_announcement_id ?? c.sourceAnnouncementId ?? null,
+      url: c.source_url ?? c.sourceUrl ?? null
+    }
+  };
 }
 
 /** A ledger claim as a structured guide, or {skip: reason}. Only firm, issuer-attributed, company-wide, single-year claims are paced. */
-export function ledgerClaimToGuide(claim, { currentFy = null } = {}) {
+export function ledgerClaimToGuide(claim, { currentFy = null, companyName = null } = {}) {
   const c = claim || {};
-  const read = readClaim(c, { currentFy });
+  const read = readClaim(c, { currentFy, companyName });
   if (read.skip) return read;
   const kind = claimMetricKind(c);
   if (!kind) return { skip: 'METRIC_NOT_PACEABLE' };
   const reviewed = String(c.review_status ?? c.reviewStatus ?? '').toUpperCase() === 'REVIEWED' && !c.tier;
+  if (!reviewed && kind === 'EBITDA_MARGIN' && parseRelativeRevision(c)) return { skip: 'RELATIVE_DELTA_NOT_ABSOLUTE_TARGET' };
   if (!reviewed && kind === 'REVENUE_GROWTH' && /\bvolume\b/i.test(read.quote)) return { skip: 'VOLUME_NOT_REVENUE' };
   if (!reviewed && kind === 'REVENUE_ABS' &&
       /\b(?:if|assuming|provided that|subject to|you can (?:consider|take))\b/i.test(read.quote)) {

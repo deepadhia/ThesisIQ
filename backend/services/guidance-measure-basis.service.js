@@ -22,10 +22,13 @@ const ANCHORS = [
   new RegExp(String.raw`\b(?:so\s+far|till\s+date|till\s+now|year[\s-]to[\s-]date|ytd)\b[^.?!]{0,40}?${AMOUNT}`, 'gi')
 ];
 const GROWTH_MODIFIER = /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b/i;
+const RUPEE_UNIT_RE = /crore|\bcr\b|₹|\brs\.?|\binr/i;
+const PAT_WORDS = /\b(?:pat|profits?(?:\s+after\s+tax)?|net\s+profit|profitability|bottom[\s-]?line)\b/i;
 
 export const normaliseClaimUnit = unit => {
   const u = String(unit || '').toUpperCase();
   if (/PCT|PERCENT|%/.test(u)) return 'PCT';
+  if (/BPS|BASIS[\s_]*POINTS?/.test(u)) return 'BPS';
   if (/\bCR\b|CRORE|INR_?CR/.test(u)) return 'INR_CR';
   return u;
 };
@@ -33,10 +36,15 @@ export const normaliseClaimUnit = unit => {
 /** Paceable metric kind for a claim, or null when the metric/unit is outside trajectory tracking. */
 export function claimMetricKind(claim) {
   const metric = String(claim?.metric_key ?? claim?.metricKey ?? '').toUpperCase();
+  const metricWords = metric.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   const unit = normaliseClaimUnit(claim?.unit);
-  if (/VOLUME|SEGMENT|ORDER|CAPEX|CAPACITY|CAGR|CONTRIBUTION|SHARE|CONTENT/.test(metric)) return null;
-  if (/EBITDA.*MARGIN|OPERATING.*MARGIN/.test(metric) && unit === 'PCT') return 'EBITDA_MARGIN';
-  if (/\bPAT\b|PROFIT/.test(metric.replace(/_/g, ' ')) && /GROWTH/.test(metric) && unit === 'PCT') return 'PAT_GROWTH';
+  if (/VOLUME|SEGMENT|ORDER|CAPEX|CAPACITY|CAGR|CONTRIBUTION|SHARE|CONTENT|DECLINE|DROP|DECREASE|REDUCTION|CUT|DELTA/.test(metric)) return null;
+  if (/EBITDA.*MARGIN|OPERATING.*MARGIN/.test(metric) && !/GROWTH/.test(metric) && unit === 'PCT') return 'EBITDA_MARGIN';
+  if (/\bPAT\b|PROFIT/.test(metricWords) && /GROWTH/.test(metric) && unit === 'PCT') return 'PAT_GROWTH';
+  if ((/\b(?:PAT|NET\s*PROFIT|PROFIT\s*AFTER\s*TAX|PROFITABILITY)\b/.test(metricWords) || metricWords === 'PROFIT') &&
+      unit === 'INR_CR' && !/GROWTH|MARGIN|TON|PER\s*SHARE|EPS/.test(metricWords)) {
+    return 'PAT_ABS';
+  }
   if (/EBITDA/.test(metric) && /GROWTH/.test(metric) && !/MARGIN/.test(metric) && unit === 'PCT') return 'EBITDA_GROWTH';
   if (/REVENUE|SALES|TOPLINE|TURNOVER|TOTAL[\s_]*INCOME/.test(metric)) {
     if (/GROWTH/.test(metric) && unit === 'PCT') return 'REVENUE_GROWTH';
@@ -49,17 +57,64 @@ export const QUOTE_MUST_SAY = {
   EBITDA_MARGIN: /\bmargins?\b/i,
   EBITDA_GROWTH: GROWTH_MODIFIER,
   PAT_GROWTH: GROWTH_MODIFIER,
+  PAT_ABS: new RegExp(`^(?=[\\s\\S]*(?:${PAT_WORDS.source}))(?=[\\s\\S]*(?:${RUPEE_UNIT_RE.source}))`, 'i'),
   REVENUE_GROWTH: /^(?=[\s\S]*\b(?:revenues?|sales|top[\s-]?line|turnover)\b)(?=[\s\S]*\b(?:grow(?:th|ing|s)?|increase|up by|higher|cagr)\b)/i,
-  REVENUE_ABS: /crore|\bcr\b|₹|\brs\.?|\binr/i   // "INR1,300" has no word break between INR and the digit
+  REVENUE_ABS: RUPEE_UNIT_RE   // "INR1,300" has no word break between INR and the digit
 };
 
 const CONTEXT_MUST_SAY = {
   EBITDA_MARGIN: [/\bebitda\b|\boperating\s+(?:profit|margin)\b|\bopm\b/i, /\bmargins?\b/i],
   EBITDA_GROWTH: [/\bebitda\b|\boperating\s+profit\b/i, GROWTH_MODIFIER],
-  PAT_GROWTH: [/\b(?:pat|profits?(?:\s+after\s+tax)?|net\s+profit|bottom[\s-]?line)\b/i, GROWTH_MODIFIER],
+  PAT_GROWTH: [PAT_WORDS, GROWTH_MODIFIER],
+  PAT_ABS: [PAT_WORDS, RUPEE_UNIT_RE],
   REVENUE_GROWTH: [REVENUE_WORDS, /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b|\bcagr\b/i],
-  REVENUE_ABS: [/\b(?:revenues?|sales|top[\s-]?line|turnover|total\s+income)\b/i, /crore|\bcr\b|₹|\brs\.?|\binr/i]
+  REVENUE_ABS: [/\b(?:revenues?|sales|top[\s-]?line|turnover|total\s+income)\b/i, RUPEE_UNIT_RE]
 };
+
+const REL_DOWN = /\b(?:lower|reduce[ds]?|cut|trim(?:med)?|decline[ds]?|drop(?:s|ped)?|decrease[ds]?|comes?\s+down|down)\b[^.?!]{0,25}\b(?:by|up\s+to)\b|\brevis(?:ed|ing)\s+down(?:wards?)?\s+by\b/i;
+const REL_UP = /\b(?:higher|raise[ds]?|increase[ds]?|expand(?:s|ed)?|improve[ds]?|up)\b[^.?!]{0,25}\b(?:by|up\s+to)\b|\brevis(?:ed|ing)\s+up(?:wards?)?\s+by\b/i;
+const PRIOR_GUIDE_REF = /\b(?:compared\s+to|from|versus|vs\.?|against)\s+(?:our\s+|the\s+)?(?:earlier|previous|initial|prior|original)\s+(?:guidance|guide|estimate|target)/i;
+const MARGIN_LEVEL_AT = /\b(?:margin|ebitda)\s+(?:of|at|around|between|to\s+be)\s+\d/i;
+
+/**
+ * Parse a claim expressed as a relative percentage or percentage-point adjustment to an earlier target (e.g. "revenue may
+ * be lower by up to 5% and EBITDA margin lower by 2% compared to earlier guidance", or "margin comes down by 1.5% to 2.5%").
+ * Returns null when the claim is a normal absolute level/growth target rather than a relative delta.
+ */
+export function parseRelativeRevision(claim) {
+  const metric = String(claim?.metric_key ?? claim?.metricKey ?? '').toUpperCase().replace(/_/g, ' ').trim();
+  const unit = normaliseClaimUnit(claim?.unit);
+  if (!['PCT', 'BPS'].includes(unit)) return null;
+  if (/VOLUME|SEGMENT|ORDER|CAPEX|CAPACITY|CAGR|CONTRIBUTION|SHARE|CONTENT|TAX|DEBT/.test(metric)) return null;
+  let kind = null, scale = null, subjectTest = null;
+  if (/EBITDA.*MARGIN|OPERATING.*MARGIN/.test(metric)) {
+    kind = 'EBITDA_MARGIN'; scale = 'PP_DELTA'; subjectTest = /\b(?:margins?|ebitda)\b/i;
+  } else if ((/\b(?:REVENUE|SALES|TOPLINE|TURNOVER)\b/.test(metric)) && !/GROWTH|MARGIN/.test(metric)) {
+    kind = 'REVENUE_ABS'; scale = 'PCT_RELATIVE'; subjectTest = REVENUE_WORDS;
+  } else if ((/\b(?:PAT|NET\s*PROFIT|PROFIT\s*AFTER\s*TAX|PROFITABILITY)\b/.test(metric) || metric === 'PROFIT') && !/GROWTH|MARGIN/.test(metric)) {
+    kind = 'PAT_ABS'; scale = 'PCT_RELATIVE'; subjectTest = PAT_WORDS;
+  } else {
+    return null;
+  }
+  const quote = String(claim?.source_quote ?? claim?.sourceQuote ?? '');
+  if (!subjectTest.test(quote)) return null;
+  // Inspect clause near the subject first so mixed sentences pick each metric's own direction
+  const clause = quote.slice(Math.max(0, quote.search(subjectTest)), Math.min(quote.length, quote.search(subjectTest) + 95));
+  const down = REL_DOWN.test(clause) || (!REL_UP.test(clause) && REL_DOWN.test(quote));
+  const up = !down && (REL_UP.test(clause) || REL_UP.test(quote));
+  if (!down && !up) return null;
+  if (up && kind !== 'EBITDA_MARGIN' && !PRIOR_GUIDE_REF.test(quote)) return null;
+  if (kind === 'EBITDA_MARGIN' && MARGIN_LEVEL_AT.test(clause) && !PRIOR_GUIDE_REF.test(quote)) return null;
+  const rawLo = claim?.target_low ?? claim?.targetLow;
+  const rawHi = claim?.target_high ?? claim?.targetHigh;
+  const lo = rawLo === null || rawLo === undefined || rawLo === '' ? null : Number(rawLo);
+  const hi = rawHi === null || rawHi === undefined || rawHi === '' ? null : Number(rawHi);
+  const divisor = unit === 'BPS' ? 100 : 1;
+  const dLo = Number.isFinite(lo) ? Math.abs(lo) / divisor : 0;
+  const dHi = Number.isFinite(hi) ? Math.abs(hi) / divisor : dLo;
+  if (!(dHi > 0) || dHi > 50) return null;
+  return { kind, scale, direction: down ? 'CUT' : 'RAISE', deltaLo: Math.min(dLo, dHi), deltaHi: Math.max(dLo, dHi) };
+}
 
 /** Whether a paceable unreviewed claim still needs surrounding-passage confirmation because its quote omits the metric. */
 export function needsMetricConfirmation(claim) {

@@ -9,13 +9,13 @@
  * Provisional: the guides are unreviewed, exact-quote-validated extractions; the outcomes come from the deterministic parser on
  * the filed statement (our EBITDA excludes other income). Pure; no ticker-specific logic.
  */
-import { ledgerClaimToGuide } from './guidance-fulfilment.service.js';
+import { ledgerClaimToGuide, readRelativeRevisionClaim } from './guidance-fulfilment.service.js';
 import { paceStructuredGuide } from './guidance-pacing.service.js';
 import { isPlausibleResultPeriod, quarterEndBefore } from './financial-validator.service.js';
 import { latestConsolidatedRevisions } from './xbrl/integratedStatementReplay.js';
 
 export const DELIVERY = { minJudged: 2, deliversShare: 0.75, overPromisesShare: 0.34, changeTolerancePct: 0.02 };
-const KIND_TEXT = { REVENUE_GROWTH: 'Revenue growth', REVENUE_ABS: 'Revenue', EBITDA_MARGIN: 'EBITDA margin', EBITDA_GROWTH: 'EBITDA growth', PAT_GROWTH: 'Profit growth' };
+const KIND_TEXT = { REVENUE_GROWTH: 'Revenue growth', REVENUE_ABS: 'Revenue', EBITDA_MARGIN: 'EBITDA margin', EBITDA_GROWTH: 'EBITDA growth', PAT_GROWTH: 'Profit growth', PAT_ABS: 'Profit' };
 
 const fyOfDate = date => {
   const d = new Date(date);
@@ -130,7 +130,8 @@ const CHECK_FIELDS = {
   REVENUE_ABS: [['fyRevenue', 'fyRevenuePrior', 'fyPriorRevenue']],
   EBITDA_MARGIN: [['fyEbitda', 'fyEbitdaPrior', 'fyPriorEbitda'], ['fyRevenue', 'fyRevenuePrior', 'fyPriorRevenue']],
   EBITDA_GROWTH: [['fyEbitda', 'fyEbitdaPrior', 'fyPriorEbitda']],
-  PAT_GROWTH: [['fyPat', 'fyPatPrior', 'fyPriorPat']]
+  PAT_GROWTH: [['fyPat', 'fyPatPrior', 'fyPriorPat']],
+  PAT_ABS: [['fyPat', 'fyPatPrior', 'fyPriorPat']]
 };
 export const CORROBORATION_TOLERANCE_PCT = 2;
 
@@ -185,57 +186,118 @@ function priorYearRevenue(statements, fy) {
 }
 
 const TIER_PRIORITY = { REVIEWED_LEDGER: 0, LEDGER_CANDIDATE: 1, DISCOVERED_CANDIDATE: 2 };
+const round1 = v => Math.round(v * 10) / 10;
 
-/** Every paceable guide stated in calls / decks / source-linked ledger claims, with target fiscal year. */
-export function guidesFromDocuments(documents = [], claims = [], cutoff = Infinity) {
-  const guides = [];
+function collectFromSources(documents = [], claims = [], cutoff = Infinity, mapper) {
+  const out = [];
   for (const d of documents) {
     if (d.doc_kind === 'RESULTS' || d.status !== 'COMPLETE') continue;
     const filingFy = fyOfDate(d.filing_date);
     for (const claim of d.claims || []) {
-      const g = ledgerClaimToGuide({ ...claim, tier: 'DISCOVERED_CANDIDATE', sourceUrl: claim.sourceUrl || d.source_url }, { currentFy: filingFy });
-      if (g.skip) continue;
-      // said after its target year had ended: a description of the past, not a promise ("we had given guidance of ...")
-      if (fyEndDate(g.fy) && Date.parse(d.filing_date) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) continue;
-      guides.push({ kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate: d.filing_date, docKind: d.doc_kind, quote: g.statement,
-        url: claim.sourceUrl || d.source_url, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: d.status,
-        measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null, tier: g.source?.tier || 'DISCOVERED_CANDIDATE' });
+      const mapped = mapper({ ...claim, tier: 'DISCOVERED_CANDIDATE', sourceUrl: claim.sourceUrl || d.source_url }, {
+        filingFy, filingDate: d.filing_date, docKind: d.doc_kind, status: d.status, url: claim.sourceUrl || d.source_url
+      });
+      if (mapped) out.push(mapped);
     }
   }
   for (const claim of claims) {
     const filingDate = claim.source_filing_date || claim.filing_date || claim.reviewed_at || claim.created_at;
     if (!filingDate || Date.parse(filingDate) > cutoff) continue;
-    const g = ledgerClaimToGuide(claim, { currentFy: fyOfDate(filingDate) });
-    if (g.skip) continue;
-    if (fyEndDate(g.fy) && Date.parse(filingDate) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) continue;
-    guides.push({ kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate, docKind: 'LEDGER', quote: g.statement,
-      url: claim.source_url || claim.sourceUrl || null, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: 'COMPLETE',
-      measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null, tier: g.source?.tier || 'LEDGER_CANDIDATE' });
+    const mapped = mapper(claim, {
+      filingFy: fyOfDate(filingDate), filingDate, docKind: 'LEDGER', status: 'COMPLETE', url: claim.source_url || claim.sourceUrl || null
+    });
+    if (mapped) out.push(mapped);
   }
-  return guides.sort((a, b) => Date.parse(a.filingDate) - Date.parse(b.filingDate));
+  return out.sort((a, b) => Date.parse(a.filingDate) - Date.parse(b.filingDate));
 }
 
-/** One version per filing day (a call and its deck on the same day are one statement of the guide); reviewed/higher-tier wins, then a band over a bare floor. */
-function versionsOf(guides) {
+/** Every paceable guide stated in calls / decks / source-linked ledger claims, with target fiscal year. */
+export function guidesFromDocuments(documents = [], claims = [], cutoff = Infinity, { companyName = null } = {}) {
+  return collectFromSources(documents, claims, cutoff, (claim, ctx) => {
+    const g = ledgerClaimToGuide(claim, { currentFy: ctx.filingFy, companyName });
+    if (g.skip) return null;
+    // said after its target year had ended: a description of the past, not a promise ("we had given guidance of ...")
+    if (fyEndDate(g.fy) && Date.parse(ctx.filingDate) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) return null;
+    return {
+      kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate: ctx.filingDate, docKind: ctx.docKind, quote: g.statement,
+      url: ctx.url, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: ctx.status,
+      measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null, tier: g.source?.tier || 'DISCOVERED_CANDIDATE'
+    };
+  });
+}
+
+function relativeRevisionsFromDocuments(documents = [], claims = [], cutoff = Infinity, { companyName = null } = {}) {
+  return collectFromSources(documents, claims, cutoff, (claim, ctx) => {
+    const r = readRelativeRevisionClaim(claim, { currentFy: ctx.filingFy, companyName });
+    if (!r) return null;
+    if (fyEndDate(r.fy) && Date.parse(ctx.filingDate) > Date.parse(`${fyEndDate(r.fy)}T23:59:59+05:30`)) return null;
+    return {
+      kind: r.kind, fy: r.fy, scale: r.scale, direction: r.direction, deltaLo: r.deltaLo, deltaHi: r.deltaHi,
+      modality: r.modality, filingDate: ctx.filingDate, docKind: ctx.docKind, quote: r.statement,
+      url: ctx.url, accountingScope: r.accountingScope, flags: r.flags || [], ytdAnchorCr: r.ytdAnchorCr ?? null,
+      tier: r.source?.tier || 'DISCOVERED_CANDIDATE'
+    };
+  });
+}
+
+function dedupeByDay(items, preferBetterBand = false) {
   const byDay = new Map();
   const rankOf = g => TIER_PRIORITY[g.tier] ?? 9;
-  for (const g of guides) {
+  for (const g of items) {
     const day = iso(g.filingDate);
     const prev = byDay.get(day);
     const betterTier = prev && rankOf(g) < rankOf(prev);
-    const sameTierBetterBand = prev && rankOf(g) === rankOf(prev) && banded(g) && !banded(prev);
+    const sameTierBetterBand = preferBetterBand && prev && rankOf(g) === rankOf(prev) && banded(g) && !banded(prev);
     if (!prev || betterTier || sameTierBetterBand) byDay.set(day, g);
   }
+  return byDay;
+}
+
+function applyRelativeDelta(prev, rev) {
+  let lo, hi;
+  if (rev.scale === 'PCT_RELATIVE') {
+    lo = rev.direction === 'CUT' ? round1(prev.lo * (1 - rev.deltaHi / 100)) : round1(prev.lo * (1 + rev.deltaLo / 100));
+    hi = rev.direction === 'CUT' ? round1(prev.hi * (1 - rev.deltaLo / 100)) : round1(prev.hi * (1 + rev.deltaHi / 100));
+  } else {
+    lo = rev.direction === 'CUT' ? round1(prev.lo - rev.deltaHi) : round1(prev.lo + rev.deltaLo);
+    hi = rev.direction === 'CUT' ? round1(prev.hi - rev.deltaLo) : round1(prev.hi + rev.deltaHi);
+  }
+  if (!(lo > 0) || hi < lo) return null;
+  return { lo, hi: Math.max(lo, hi) };
+}
+
+/** One version per filing day; relative percentage/pp revisions chain only onto an earlier guide of the same track. */
+function versionsOf(guides, relativeRevisions = []) {
+  const byDay = dedupeByDay(guides, true);
+  const relByDay = dedupeByDay(relativeRevisions, false);
+  const events = [...byDay.entries()].map(([day, g]) => ({ day, type: 'FIRM', item: g }));
+  for (const [day, rev] of relByDay.entries()) {
+    if (!byDay.has(day)) events.push({ day, type: 'REL', item: rev });
+  }
+  events.sort((a, b) => Date.parse(a.item.filingDate) - Date.parse(b.item.filingDate));
   const versions = [];
-  for (const g of [...byDay.values()].sort((a, b) => Date.parse(a.filingDate) - Date.parse(b.filingDate))) {
+  for (const { day, type, item } of events) {
     const last = versions[versions.length - 1];
+    if (type === 'REL') {
+      if (!last) continue;
+      const derived = applyRelativeDelta(last, item);
+      if (!derived) continue;
+      versions.push({
+        date: day, lo: derived.lo, hi: derived.hi, change: item.direction === 'CUT' ? 'CUT' : 'RAISED',
+        quote: item.quote, url: item.url, docKind: item.docKind, accountingScope: item.accountingScope,
+        flags: item.flags, measureBasis: last.measureBasis ?? null, ytdAnchorCr: item.ytdAnchorCr ?? null,
+        tier: item.tier, derived: true, modality: item.modality,
+        relativeDelta: { direction: item.direction, scale: item.scale, deltaLo: item.deltaLo, deltaHi: item.deltaHi }
+      });
+      continue;
+    }
     let change = 'INITIAL';
     if (last) {
-      const d = mid(g) - mid(last);
+      const d = mid(item) - mid(last);
       change = Math.abs(d) <= Math.max(0.05, Math.abs(mid(last)) * DELIVERY.changeTolerancePct) ? 'MAINTAINED' : d > 0 ? 'RAISED' : 'CUT';
     }
-    versions.push({ date: iso(g.filingDate), lo: g.lo, hi: g.hi, change, quote: g.quote, url: g.url, docKind: g.docKind,
-      accountingScope: g.accountingScope, flags: g.flags, measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null, tier: g.tier });
+    versions.push({ date: day, lo: item.lo, hi: item.hi, change, quote: item.quote, url: item.url, docKind: item.docKind,
+      accountingScope: item.accountingScope, flags: item.flags, measureBasis: item.measureBasis ?? null, ytdAnchorCr: item.ytdAnchorCr ?? null, tier: item.tier });
   }
   return versions;
 }
@@ -279,13 +341,14 @@ export function onTotalIncome(fin) {
 }
 
 const band = (kind, lo, hi) => {
-  const suffix = kind === 'REVENUE_ABS' ? ' Cr' : '%';
-  const prefix = kind === 'REVENUE_ABS' ? '₹' : '';
+  const isRupee = kind === 'REVENUE_ABS' || kind === 'PAT_ABS';
+  const suffix = isRupee ? ' Cr' : '%';
+  const prefix = isRupee ? '₹' : '';
   return hi > lo ? `${prefix}${lo}–${hi}${suffix}` : `${prefix}${lo}${suffix}`;
 };
 
 /** The trajectory of every (metric, fiscal year) guide of one share. */
-export function buildShareTrajectory({ ticker, documents = [], integratedResults = [], claims = [], asOf = new Date().toISOString() } = {}) {
+export function buildShareTrajectory({ ticker, companyName = null, documents = [], integratedResults = [], claims = [], asOf = new Date().toISOString() } = {}) {
   const cutoff = Date.parse(asOf);
   const knownDocuments = documents.filter(document => Date.parse(document.filing_date) <= cutoff);
   const storedStatements = statementsByPeriod(knownDocuments);
@@ -300,9 +363,12 @@ export function buildShareTrajectory({ ticker, documents = [], integratedResults
   const statements = filesConsolidated ? allStatements.filter(s => s.fin.statementScope === 'CONSOLIDATED') : allStatements;
   const primaryScope = filesConsolidated ? 'CONSOLIDATED' : statements.some(s => s.fin.statementScope === 'STANDALONE') ? 'STANDALONE' : null;
   const matchesScope = (guide, scope) => guide.accountingScope === 'UNRESOLVED' || guide.accountingScope === scope;
-  const guides = guidesFromDocuments(knownDocuments, claims, cutoff).filter(guide => !primaryScope || matchesScope(guide, primaryScope));
+  const guides = guidesFromDocuments(knownDocuments, claims, cutoff, { companyName }).filter(guide => !primaryScope || matchesScope(guide, primaryScope));
+  const relativeRevisions = relativeRevisionsFromDocuments(knownDocuments, claims, cutoff, { companyName }).filter(rev => !primaryScope || matchesScope(rev, primaryScope));
   const groups = new Map();
   for (const g of guides) (groups.get(`${g.kind}|${g.fy}`) || groups.set(`${g.kind}|${g.fy}`, []).get(`${g.kind}|${g.fy}`)).push(g);
+  const relGroups = new Map();
+  for (const r of relativeRevisions) (relGroups.get(`${r.kind}|${r.fy}`) || relGroups.set(`${r.kind}|${r.fy}`, []).get(`${r.kind}|${r.fy}`)).push(r);
   const currentFy = fyOfDate(asOf);
   const tracks = [];
   for (const [key, list] of groups) {
@@ -315,7 +381,8 @@ export function buildShareTrajectory({ ticker, documents = [], integratedResults
       list.splice(0, list.length, ...list.filter(plausible));
       if (!list.length) continue;
     }
-    const versions = versionsOf(list);
+    const relList = relGroups.get(key) || [];
+    const versions = versionsOf(list, relList);
     const original = versions[0], final = versions[versions.length - 1];
     // The original guide of a year is given by its first quarter (or earlier, in the previous year's last calls). A guide first
     // seen after 31 July of its year means the original was not captured (outside the history window, or never given): judging
@@ -343,7 +410,8 @@ export function buildShareTrajectory({ ticker, documents = [], integratedResults
     const pacing = statements.filter(s => !s.fin.fyEnded && [6, 9].includes(s.fin.ytdMonths) && fyOfPeriodEnd(s.fin.quarterEnded) === fy)
       .map(s => {
         const guide = versionsOf(list.filter(g => matchesScope(g, s.fin.statementScope) &&
-          Date.parse(g.filingDate) <= Date.parse(s.filingDate))).at(-1);
+          Date.parse(g.filingDate) <= Date.parse(s.filingDate)),
+          relList.filter(r => matchesScope(r, s.fin.statementScope) && Date.parse(r.filingDate) <= Date.parse(s.filingDate))).at(-1);
         const fin = guide && onMeasure(guide, s.fin);
         return { s, guide, item: fin && paceStructuredGuide({ kind, lo: guide.lo, hi: guide.hi, fy, fin }) };
       })
@@ -422,6 +490,7 @@ export function buildPortfolioTrajectory({ documents = [], jobs = [], stocks = [
   for (const d of documents) (byTicker.get(d.ticker) || byTicker.set(d.ticker, []).get(d.ticker)).push(d);
   const jobByTicker = new Map(jobs.map(j => [j.ticker, j]));
   const tickerById = new Map(stocks.map(stock => [stock.id, stock.ticker]));
+  const companyByTicker = new Map(stocks.map(stock => [stock.ticker, stock.company_name || stock.companyName || null]));
   const claimsByTicker = new Map();
   for (const claim of claims) {
     const ticker = claim.ticker || tickerById.get(claim.stock_id);
@@ -433,7 +502,8 @@ export function buildPortfolioTrajectory({ documents = [], jobs = [], stocks = [
     if (ticker) (exchangeByTicker.get(ticker) || exchangeByTicker.set(ticker, []).get(ticker)).push(record);
   }
   const shares = [...new Set([...byTicker.keys(), ...jobByTicker.keys(), ...claimsByTicker.keys()])]
-    .map(ticker => ({ ...buildShareTrajectory({ ticker, documents: byTicker.get(ticker) || [],
+    .map(ticker => ({ ...buildShareTrajectory({ ticker, companyName: companyByTicker.get(ticker) || null,
+      documents: byTicker.get(ticker) || [],
       integratedResults: exchangeByTicker.get(ticker) || [], claims: claimsByTicker.get(ticker) || [], asOf }), job: jobByTicker.get(ticker) || null }));
   return shares.sort((a, b) => DELIVERY_ORDER.indexOf(a.delivery.label) - DELIVERY_ORDER.indexOf(b.delivery.label) || a.ticker.localeCompare(b.ticker));
 }
@@ -453,7 +523,9 @@ export function trajectoryMarkdown(shares = []) {
     if (!s.tracks.length) continue;
     lines.push(`### ${s.ticker} guidance trajectory`, '');
     for (const t of s.tracks) {
-      const chain = t.versions.map(v => `${v.date} ${band(t.kind, v.lo, v.hi)}${v.change === 'INITIAL' ? '' : ` (${v.change.toLowerCase()})`}`).join(' → ');
+      const chain = t.versions.map(v => v.derived
+        ? `${v.date} ~${band(t.kind, v.lo, v.hi)} (derived ${v.modality === 'CONDITIONAL' ? 'conditional ' : ''}${v.change.toLowerCase()})`
+        : `${v.date} ${band(t.kind, v.lo, v.hi)}${v.change === 'INITIAL' ? '' : ` (${v.change.toLowerCase()})`}`).join(' → ');
       const ev = t.evidence;
       const evText = !ev ? '' : ev.status === 'CORROBORATED' ? ` [full-year figure confirmed by the ${ev.checks[0].from} filing]`
         : ev.status === 'SINGLE_STATEMENT' ? ' [single statement: no later filing read yet to confirm the figure]' : '';

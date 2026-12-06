@@ -230,6 +230,63 @@ describe('source-linked ledger claims', () => {
       .toMatchObject({ kind: 'EBITDA_MARGIN' });
   });
 
+  it('resolves single-year Indian FY notation (FY 2024-25, FY2026-27, FY 25-26), CURRENT_FY, and unreviewed next year while still rejecting multi-year ranges', () => {
+    const unreviewed = {
+      metricKey: 'REVENUE_GROWTH', businessScope: 'CONSOLIDATED', accountingScope: 'CONSOLIDATED',
+      unit: 'PERCENT', targetLow: 20, targetHigh: 22, modality: 'FIRM', tier: 'DISCOVERED_CANDIDATE',
+      sourceQuote: 'We expect consolidated revenue growth of 20% to 22% for the year.'
+    };
+    expect(ledgerClaimToGuide({ ...unreviewed, targetPeriod: 'FY 2024-25' })).toMatchObject({ fy: 'FY25' });
+    expect(ledgerClaimToGuide({ ...unreviewed, targetPeriod: 'FY2026-27' })).toMatchObject({ fy: 'FY27' });
+    expect(ledgerClaimToGuide({ ...unreviewed, targetPeriod: "FY '25-'26" })).toMatchObject({ fy: 'FY26' });
+    expect(ledgerClaimToGuide({ ...unreviewed, targetPeriod: 'CURRENT_FY' }, { currentFy: 'FY27' })).toMatchObject({
+      fy: 'FY27', flags: ['PERIOD_FROM_RELATIVE_WORDING']
+    });
+    expect(ledgerClaimToGuide({ ...unreviewed, targetPeriod: 'NEXT_YEAR' }, { currentFy: 'FY26' })).toMatchObject({
+      fy: 'FY27', flags: ['PERIOD_FROM_RELATIVE_WORDING']
+    });
+
+    // Multi-year spans and reviewed relative wording remain rejected
+    expect(ledgerClaimToGuide({ ...unreviewed, targetPeriod: 'FY26-FY28' })).toEqual({ skip: 'PERIOD_NOT_A_SINGLE_FISCAL_YEAR' });
+    expect(ledgerClaimToGuide({ ...unreviewed, targetPeriod: 'FY26-28' })).toEqual({ skip: 'PERIOD_NOT_A_SINGLE_FISCAL_YEAR' });
+    expect(ledgerClaimToGuide(claim({ target_period: 'NEXT_YEAR' }), { currentFy: 'FY26' })).toEqual({ skip: 'PERIOD_NOT_A_SINGLE_FISCAL_YEAR' });
+  });
+
+  it('accepts listed parent legal name in unreviewed businessScope when matching companyName, while rejecting subsidiaries', () => {
+    const parentClaim = {
+      metricKey: 'PAT', businessScope: 'PB Fintech Limited', accountingScope: 'UNRESOLVED',
+      targetPeriod: 'FY27', unit: 'INR_CR', targetLow: 1000, targetHigh: 1000, modality: 'FIRM',
+      tier: 'DISCOVERED_CANDIDATE', sourceQuote: 'On track for ₹1,000 Cr PAT in FY27.'
+    };
+    expect(ledgerClaimToGuide(parentClaim, { currentFy: 'FY27', companyName: 'PB Fintech Ltd share price' })).toMatchObject({
+      kind: 'PAT_ABS', fy: 'FY27', lo: 1000, hi: 1000, flags: ['SCOPE_INFERRED']
+    });
+    expect(ledgerClaimToGuide({ ...parentClaim, businessScope: 'Birla Tyres Ltd' }, { currentFy: 'FY27', companyName: 'Himadri Speciality Chemical' }))
+      .toEqual({ skip: 'SCOPE_NOT_COMPANY' });
+  });
+
+  it('rejects relative margin delta quotes from entering as fake low absolute EBITDA margins', () => {
+    const marginDelta = {
+      metricKey: 'EBITDA_margin', businessScope: 'total company', accountingScope: 'CONSOLIDATED',
+      targetPeriod: 'FY28', unit: 'PERCENT', targetLow: 1.5, targetHigh: 2.5, modality: 'FIRM',
+      tier: 'DISCOVERED_CANDIDATE', sourceQuote: 'our margin comes down maybe by 2 or maybe 1.5% to 2.5%, somewhere in those range.'
+    };
+    expect(ledgerClaimToGuide(marginDelta, { currentFy: 'FY27' })).toEqual({ skip: 'RELATIVE_DELTA_NOT_ABSOLUTE_TARGET' });
+  });
+
+  it('paces PAT_ABS on both full-year fyPat and in-year ytdPat', () => {
+    const fyFin = { quarterEnded: '2027-03-31', fyEnded: '2027-03-31', statementScope: 'CONSOLIDATED',
+      fyRevenue: 3100, fyRevenuePrior: 2600, fyPat: 420, fyPatPrior: 257.58 };
+    expect(paceStructuredGuide({ kind: 'PAT_ABS', lo: 400, hi: 400, fy: 'FY27', fin: fyFin })).toMatchObject({
+      kind: 'PAT_ABS', status: 'MET'
+    });
+    expect(paceStructuredGuide({ kind: 'PAT_ABS', lo: 500, hi: 500, fy: 'FY27', fin: fyFin })).toMatchObject({
+      kind: 'PAT_ABS', status: 'MISSED'
+    });
+    const h1Behind = paceStructuredGuide({ kind: 'PAT_ABS', lo: 300, hi: 300, fy: 'FY27', fin });
+    expect(h1Behind).toMatchObject({ kind: 'PAT_ABS', status: 'BEHIND' });
+  });
+
   it('firm company-wide growth claims feed the outlook; segment, volume and aspirational claims do not', () => {
     const growth = claimGrowthGuides([claim({ target_period: 'FY28', target_low: 25, target_high: 30 }),
       claim({ metric_key: 'COMPOSITES_VOLUME_GROWTH' }), claim({ business_scope: 'PE_PIPES' }), claim({ modality: 'ASPIRATIONAL' })], { currentFy: 'FY27' });
