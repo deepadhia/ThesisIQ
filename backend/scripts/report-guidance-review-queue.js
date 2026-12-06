@@ -25,7 +25,7 @@ async function run(output) {
   const inputs = await loadPortfolioEvidenceInputs(pool);
   const tickers = inputs.stocks.map(stock => stock.ticker);
   const { documents, jobs } = await loadGuidanceHistory(pool, { tickers });
-  const trajectories = buildPortfolioTrajectory({ documents, jobs, stocks: inputs.stocks,
+  const trajectories = buildPortfolioTrajectory({ documents, jobs, stocks: inputs.stocks, claims: inputs.claims,
     integratedResults: inputs.integratedResults, asOf: generatedAt });
   const byTicker = new Map(trajectories.map(row => [row.ticker, row]));
   const to = Date.parse(generatedAt);

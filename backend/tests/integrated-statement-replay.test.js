@@ -65,11 +65,30 @@ it('reads other income and total income beside revenue, and marks the replay ver
   const withIncome = xml.replace('</xbrli:xbrl>', `<ind:OtherIncome contextRef="FourD" unitRef="INR">600000</ind:OtherIncome>
   <ind:Income contextRef="FourD" unitRef="INR">14600000</ind:Income></xbrli:xbrl>`);
   const statement = replayIntegratedStatement(withIncome, filing);
-  expect(statement.replayVersion).toBe(2);
+  expect(statement.replayVersion).toBe(3);
   expect(statement.ytd).toMatchObject({ revenueCr: 1.4, otherIncomeCr: 0.06, totalIncomeCr: 1.46 });
   // total income that does not add up from its parts is not trusted
   const broken = withIncome.replace('>14600000<', '>15000000<');
-  expect(replayIntegratedStatement(broken, filing).ytd).toMatchObject({ otherIncomeCr: null, totalIncomeCr: null });
+  expect(replayIntegratedStatement(broken, filing).ytd).toMatchObject({ otherIncomeCr: null, totalIncomeCr: null, ebitdaCr: null });
   // a filing without the rows leaves them empty
-  expect(replayIntegratedStatement(xml, filing).quarter).toMatchObject({ otherIncomeCr: null, totalIncomeCr: null });
+  expect(replayIntegratedStatement(xml, filing).quarter).toMatchObject({ otherIncomeCr: null, totalIncomeCr: null, ebitdaCr: null });
+});
+
+it('derives EBITDA excluding other income from XBRL PBT before exceptional items, finance costs, depreciation and verified other income', () => {
+  const withEbitda = xml.replace('</xbrli:xbrl>', `<ind:OtherIncome contextRef="FourD" unitRef="INR">600500000</ind:OtherIncome>
+  <ind:Income contextRef="FourD" unitRef="INR">22870100000</ind:Income>
+  <ind:ProfitBeforeExceptionalItemsAndTax contextRef="FourD" unitRef="INR">5288400000</ind:ProfitBeforeExceptionalItemsAndTax>
+  <ind:ProfitBeforeTax contextRef="FourD" unitRef="INR">5369700000</ind:ProfitBeforeTax>
+  <ind:FinanceCosts contextRef="FourD" unitRef="INR">130400000</ind:FinanceCosts>
+  <ind:DepreciationDepletionAndAmortisationExpense contextRef="FourD" unitRef="INR">607600000</ind:DepreciationDepletionAndAmortisationExpense>
+  </xbrli:xbrl>`)
+    .replace('<ind:RevenueFromOperations contextRef="FourD" unitRef="INR">14000000</ind:RevenueFromOperations>',
+      '<ind:RevenueFromOperations contextRef="FourD" unitRef="INR">22269600000</ind:RevenueFromOperations>');
+  const statement = replayIntegratedStatement(withEbitda, filing);
+  expect(statement.replayVersion).toBe(3);
+  // 528.84 + 13.04 + 60.76 - 60.05 = 542.59 Cr (ignores post-associate/exceptional PBT 536.97)
+  expect(statement.ytd.ebitdaCr).toBeCloseTo(542.59, 6);
+  // Without verified total income, EBITDA excluding other income stays null
+  const noTotalIncome = withEbitda.replace('<ind:Income contextRef="FourD" unitRef="INR">22870100000</ind:Income>', '');
+  expect(replayIntegratedStatement(noTotalIncome, filing).ytd.ebitdaCr).toBeNull();
 });

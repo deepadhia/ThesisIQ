@@ -47,7 +47,7 @@ export function statementsByPeriod(documents = []) {
   return [...byKey.values()].sort((a, b) => String(a.fin.quarterEnded).localeCompare(String(b.fin.quarterEnded)));
 }
 
-function exchangeAnnualFallback(statements, records, cutoff) {
+function exchangeAnnuals(records, cutoff) {
   const revisions = latestConsolidatedRevisions(records, cutoff);
   const annual = new Map();
   for (const [period, { record, conflict }] of revisions) {
@@ -57,23 +57,59 @@ function exchangeAnnualFallback(statements, records, cutoff) {
     const url = ixbrlUrl || xbrlUrl;
     if (!url || ytd?.start !== `${year - 1}-04-01` || ytd?.end !== period ||
         !Number.isFinite(ytd.revenueCr) || ytd.revenueCr <= 0) continue;
-    annual.set(year, { record, period, revenue: ytd.revenueCr, url });
+    annual.set(year, { record, period, revenue: ytd.revenueCr, ebitda: Number.isFinite(ytd.ebitdaCr) ? ytd.ebitdaCr : null, url });
   }
+  return annual;
+}
+
+function exchangeAnnualFallback(statements, records, cutoff) {
+  const annual = exchangeAnnuals(records, cutoff);
   const consolidatedYears = new Set(statements.filter(s =>
     s.fin.statementScope === 'CONSOLIDATED' && s.fin.fyRevenue > 0).map(s => String(s.fin.fyEnded).slice(0, 10)));
   const recovered = [];
-  for (const [year, { record, period, revenue, url }] of annual) {
+  for (const [year, { record, period, revenue, ebitda, url }] of annual) {
     if (consolidatedYears.has(period)) continue;
     // The exchange annual XML has no prior-year column, and years before the integrated filing (FY24) have no XML: last year's
     // revenue then comes from a consolidated statement that prints it (last year's annual, or this year's half / nine months).
     const prior = annual.get(year - 1) || filedPriorYearRevenue(statements, period);
+    const ebitdaPrior = Number.isFinite(prior?.ebitda) ? prior.ebitda : null;
     recovered.push({ filingDate: record.published_at, url, sourceKind: 'EXCHANGE_XBRL', comparisonUrl: prior?.url || null,
       fin: { quarterEnded: period, fyEnded: period, statementScope: 'CONSOLIDATED', fyRevenue: revenue,
         fyOtherIncome: Number.isFinite(record.statement.ytd.otherIncomeCr) ? record.statement.ytd.otherIncomeCr : null,
         fyRevenuePrior: prior?.revenue ?? null,
-        fyRevenueYoYGrowthPct: prior ? Number(((revenue - prior.revenue) / prior.revenue * 100).toFixed(9)) : null } });
+        fyRevenueYoYGrowthPct: prior ? Number(((revenue - prior.revenue) / prior.revenue * 100).toFixed(9)) : null,
+        fyEbitda: ebitda,
+        fyEbitdaMarginPct: Number.isFinite(ebitda) && revenue > 0 ? Number((ebitda / revenue * 100).toFixed(2)) : null,
+        fyEbitdaPrior: ebitdaPrior,
+        fyEbitdaYoYGrowthPct: Number.isFinite(ebitda) && ebitdaPrior > 0 ? Number(((ebitda - ebitdaPrior) / ebitdaPrior * 100).toFixed(2)) : null } });
   }
   return recovered;
+}
+
+/** Enrich consolidated annual statements with corroborated XBRL EBITDA (when PDF omitted it) and prior-year EBITDA when missing. */
+function enrichConsolidatedEbitda(statements, records, cutoff) {
+  const annual = exchangeAnnuals(records, cutoff);
+  const enriched = statements.map(s => {
+    if (s.fin.statementScope !== 'CONSOLIDATED' || !s.fin.fyEnded || Number.isFinite(s.fin.fyEbitda)) return s;
+    const year = Number(String(s.fin.fyEnded).slice(0, 4));
+    const xbrl = annual.get(year);
+    if (!xbrl || !Number.isFinite(xbrl.ebitda) || !(s.fin.fyRevenue > 0)) return s;
+    if (Math.abs(xbrl.revenue - s.fin.fyRevenue) / s.fin.fyRevenue * 100 > CORROBORATION_TOLERANCE_PCT) return s;
+    return { ...s, comparisonUrl: s.comparisonUrl || xbrl.url,
+      fin: { ...s.fin, fyEbitda: xbrl.ebitda, fyEbitdaMarginPct: Number((xbrl.ebitda / s.fin.fyRevenue * 100).toFixed(2)) } };
+  });
+  return enriched.map(s => {
+    if (s.fin.statementScope !== 'CONSOLIDATED' || !s.fin.fyEnded || !Number.isFinite(s.fin.fyEbitda) || Number.isFinite(s.fin.fyEbitdaPrior)) return s;
+    const fy = fyOfPeriodEnd(s.fin.fyEnded);
+    const prevFy = `FY${String(Number(fy.slice(2)) - 1).padStart(2, '0')}`;
+    const consolidated = enriched.filter(row => row.fin.statementScope === 'CONSOLIDATED');
+    const priorAnnual = consolidated.find(row => row.fin.fyEnded && fyOfPeriodEnd(row.fin.fyEnded) === prevFy && row.fin.fyEbitda > 0);
+    const interim = !priorAnnual && [...consolidated].reverse().find(row => !row.fin.fyEnded && [6, 9].includes(row.fin.ytdMonths) &&
+      fyOfPeriodEnd(row.fin.quarterEnded) === fy && row.fin.fyPriorEbitda > 0);
+    const fyEbitdaPrior = priorAnnual ? Number(priorAnnual.fin.fyEbitda) : interim ? Number(interim.fin.fyPriorEbitda) : null;
+    if (!(fyEbitdaPrior > 0)) return s;
+    return { ...s, fin: { ...s.fin, fyEbitdaPrior, fyEbitdaYoYGrowthPct: Number(((s.fin.fyEbitda - fyEbitdaPrior) / fyEbitdaPrior * 100).toFixed(2)) } };
+  });
 }
 
 /** Last year's consolidated revenue as a filed statement prints it, for the year ending `period`: its own annual, else this year's YTD. */
@@ -148,8 +184,10 @@ function priorYearRevenue(statements, fy) {
     pick(s => ([prevFy, fy, nextFy].includes(fyOf(s)) ? Number(s.fin.revenue) * 4 : 0));
 }
 
-/** Every paceable guide stated in the calls / decks, with the fiscal year it targets (relative wording = the filing's year). */
-export function guidesFromDocuments(documents = []) {
+const TIER_PRIORITY = { REVIEWED_LEDGER: 0, LEDGER_CANDIDATE: 1, DISCOVERED_CANDIDATE: 2 };
+
+/** Every paceable guide stated in calls / decks / source-linked ledger claims, with target fiscal year. */
+export function guidesFromDocuments(documents = [], claims = [], cutoff = Infinity) {
   const guides = [];
   for (const d of documents) {
     if (d.doc_kind === 'RESULTS' || d.status !== 'COMPLETE') continue;
@@ -161,19 +199,32 @@ export function guidesFromDocuments(documents = []) {
       if (fyEndDate(g.fy) && Date.parse(d.filing_date) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) continue;
       guides.push({ kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate: d.filing_date, docKind: d.doc_kind, quote: g.statement,
         url: claim.sourceUrl || d.source_url, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: d.status,
-        measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null });
+        measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null, tier: g.source?.tier || 'DISCOVERED_CANDIDATE' });
     }
+  }
+  for (const claim of claims) {
+    const filingDate = claim.source_filing_date || claim.filing_date || claim.reviewed_at || claim.created_at;
+    if (!filingDate || Date.parse(filingDate) > cutoff) continue;
+    const g = ledgerClaimToGuide(claim, { currentFy: fyOfDate(filingDate) });
+    if (g.skip) continue;
+    if (fyEndDate(g.fy) && Date.parse(filingDate) > Date.parse(`${fyEndDate(g.fy)}T23:59:59+05:30`)) continue;
+    guides.push({ kind: g.kind, fy: g.fy, lo: g.lo, hi: g.hi, filingDate, docKind: 'LEDGER', quote: g.statement,
+      url: claim.source_url || claim.sourceUrl || null, accountingScope: g.accountingScope, flags: g.flags || [], readStatus: 'COMPLETE',
+      measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null, tier: g.source?.tier || 'LEDGER_CANDIDATE' });
   }
   return guides.sort((a, b) => Date.parse(a.filingDate) - Date.parse(b.filingDate));
 }
 
-/** One version per filing day (a call and its deck on the same day are one statement of the guide); a band beats a bare floor. */
+/** One version per filing day (a call and its deck on the same day are one statement of the guide); reviewed/higher-tier wins, then a band over a bare floor. */
 function versionsOf(guides) {
   const byDay = new Map();
+  const rankOf = g => TIER_PRIORITY[g.tier] ?? 9;
   for (const g of guides) {
     const day = iso(g.filingDate);
     const prev = byDay.get(day);
-    if (!prev || (banded(g) && !banded(prev))) byDay.set(day, g);
+    const betterTier = prev && rankOf(g) < rankOf(prev);
+    const sameTierBetterBand = prev && rankOf(g) === rankOf(prev) && banded(g) && !banded(prev);
+    if (!prev || betterTier || sameTierBetterBand) byDay.set(day, g);
   }
   const versions = [];
   for (const g of [...byDay.values()].sort((a, b) => Date.parse(a.filingDate) - Date.parse(b.filingDate))) {
@@ -184,7 +235,7 @@ function versionsOf(guides) {
       change = Math.abs(d) <= Math.max(0.05, Math.abs(mid(last)) * DELIVERY.changeTolerancePct) ? 'MAINTAINED' : d > 0 ? 'RAISED' : 'CUT';
     }
     versions.push({ date: iso(g.filingDate), lo: g.lo, hi: g.hi, change, quote: g.quote, url: g.url, docKind: g.docKind,
-      accountingScope: g.accountingScope, flags: g.flags, measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null });
+      accountingScope: g.accountingScope, flags: g.flags, measureBasis: g.measureBasis ?? null, ytdAnchorCr: g.ytdAnchorCr ?? null, tier: g.tier });
   }
   return versions;
 }
@@ -234,21 +285,22 @@ const band = (kind, lo, hi) => {
 };
 
 /** The trajectory of every (metric, fiscal year) guide of one share. */
-export function buildShareTrajectory({ ticker, documents = [], integratedResults = [], asOf = new Date().toISOString() } = {}) {
+export function buildShareTrajectory({ ticker, documents = [], integratedResults = [], claims = [], asOf = new Date().toISOString() } = {}) {
   const cutoff = Date.parse(asOf);
   const knownDocuments = documents.filter(document => Date.parse(document.filing_date) <= cutoff);
   const storedStatements = statementsByPeriod(knownDocuments);
   const recovered = exchangeAnnualFallback(storedStatements, integratedResults, cutoff);
   const recoveredYears = new Set(recovered.map(s => s.fin.fyEnded));
-  const allStatements = [...storedStatements.filter(s => s.fin.statementScope !== 'CONSOLIDATED' ||
+  const combinedStatements = [...storedStatements.filter(s => s.fin.statementScope !== 'CONSOLIDATED' ||
     !recoveredYears.has(String(s.fin.fyEnded).slice(0, 10))), ...recovered];
+  const allStatements = enrichConsolidatedEbitda(combinedStatements, integratedResults, cutoff);
   // A company that files consolidated results guides on the consolidated business: a standalone statement would judge its
   // promise on a different (often much smaller) entity. Standalone is used only by a company with no consolidated statement.
   const filesConsolidated = allStatements.some(s => s.fin.statementScope === 'CONSOLIDATED');
   const statements = filesConsolidated ? allStatements.filter(s => s.fin.statementScope === 'CONSOLIDATED') : allStatements;
   const primaryScope = filesConsolidated ? 'CONSOLIDATED' : statements.some(s => s.fin.statementScope === 'STANDALONE') ? 'STANDALONE' : null;
   const matchesScope = (guide, scope) => guide.accountingScope === 'UNRESOLVED' || guide.accountingScope === scope;
-  const guides = guidesFromDocuments(knownDocuments).filter(guide => !primaryScope || matchesScope(guide, primaryScope));
+  const guides = guidesFromDocuments(knownDocuments, claims, cutoff).filter(guide => !primaryScope || matchesScope(guide, primaryScope));
   const groups = new Map();
   for (const g of guides) (groups.get(`${g.kind}|${g.fy}`) || groups.set(`${g.kind}|${g.fy}`, []).get(`${g.kind}|${g.fy}`)).push(g);
   const currentFy = fyOfDate(asOf);
@@ -365,19 +417,24 @@ function coverageOf(documents) {
 }
 
 const DELIVERY_ORDER = ['DELIVERS_ON_GUIDANCE', 'ONE_GUIDE_JUDGED_MET', 'MIXED_DELIVERY', 'ONE_GUIDE_JUDGED_PARTIAL', 'ONLY_MID_YEAR_GUIDES_JUDGED', 'NO_FULL_YEAR_GUIDE_JUDGED_YET', 'ONE_GUIDE_JUDGED_MISSED', 'PROMISES_MORE_THAN_DELIVERS', 'NO_NUMERIC_GUIDANCE_FOUND'];
-export function buildPortfolioTrajectory({ documents = [], jobs = [], stocks = [], integratedResults = [], asOf = new Date().toISOString() } = {}) {
+export function buildPortfolioTrajectory({ documents = [], jobs = [], stocks = [], integratedResults = [], claims = [], asOf = new Date().toISOString() } = {}) {
   const byTicker = new Map();
   for (const d of documents) (byTicker.get(d.ticker) || byTicker.set(d.ticker, []).get(d.ticker)).push(d);
   const jobByTicker = new Map(jobs.map(j => [j.ticker, j]));
   const tickerById = new Map(stocks.map(stock => [stock.id, stock.ticker]));
+  const claimsByTicker = new Map();
+  for (const claim of claims) {
+    const ticker = claim.ticker || tickerById.get(claim.stock_id);
+    if (ticker) (claimsByTicker.get(ticker) || claimsByTicker.set(ticker, []).get(ticker)).push(claim);
+  }
   const exchangeByTicker = new Map();
   for (const record of integratedResults) {
     const ticker = tickerById.get(record.stock_id);
     if (ticker) (exchangeByTicker.get(ticker) || exchangeByTicker.set(ticker, []).get(ticker)).push(record);
   }
-  const shares = [...new Set([...byTicker.keys(), ...jobByTicker.keys()])]
+  const shares = [...new Set([...byTicker.keys(), ...jobByTicker.keys(), ...claimsByTicker.keys()])]
     .map(ticker => ({ ...buildShareTrajectory({ ticker, documents: byTicker.get(ticker) || [],
-      integratedResults: exchangeByTicker.get(ticker) || [], asOf }), job: jobByTicker.get(ticker) || null }));
+      integratedResults: exchangeByTicker.get(ticker) || [], claims: claimsByTicker.get(ticker) || [], asOf }), job: jobByTicker.get(ticker) || null }));
   return shares.sort((a, b) => DELIVERY_ORDER.indexOf(a.delivery.label) - DELIVERY_ORDER.indexOf(b.delivery.label) || a.ticker.localeCompare(b.ticker));
 }
 

@@ -3,8 +3,9 @@ import { parseXbrlFactLedger } from '../xbrl-fact-ledger.service.js';
 import { parseContexts } from './contextParser.js';
 
 const CRORE = 10_000_000;
-// 2: other income and total income read beside revenue. A stored statement of an older version is replayed again (same XML).
-export const REPLAY_VERSION = 2;
+// 2: other income and total income read beside revenue.
+// 3: operating EBITDA excluding other income read from PBT before exceptional items + finance costs + depreciation - other income.
+export const REPLAY_VERSION = 3;
 const fiscalStart = end => (Number(end.slice(5, 7)) < 4 ? Number(end.slice(0, 4)) - 1 : Number(end.slice(0, 4))) + '-04-01';
 
 function hasInrUnit(xml) {
@@ -45,7 +46,13 @@ function readRevenueAndProfit(facts, contextRef) {
   }, 0);
   const incomeAddsUp = revenue && otherIncome && totalIncome &&
     Math.abs(revenue.numericValue + otherIncome.numericValue - totalIncome.numericValue) <= Math.max(1000, roundingOf([revenue, otherIncome, totalIncome]));
-  const income = { otherIncomeCr: incomeAddsUp ? inCrores(otherIncome) : null, totalIncomeCr: incomeAddsUp ? inCrores(totalIncome) : null };
+  const pbt = read('profitbeforeexceptionalitemsandtax') || read('profitbeforetax');
+  const depreciation = read('depreciationdepletionandamortisationexpense');
+  const financeCosts = read('financecosts');
+  const ebitdaCr = incomeAddsUp && pbt && depreciation
+    ? (pbt.numericValue + (financeCosts ? financeCosts.numericValue : 0) + depreciation.numericValue - otherIncome.numericValue) / CRORE
+    : null;
+  const income = { otherIncomeCr: incomeAddsUp ? inCrores(otherIncome) : null, totalIncomeCr: incomeAddsUp ? inCrores(totalIncome) : null, ebitdaCr };
   if (!owners) return { revenueCr: inCrores(revenue), ...income, groupPatCr: inCrores(group), ownersPatCr: null, ownersPatStatus: 'MISSING' };
   const tolerance = [group, owners, minority].reduce((total, fact) => {
     const decimals = Number(fact?.decimals ?? 'INF');

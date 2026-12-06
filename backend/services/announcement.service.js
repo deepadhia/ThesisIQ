@@ -2504,7 +2504,7 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, ocrMode = 
         }
       }
 
-      if ((forceOcr || isCoverOcr) && !activeGeminiKey) {
+      if (allowOcr && (forceOcr || isCoverOcr) && !activeGeminiKey) {
         console.warn(`[PDF OCR] Vision OCR requested but GEMINI_API_KEY is not configured; keeping the embedded text layer.`);
       }
       if (!targetedOcrAttempted && (forceOcr || isCoverOcr || cleanText.length < 100 || mixedUnreadable) && activeGeminiKey) {

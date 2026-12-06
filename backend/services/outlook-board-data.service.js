@@ -33,7 +33,7 @@ export async function assembleOutlookBoard(database, { asOf = new Date().toISOSt
   // 2-year guidance trajectory and delivery record (absent until the history tables exist)
   const hasHistory = (await database.query("SELECT to_regclass('public.guidance_history_documents') AS t")).rows[0]?.t;
   const history = hasHistory ? await loadGuidanceHistory(database) : { documents: [], jobs: [] };
-  board.trajectory = buildPortfolioTrajectory({ ...history, stocks: evidenceInputs.stocks,
+  board.trajectory = buildPortfolioTrajectory({ ...history, stocks: evidenceInputs.stocks, claims: evidenceInputs.claims,
     integratedResults: evidenceInputs.integratedResults, asOf });
   const cutoff = Date.parse(asOf);
   const recentOperating = history.documents.filter(doc => doc.status === 'COMPLETE' && Date.parse(doc.filing_date) <= cutoff &&

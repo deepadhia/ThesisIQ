@@ -246,4 +246,16 @@ describe('PDF OCR deferral propagation', () => {
     expect(pdf.reason).toBe('OCR_RATE_LIMITED');
     expect(state.destroyed).toBe(1);
   });
+  it('does not log a missing GEMINI_API_KEY warning on a short cover PDF when allowOcr is false', async () => {
+    state.text = 'Sub: Intimation of Earnings Call Transcript available at https://issuer.example/investor/page';
+    state.pages = [{ num: 1, text: state.text }];
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const pdf = await extractPdfTextDetailed(pdfUrl, { allowOcr: false });
+      expect(pdf.text).toContain('Intimation of Earnings Call Transcript');
+      expect(warnSpy.mock.calls.flat().join('\n')).not.toMatch(/GEMINI_API_KEY is not configured/i);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });

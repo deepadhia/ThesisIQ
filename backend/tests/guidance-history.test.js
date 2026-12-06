@@ -1139,4 +1139,66 @@ describe('closing coverage gaps (2026-12-05 audit)', () => {
     const dryDone = await runGuidanceHistoryBackfill({ database: dryDb([checkedNoFy]), tickers: ['AAA'], apply: false, callLlm: vi.fn(), log: () => {} });
     expect(dryDone.due).toBe(0);
   });
+
+  it('feeds FIRM company-wide financial claims from management_guidance_claims into the trajectory, prioritising REVIEWED over extracted candidates', () => {
+    const ledgerClaims = [
+      {
+        ticker: 'AAA', review_status: 'REVIEWED', metric_key: 'REVENUE_GROWTH', accounting_scope: 'CONSOLIDATED', business_scope: 'COMPANY',
+        target_period: 'FY27', unit: 'PCT', target_low: 18, target_high: 22, modality: 'FIRM',
+        source_quote: 'We guide for 18% to 22% consolidated revenue growth in FY27.',
+        source_filing_date: '2026-05-20T10:00:00.000Z', source_url: 'https://example.test/reviewed.pdf',
+      },
+      // Non-firm / ROCE / volume reviewed claims must remain excluded from financial trajectory tracks
+      {
+        ticker: 'AAA', review_status: 'REVIEWED', metric_key: 'REVENUE_GROWTH', accounting_scope: 'CONSOLIDATED', business_scope: 'COMPANY',
+        target_period: 'FY27', unit: 'PCT', target_low: 11, target_high: 12, modality: 'CONDITIONAL',
+        source_quote: 'You can speculate 11% to 12% revenue growth.',
+        source_filing_date: '2026-06-01T10:00:00.000Z', source_url: 'https://example.test/cond.pdf',
+      },
+      {
+        ticker: 'BBB', review_status: 'CANDIDATE', metric_key: 'REVENUE_ABS', accounting_scope: 'CONSOLIDATED', business_scope: 'COMPANY',
+        target_period: 'FY26', unit: 'INR_CR', target_low: 700, target_high: 800, modality: 'FIRM',
+        source_quote: 'We had given guidance of between INR700 crores and INR800 crores for FY26 revenue.',
+        source_filing_date: '2025-05-20T10:00:00.000Z', source_url: 'https://example.test/bbb-call.pdf',
+      }
+    ];
+    const [aaa, bbb] = buildPortfolioTrajectory({
+      stocks: [{ id: 'stock-a', ticker: 'AAA' }, { id: 'stock-b', ticker: 'BBB' }],
+      documents: [
+        callDoc('2026-05-20T10:00:00.000Z', [claim({ targetLow: 15, targetHigh: 20 })]),
+        { ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2027-05-20T10:00:00.000Z', source_url: 'https://example.test/fy27.pdf',
+          statement: { quarterEnded: '2027-03-31', fyEnded: '2027-03-31', fyRevenue: 3100, fyRevenuePrior: 2600, fyRevenueYoYGrowthPct: 19.23, statementScope: 'CONSOLIDATED', revenue: 900 } },
+      ],
+      claims: ledgerClaims,
+      asOf: '2027-06-01T00:00:00.000Z'
+    });
+    // BBB had no calls/decks documents, yet CANDIDATE ledger claim produces FY26 track; AAA's REVIEWED claim overrides same-day 15-20% extraction
+    expect(aaa.tracks[0]).toMatchObject({ fy: 'FY27', original: { text: '18–22%' }, outcomeOnOriginal: { status: 'MET' } });
+    expect(bbb.tracks[0]).toMatchObject({ fy: 'FY26', kind: 'REVENUE_ABS', original: { text: '₹700–800 Cr' } });
+  });
+
+  it('fills missing full-year EBITDA from corroborated XBRL and missing prior-year EBITDA from last year consolidated statement', () => {
+    const marginCall = callDoc('2024-05-20T10:00:00.000Z', [
+      claim({ metricKey: 'EBITDA_MARGIN', unit: 'PCT', targetPeriod: 'FY25', targetLow: 24, targetHigh: 24,
+        sourceQuote: 'We maintain EBITDA margin guidance of 24% for FY25.' }),
+      claim({ metricKey: 'EBITDA_GROWTH', unit: 'PCT', targetPeriod: 'FY26', targetLow: 20, targetHigh: 20,
+        sourceQuote: 'We guide for 20% EBITDA growth in FY26.' }),
+    ]);
+    const fy25PdfMissingEbitda = { ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2025-04-24T10:00:00.000Z',
+      source_url: 'https://example.test/fy25.pdf',
+      statement: { quarterEnded: '2025-03-31', fyEnded: '2025-03-31', fyRevenue: 2226.96, fyRevenuePrior: 1937.42, statementScope: 'CONSOLIDATED', revenue: 797.57 } };
+    const fy26PdfMissingPriorEbitda = { ticker: 'AAA', doc_kind: 'RESULTS', status: 'COMPLETE', filing_date: '2026-05-07T10:00:00.000Z',
+      source_url: 'https://example.test/fy26.pdf',
+      statement: { quarterEnded: '2026-03-31', fyEnded: '2026-03-31', fyRevenue: 4265.27, fyRevenuePrior: 2226.96, fyEbitda: 700, statementScope: 'CONSOLIDATED', revenue: 1172.76 } };
+    const integratedResults = [{
+      stock_id: 'stock-a', published_at: '2025-05-15T10:00:00Z', first_verified_at: '2025-05-16T10:00:00Z', content_sha256: 'x25',
+      statement: { basis: 'consolidated', periodEnd: '2025-03-31', xbrlUrl: 'https://xbrl/2025.xml',
+        ytd: { start: '2024-04-01', end: '2025-03-31', revenueCr: 2226.96, ebitdaCr: 542.59, groupPatCr: 415.1 } }
+    }];
+    const res = buildShareTrajectory({ ticker: 'AAA', documents: [marginCall, fy25PdfMissingEbitda, fy26PdfMissingPriorEbitda], integratedResults, asOf: '2026-06-01T00:00:00.000Z' });
+    const fy25Margin = res.tracks.find(t => t.fy === 'FY25' && t.kind === 'EBITDA_MARGIN');
+    const fy26Growth = res.tracks.find(t => t.fy === 'FY26' && t.kind === 'EBITDA_GROWTH');
+    expect(fy25Margin).toMatchObject({ state: 'JUDGED', outcomeOnOriginal: { status: 'MET' } });
+    expect(fy26Growth).toMatchObject({ state: 'JUDGED', outcomeOnOriginal: { status: 'MET' } });
+  });
 });
