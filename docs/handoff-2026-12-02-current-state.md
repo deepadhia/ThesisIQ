@@ -19,6 +19,15 @@ Items marked *(carried over)* come from earlier sections and were not re-checked
 
 ### A. Your steps now: commit and deploy
 
+**Done 6 December 00:18 IST.**
+- All 28 files were committed as `ac57a3e`, and Oracle runs it.
+- `resolve-dead-letters.js --apply` closed 5 of 6 dead letters: ELECON, POLICYBZR, QPOWER, INOXINDIA, SBCL.
+- SHAKTIPUMP's monitoring-agency report was requeued (`pending_stage1`; backup in `scratch/requeue-backup-2026-12-05T18-48-34-733Z.json` on Oracle). The scanner runs every 5 minutes from 07:30 to 00:25 IST (`*/5 2-18 * * *` UTC), and the 21-page OCR took 8 cycles locally. Expect it to be read during 6 December; check that it is `completed` with an alert or digest.
+
+Oracle's working tree has a stray untracked folder named like a Windows path (`C:\Users\…\.gemini\antigravity-ide\brain\…`), probably left by another tool. It is harmless; remove it by hand if wanted. The scripts print `JWT_SECRET is not set` on Oracle: admin login is the API's job (Render), so this is expected for the worker.
+
+Steps 1–3 below are therefore complete; step 4 is optional.
+
 1. **Commit the working tree.** All of it is uncommitted; there are three proposed messages. The batches share files (guidance-history, trajectory, reconciler, `run-nightly-reconciliation.js`), so commit them together or in this order:
    - `scratch/commit-message-alert-replay.txt`: alert replay, closing stuck review rows, BSE `AttachHis` fallback, blank scanned pages;
    - `scratch/commit-message-guidance-delivery.txt`: year-end exchange figures, last year's revenue from filed statements, verdicts in the review queue;
