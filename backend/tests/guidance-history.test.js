@@ -1061,4 +1061,82 @@ describe('closing coverage gaps (2026-12-05 audit)', () => {
     expect((await runWith({ rows: [results], done: [exhausted('results statement OCR deferred: OCR_UNAVAILABLE')], extract })).summary.due).toBe(0);
     expect((await runWith({ rows: [results], done: [exhausted('fetch failed: 404')], extract })).summary.due).toBe(0);
   });
+
+  it('recovers metric context from the surrounding call passage at read time and via zero-AI backfill', async () => {
+    const padded = transcript.replace(
+      'For this year we expect revenue growth of 15% to 20% for the company.',
+      'What is your consolidated revenue outlook for FY27?\nCFO: At a consolidated level, I would say that the growth would be anywhere around 20% to 25%.'
+    );
+    const hiddenQuote = claim({
+      sourceQuote: 'At a consolidated level, I would say that the growth would be anywhere around 20% to 25%.',
+      metricKey: 'revenue_growth',
+      targetLow: 20,
+      targetHigh: 25,
+      targetPeriod: 'FY27',
+    });
+    const fresh = await readHistoryDocument(doc(), { extract: async () => padded, callLlm: async () => JSON.stringify({ claims: [hiddenQuote] }) });
+    expect(fresh.claims[0]).toMatchObject({ metricConfirmedInContext: true });
+
+    const updates = [];
+    const database = { query: vi.fn(async (sql, params) => {
+      if (/^SELECT/.test(sql.trim())) return { rows: [{ id: 'g1', ticker: 'AAA', source_url: 'https://example.test/call.pdf', claims: [hiddenQuote] }] };
+      if (/UPDATE guidance_history_documents SET claims/.test(sql)) { updates.push({ id: params[0], claims: JSON.parse(params[1]) }); return { rowCount: 1 }; }
+      return { rows: [] };
+    }) };
+    const callLlm = vi.fn();
+    const summary = await annotateStoredMeasures({ database, apply: true, extract: async () => padded, log: () => {} });
+    expect(callLlm).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ candidates: 1, annotated: 1, confirmedMetrics: 1 });
+    expect(updates[0].claims[0]).toMatchObject({ metricConfirmedInContext: true });
+  });
+
+  it('uses OCR to recover missing full-year columns on a March-quarter statement that only parsed Q4 natively, and reopens complete -03-31 rows missing fyRevenue', async () => {
+    const q4OnlyConsolidated = [
+      'Statement of Audited Consolidated Financial Results for the Quarter Ended March 31, 2026',
+      '(Rs. in Crores)',
+      'Particulars',
+      'March 31,\n2026\nDecember 31,\n2025\nMarch 31,\n2025',
+      'Audited Unaudited Audited',
+      'I Revenue from operations 900.00 800.00 700.00',
+      'II Other income 10.00 9.00 8.00',
+      'III Total Income (I+II) 910.00 809.00 708.00',
+      'IV Expenses',
+      'Finance costs 20.00 18.00 15.00',
+      'Depreciation and amortisation expense 10.00 9.00 8.00',
+      'Total Expenses (IV) 800.00 700.00 620.00',
+      'V Profit before tax (III-IV) 110.00 109.00 88.00',
+      'VI Tax Expense 28.00 27.00 22.00',
+      'VII Profit for the period/year (V-VI) 82.00 82.00 66.00',
+    ].join('\n');
+    const filing = doc({ id: 'd1111111-1111-4111-8111-111111111111', doc_kind: 'RESULTS', title: 'Outcome of Board Meeting', filing_date: '2026-05-29T10:00:00.000Z' });
+    const fullYearOcr = fixture('q4-five-column-synthetic.txt').replace(/202[67]/g, year => String(Number(year) - 1));
+    const extractDetailed = vi.fn(async (_url, opts) => {
+      expect(opts.acceptOcr(q4OnlyConsolidated)).toBe(false);
+      return { text: fullYearOcr, reason: null };
+    });
+    const ocrWait = await readHistoryDocument(filing, { extract: async () => q4OnlyConsolidated, ocrFullYear: false });
+    expect(ocrWait).toMatchObject({ ocrWanted: true, skipReason: 'FULL_YEAR_COLUMN_MISSING' });
+
+    const recovered = await readHistoryDocument(filing, { extract: async () => q4OnlyConsolidated, extractDetailed });
+    expect(recovered).toMatchObject({ status: 'COMPLETE', ocrUsed: true, statement: { figuresFromOcr: true, fyRevenue: 3100 } });
+
+    // If clean OCR also lacks a full-year column, keep native Q4 figures cleanly and mark fyOcrChecked so the row does not re-queue forever
+    const stillQ4Only = await readHistoryDocument(filing, { extract: async () => q4OnlyConsolidated,
+      extractDetailed: vi.fn(async () => ({ text: q4OnlyConsolidated, reason: null })) });
+    expect(stillQ4Only).toMatchObject({ status: 'COMPLETE', ocrUsed: true, statement: { revenue: 900, fyOcrChecked: true } });
+
+    const doneMissingFy = { announcement_id: filing.id, doc_kind: 'RESULTS', ticker: 'AAA', status: 'COMPLETE',
+      extractor_version: EXTRACTOR_VERSION, attempts: 1, text_sha256: 'e'.repeat(64), source_url: filing.attachment_url,
+      statement_period: '2026-03-31', statement_missing_fy: true, statement_fy_ocr_checked: false };
+    const dryDb = doneRows => ({ query: async sql => {
+      if (/FROM corporate_announcements/.test(sql)) return { rows: [filing] };
+      if (/FROM guidance_history_documents WHERE ticker/.test(sql)) return { rows: doneRows };
+      return { rows: [] };
+    } });
+    const dryDue = await runGuidanceHistoryBackfill({ database: dryDb([doneMissingFy]), tickers: ['AAA'], apply: false, callLlm: vi.fn(), log: () => {} });
+    expect(dryDue.due).toBe(1);
+    const checkedNoFy = { ...doneMissingFy, statement_fy_ocr_checked: true };
+    const dryDone = await runGuidanceHistoryBackfill({ database: dryDb([checkedNoFy]), tickers: ['AAA'], apply: false, callLlm: vi.fn(), log: () => {} });
+    expect(dryDone.due).toBe(0);
+  });
 });

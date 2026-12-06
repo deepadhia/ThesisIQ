@@ -14,7 +14,7 @@ import { documentContentHash, extractPdfTextDetailed, extractTextFromPdfUrl, get
 import { detectDocumentUnit, extractDeterministicFinancials, isPlausibleResultPeriod, quarterEndBefore } from './financial-validator.service.js';
 import { isResultsOutcomeFiling } from './filing-classifier.service.js';
 import { discoverManagementGuidanceCandidates } from './management-guidance-discovery.service.js';
-import { measureContext } from './guidance-measure-basis.service.js';
+import { measureContext, metricMentionInContext, needsMetricConfirmation } from './guidance-measure-basis.service.js';
 import { archiveTranscriptPageFromCover, resolveIssuerTranscriptArchive } from './issuer-transcript-archive.service.js';
 import { geminiOcrCooldownUntil } from './ocr-quota.service.js';
 import { extractAudioUrlFromFiling } from './audio-transcript-analyzer.service.js';
@@ -72,27 +72,30 @@ export function classifyHistoryFiling({ title = '', attachment_url = '', filing_
   return null;
 }
 
-/** Each rupee revenue claim with the measure it names and the year-to-date figure cited beside it (the text itself is not stored). */
+/** Each rupee revenue claim with its measure/anchor, plus surrounding-passage metric confirmation where a quote omits the metric. */
 export function annotateMeasures(claims, text) {
   return claims.map(claim => {
     const context = measureContext(claim, text);
-    return context ? { ...claim, ...context } : claim;
+    let next = context ? { ...claim, ...context } : claim;
+    if (needsMetricConfirmation(next)) next = { ...next, metricConfirmedInContext: metricMentionInContext(next, text) };
+    return next;
   });
 }
 
 /**
- * Calls and decks read before the measure was kept: re-read each one's text (no AI) and annotate its rupee revenue claims. Every
- * claim is marked once, found or not (a figure is kept only where the quote is found verbatim), so nothing is downloaded twice;
- * a download error leaves the row for the next run. Writes only with apply.
+ * Calls and decks read before the measure/context was kept: re-read each one's text (no AI) and annotate pending rupee measures
+ * or unstated metric confirmations. Each claim is marked once so nothing is downloaded twice; download failures stay pending.
  */
 export async function annotateStoredMeasures({ database = defaultPool, tickers = null, apply = false, extract = extractTextFromPdfUrl,
   limit = 25, log = console.log } = {}) {
   const { rows } = await database.query(`SELECT id, ticker, source_url, claims FROM guidance_history_documents
     WHERE doc_kind IN ('CALL','DECK') AND status IN ('COMPLETE','INCOMPLETE') AND jsonb_typeof(claims) = 'array'
       AND ($1::text[] IS NULL OR ticker = ANY($1::text[])) ORDER BY filing_date`, [tickers]);
-  const pending = claim => measureContext(claim, '') && !Object.prototype.hasOwnProperty.call(claim, 'ytdAnchorCr');
+  const pendingMeasure = claim => measureContext(claim, '') && !Object.prototype.hasOwnProperty.call(claim, 'ytdAnchorCr');
+  const pendingMetric = claim => needsMetricConfirmation(claim) && !Object.prototype.hasOwnProperty.call(claim, 'metricConfirmedInContext');
+  const pending = claim => pendingMeasure(claim) || pendingMetric(claim);
   const due = rows.filter(row => Array.isArray(row.claims) && row.claims.some(pending));
-  const summary = { candidates: due.length, annotated: 0, anchors: 0, noText: 0, failed: 0 };
+  const summary = { candidates: due.length, annotated: 0, anchors: 0, confirmedMetrics: 0, noText: 0, failed: 0 };
   for (const row of due.slice(0, limit)) {
     let text;
     try {
@@ -103,8 +106,14 @@ export async function annotateStoredMeasures({ database = defaultPool, tickers =
       continue;
     }
     if (!text?.trim()) summary.noText++;
-    const claims = row.claims.map(claim => (pending(claim) ? { ...claim, ...measureContext(claim, text || '') } : claim));
-    summary.anchors += claims.filter((claim, i) => pending(row.claims[i]) && claim.ytdAnchorCr).length;
+    const claims = row.claims.map(claim => {
+      let next = claim;
+      if (pendingMeasure(next)) next = { ...next, ...measureContext(next, text || '') };
+      if (pendingMetric(next)) next = { ...next, metricConfirmedInContext: metricMentionInContext(next, text || '') };
+      return next;
+    });
+    summary.anchors += claims.filter((claim, i) => pendingMeasure(row.claims[i]) && claim.ytdAnchorCr).length;
+    summary.confirmedMetrics += claims.filter((claim, i) => pendingMetric(row.claims[i]) && claim.metricConfirmedInContext).length;
     if (apply) {
       const { rowCount } = await database.query(`UPDATE guidance_history_documents SET claims = $2::jsonb WHERE id = $1 AND claims = $3::jsonb`,
         [row.id, JSON.stringify(claims), JSON.stringify(row.claims)]);
@@ -227,18 +236,23 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
     // Figures without a provable period cannot be placed in a quarter (a scanned layer that garbles the header dates, live: HBL
     // Dec 2024 "31Dec2d | 30Sep24"). The page OCR reads the printed header; until it does, the read is never COMPLETE.
     const periodUnproven = f => usable(f) && !f.quarterEnded;
-    const needsOcr = (!usable(fin) || periodUnproven(fin)) && (hasConsolidated || !text.trim() || isResultsOutcomeFiling({ title: doc.title, text }));
+    const missingFullYear = f => fullYearResults && usable(f) && !(Number(f?.fyRevenue) > 0);
+    const needsOcr = ((!usable(fin) || periodUnproven(fin)) && (hasConsolidated || !text.trim() || isResultsOutcomeFiling({ title: doc.title, text }))) ||
+      missingFullYear(fin);
     // OCR would be tried but this run may not (cap reached, quota deferred): the caller leaves the filing due instead of storing a
     // final "no statement" that would never be retried
-    if (needsOcr && !ocrThis) return { ...common, status: 'NO_STATEMENT',
+    if (needsOcr && !ocrThis) return { ...common, status: missingFullYear(fin) ? 'INCOMPLETE' : 'NO_STATEMENT',
       skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : periodUnproven(fin) ? 'REPORTING_PERIOD_UNPROVEN'
+        : missingFullYear(fin) ? 'FULL_YEAR_COLUMN_MISSING'
         : hasConsolidated ? 'CONSOLIDATED_STATEMENT_UNREADABLE' : 'NO_PARSEABLE_STATEMENT', ocrWanted: true };
     if (needsOcr && ocrThis) {
       ocrUsed = true;
+      const requireFullYear = missingFullYear(fin);
       const acceptOcrResult = (candidate, candidateText) => {
         if (!usable(candidate, candidateText)) return false;
         ocrPeriodUnproven ||= !candidate.quarterEnded;
-        return Boolean(candidate.quarterEnded);
+        if (!candidate.quarterEnded) return false;
+        return !requireFullYear || Number(candidate.fyRevenue) > 0;
       };
       const ocr = await extractDetailed(doc.attachment_url, { forceOcr: true, acceptOcr: t => acceptOcrResult(parse(t), t) });
       if (/^OCR_/.test(ocr.reason || '')) return { ...common, status: 'INCOMPLETE', lastError: `results statement OCR deferred: ${ocr.reason}`,
@@ -246,6 +260,7 @@ export async function readHistoryDocument(doc, { extract = extractTextFromPdfUrl
       const ocrFin = ocr.text ? parse(ocr.text) : null;
       hasConsolidated ||= printsConsolidated(ocr.text || '');
       if (acceptOcrResult(ocrFin, ocr.text || '')) fin = { ...ocrFin, figuresFromOcr: true };
+      else if (requireFullYear) fin = { ...fin, fyOcrChecked: true };
     }
     if (!usable(fin)) return { ...common, status: periodMismatch || ocrPeriodUnproven ? 'INCOMPLETE' : 'NO_STATEMENT',
       skipReason: periodMismatch ? 'REPORTING_PERIOD_MISMATCH' : ocrPeriodUnproven ? 'OCR_REPORTING_PERIOD_UNPROVEN'
@@ -380,7 +395,8 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
       WHERE s.category IN ('Core','Watchlist') AND j.filings_ingested_at IS NOT NULL ORDER BY j.ticker`)).rows.map(r => r.ticker);
   const filings = await listHistoryFilings(database, { tickers: list });
   const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url, last_error, updated_at,
-    statement->>'quarterEnded' AS statement_period, statement->>'figuresFromOcr' = 'true' AS statement_from_ocr
+    statement->>'quarterEnded' AS statement_period, statement->>'figuresFromOcr' = 'true' AS statement_from_ocr,
+    (statement->>'fyRevenue') IS NULL AS statement_missing_fy, COALESCE(statement->>'fyOcrChecked', 'false') = 'true' AS statement_fy_ocr_checked
     FROM guidance_history_documents WHERE ticker = ANY($1::text[])`, [list]);
   const state = new Map(done.map(r => [`${r.announcement_id}|${r.doc_kind}`, r]));
   const due = filings.filter(f => {
@@ -391,8 +407,11 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     // an older reader skipped covers this one can follow (issuer archive pages) or transcribe (recordings): each is re-read once
     const skippedCallCover = f.doc_kind === 'CALL' && s.status === 'SKIPPED' &&
       ((revisitSkipped && s.skip_reason === 'NOT_A_TRANSCRIPT') || s.extractor_version !== EXTRACTOR_VERSION);
+    const missingFy = s.statement_missing_fy ?? (Boolean(s.statement) && !(Number(s.statement?.fyRevenue) > 0));
+    const missingFullYearResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' &&
+      String(s.statement_period || '').endsWith('-03-31') && missingFy && !s.statement_fy_ocr_checked;
     const staleResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' &&
-      ((s.statement_from_ocr && !s.statement_period) || !isPlausibleResultPeriod(s.statement_period, f.filing_date));
+      ((s.statement_from_ocr && !s.statement_period) || !isPlausibleResultPeriod(s.statement_period, f.filing_date) || missingFullYearResult);
     if (staleResult) return true;
     if (FINAL.has(s.status) && s.extractor_version === EXTRACTOR_VERSION && !emptyRead && !unreadableCall && !skippedCallCover) return false;
     // an older version's final row is re-read only where the new version can do better: results statements (OCR for every

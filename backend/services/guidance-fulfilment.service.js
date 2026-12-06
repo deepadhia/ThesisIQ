@@ -17,7 +17,7 @@
  * Pure, except loadGuidanceFulfilmentInputs (read-only SELECTs). No ticker-specific logic.
  */
 import { computeGuidancePacing, paceStructuredGuide, pacingSeverity } from './guidance-pacing.service.js';
-import { statedRevenueBasis } from './guidance-measure-basis.service.js';
+import { QUOTE_MUST_SAY, claimMetricKind, normaliseClaimUnit as normaliseUnit, statedRevenueBasis } from './guidance-measure-basis.service.js';
 
 /** Outlook thresholds (percent growth guided for the company as a whole). One documented, generic config. */
 export const OUTLOOK = { strongGrowthPct: 20, growthPct: 12, lookbackDays: 200 };
@@ -105,25 +105,6 @@ export function bulletToGuides(text, ctx) {
   }).filter(Boolean);
 }
 
-const normaliseUnit = unit => {
-  const u = String(unit || '').toUpperCase();
-  if (/PCT|PERCENT|%/.test(u)) return 'PCT';
-  if (/\bCR\b|CRORE|INR_?CR/.test(u)) return 'INR_CR';
-  return u;
-};
-const KIND_OF_LEDGER = claim => {
-  const metric = String(claim.metric_key ?? claim.metricKey ?? '').toUpperCase();
-  const unit = normaliseUnit(claim.unit);
-  if (/VOLUME|SEGMENT|ORDER|CAPEX|CAPACITY|CAGR|CONTRIBUTION|SHARE|CONTENT/.test(metric)) return null;
-  if (/EBITDA.*MARGIN|OPERATING.*MARGIN/.test(metric) && unit === 'PCT') return 'EBITDA_MARGIN';
-  if (/\bPAT\b|PROFIT/.test(metric.replace(/_/g, ' ')) && /GROWTH/.test(metric) && unit === 'PCT') return 'PAT_GROWTH';
-  if (/EBITDA/.test(metric) && /GROWTH/.test(metric) && !/MARGIN/.test(metric) && unit === 'PCT') return 'EBITDA_GROWTH';
-  if (/REVENUE|SALES|TOPLINE|TURNOVER|TOTAL[\s_]*INCOME/.test(metric)) {
-    if (/GROWTH/.test(metric) && unit === 'PCT') return 'REVENUE_GROWTH';
-    if (unit === 'INR_CR' && !/GROWTH/.test(metric)) return 'REVENUE_ABS';
-  }
-  return null;
-};
 const COMPANY_SCOPE = /\b(?:COMPANY|CONSOLIDATED|GROUP|OVERALL|TOTAL|ENTITY|WHOLE|ENTIRE)\b/;
 // words in the QUOTE that make a figure a part of the business, whatever scope the extractor assigned
 const PART_OF_BUSINESS = /\b(?:segment|division|vertical|subsidiary|subsidiaries|jv|jvc|joint venture|brand|export|domestic|aftermarket|business unit|plant|facility)\b/i;
@@ -162,22 +143,12 @@ function readClaim(c, { currentFy = null } = {}) {
   return { status, scope, fy: `FY${fy.slice(-2)}`, flags, quote };
 }
 
-// What the issuer's own words must say for an unreviewed claim to count as that kind (the extractor's label alone is not enough:
-// "EBITDA guidance is between 15% and 20%" was labelled a margin, but the call meant growth).
-const QUOTE_MUST_SAY = {
-  EBITDA_MARGIN: /\bmargins?\b/i,
-  EBITDA_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b/i,
-  PAT_GROWTH: /\bgrow(?:th|ing|s)?\b|\bincrease\b|\bup by\b|\bhigher\b/i,
-  REVENUE_GROWTH: /^(?=[\s\S]*\b(?:revenue|sales|top[\s-]?line|turnover)\b)(?=[\s\S]*\b(?:grow(?:th|ing|s)?|increase|up by|higher|cagr)\b)/i,
-  REVENUE_ABS: /crore|\bcr\b|₹|\brs\.?|\binr/i   // "INR1,300" has no word break between INR and the digit
-};
-
 /** A ledger claim as a structured guide, or {skip: reason}. Only firm, issuer-attributed, company-wide, single-year claims are paced. */
 export function ledgerClaimToGuide(claim, { currentFy = null } = {}) {
   const c = claim || {};
   const read = readClaim(c, { currentFy });
   if (read.skip) return read;
-  const kind = KIND_OF_LEDGER(c);
+  const kind = claimMetricKind(c);
   if (!kind) return { skip: 'METRIC_NOT_PACEABLE' };
   const reviewed = String(c.review_status ?? c.reviewStatus ?? '').toUpperCase() === 'REVIEWED' && !c.tier;
   if (!reviewed && kind === 'REVENUE_GROWTH' && /\bvolume\b/i.test(read.quote)) return { skip: 'VOLUME_NOT_REVENUE' };
@@ -185,7 +156,8 @@ export function ledgerClaimToGuide(claim, { currentFy = null } = {}) {
       /\b(?:if|assuming|provided that|subject to|you can (?:consider|take))\b/i.test(read.quote)) {
     return { skip: 'CONDITIONAL_REVENUE_ESTIMATE' };
   }
-  if (!reviewed && !QUOTE_MUST_SAY[kind].test(read.quote)) return { skip: 'QUOTE_DOES_NOT_STATE_THE_METRIC' };
+  const metricConfirmed = Boolean(c.metricConfirmedInContext ?? c.metric_confirmed_in_context);
+  if (!reviewed && !metricConfirmed && !QUOTE_MUST_SAY[kind].test(read.quote)) return { skip: 'QUOTE_DOES_NOT_STATE_THE_METRIC' };
   const lo = num(c.target_low ?? c.targetLow), hi = num(c.target_high ?? c.targetHigh);
   const low = lo ?? hi;
   if (!(low > 0)) return { skip: 'NO_NUMERIC_TARGET' };

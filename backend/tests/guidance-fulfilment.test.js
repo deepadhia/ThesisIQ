@@ -225,6 +225,7 @@ describe('source-linked ledger claims', () => {
     const live = { metricKey: 'EBITDA_margin', businessScope: 'overall', accountingScope: 'UNRESOLVED', targetPeriod: 'FY26', unit: 'percent',
       targetLow: 15, targetHigh: 20, modality: 'FIRM', tier: 'DISCOVERED_CANDIDATE', sourceQuote: 'but EBITDA guidance is like between 15% to 20% for the full year.' };
     expect(ledgerClaimToGuide(live, { currentFy: 'FY26' })).toEqual({ skip: 'QUOTE_DOES_NOT_STATE_THE_METRIC' });
+    expect(ledgerClaimToGuide({ ...live, metricConfirmedInContext: true }, { currentFy: 'FY26' })).toMatchObject({ kind: 'EBITDA_MARGIN' });
     expect(ledgerClaimToGuide({ ...live, sourceQuote: 'we will keep the EBITDA margin between 15% to 20% for the full year.' }, { currentFy: 'FY26' }))
       .toMatchObject({ kind: 'EBITDA_MARGIN' });
   });
