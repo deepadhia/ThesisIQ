@@ -396,7 +396,8 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
   const filings = await listHistoryFilings(database, { tickers: list });
   const { rows: done } = await database.query(`SELECT announcement_id, doc_kind, status, skip_reason, extractor_version, attempts, next_attempt_at, text_sha256, ticker, accepted_count, source_url, last_error, updated_at,
     statement->>'quarterEnded' AS statement_period, statement->>'figuresFromOcr' = 'true' AS statement_from_ocr,
-    (statement->>'fyRevenue') IS NULL AS statement_missing_fy, COALESCE(statement->>'fyOcrChecked', 'false') = 'true' AS statement_fy_ocr_checked
+    (statement->>'fyRevenue') IS NULL AS statement_missing_fy, COALESCE(statement->>'fyOcrChecked', 'false') = 'true' AS statement_fy_ocr_checked,
+    ((statement->>'revenue')::numeric > 0 AND (statement->>'ytdRevenue')::numeric > (statement->>'revenue')::numeric * 25) AS statement_scale_mismatch
     FROM guidance_history_documents WHERE ticker = ANY($1::text[])`, [list]);
   const state = new Map(done.map(r => [`${r.announcement_id}|${r.doc_kind}`, r]));
   const due = filings.filter(f => {
@@ -408,10 +409,11 @@ export async function runGuidanceHistoryBackfill({ database = defaultPool, ticke
     const skippedCallCover = f.doc_kind === 'CALL' && s.status === 'SKIPPED' &&
       ((revisitSkipped && s.skip_reason === 'NOT_A_TRANSCRIPT') || s.extractor_version !== EXTRACTOR_VERSION);
     const missingFy = s.statement_missing_fy ?? (Boolean(s.statement) && !(Number(s.statement?.fyRevenue) > 0));
+    const scaleMismatch = s.statement_scale_mismatch ?? (Number(s.statement?.revenue) > 0 && Number(s.statement?.ytdRevenue) > Number(s.statement?.revenue) * 25);
     const missingFullYearResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' &&
       String(s.statement_period || '').endsWith('-03-31') && missingFy && !s.statement_fy_ocr_checked;
     const staleResult = f.doc_kind === 'RESULTS' && s.status === 'COMPLETE' &&
-      ((s.statement_from_ocr && !s.statement_period) || !isPlausibleResultPeriod(s.statement_period, f.filing_date) || missingFullYearResult);
+      ((s.statement_from_ocr && !s.statement_period) || !isPlausibleResultPeriod(s.statement_period, f.filing_date) || missingFullYearResult || scaleMismatch);
     if (staleResult) return true;
     if (FINAL.has(s.status) && s.extractor_version === EXTRACTOR_VERSION && !emptyRead && !unreadableCall && !skippedCallCover) return false;
     // an older version's final row is re-read only where the new version can do better: results statements (OCR for every

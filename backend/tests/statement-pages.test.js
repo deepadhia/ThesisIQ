@@ -76,6 +76,23 @@ describe("capDocumentText keeps a statement that starts after the cut", () => {
     expect(lettersOnly(out)).toContain("consolidatedstatementofunauditedfinancialresults");
     expect(out.startsWith("Investor presentation slide 1.")).toBe(true);   // the beginning (cover letter) is kept
   });
+  it("keeps a scanned consolidated statement whose heading has OCR letter typos (Consolfdaled / flnancial) and marks it garbled", () => {
+    const standalone = { num: 4, text: "Statement of Standalone Audited Financial Results for the quarter and year ended March 31, 2025\nParticulars 31.03.2025 31.12.2024 31.03.2024 31.03.2025 31.03.2024\nRevenue from operations 38,162.72 38,217.50 35,436.62 1,47,542.43 1,33,457.26\nTotal income 39,000.00 39,000.00 36,000.00 1,50,000.00 1,35,000.00\nTotal expenses 37,000.00 36,000.00 31,000.00 1,40,000.00 1,23,000.00\nProfit before tax 1,569.15 2,822.94 4,662.23 9,509.37 11,410.81\nProfit for the period 1,236.31 2,218.11 4,060.31 7,393.88 9,266.21\n" };
+    const consolidatedGlitched = { num: 11, text: [
+      "Sta tement of Conso lfdal ed Aud it ed flnanc ial results for the quaner and y ea r ended March 31 , 2025",
+      "Sr. No. Particulars Quaner ended Year ended 31 .03.2025 31.12.2024 31 .03 .2024 31.03.2025 31.03 .2024",
+      "a) Revenue from operalions 1, 13 ,288.42 90,559.87 75,737.87 3,63 ,666 98 2,82 , 173. 58",
+      "b) Olher income 930.10 892,31 1,785. 29 5, 102 95 4,500. 73",
+      "1 Total Income 114 ,218.52 91 452.18 77 523 .16 3 68 ,769. 93 2,86,674.31",
+      "2 Total expenses 1,03,457.15 84,025.91 71,342.07 3,37,953.76 2.64,001 . 57",
+      "3 Profit before tax 10,761.37 7,426 .27 6,181.09 30,816.17 22,672.74",
+      "5 Profit for the quarter/year 7,967.27 5,603.31 5,134.31 22,916.21 16,696.29"
+    ].join("\n") };
+    expect(findStatementPages([standalone, consolidatedGlitched], 3)).toEqual([11, 4]);
+    expect(looksGarbled(standalone.text)).toBe(false);
+    expect(looksGarbled(consolidatedGlitched.text)).toBe(true);
+  });
+
   it("a short document is returned whole, and a long one with no statement keeps its beginning", () => {
     expect(capDocumentText([{ num: 1, text: "short text" }])).toBe("short text");
     const noStmt = Array.from({ length: 200 }, (_, i) => filler(i + 1));

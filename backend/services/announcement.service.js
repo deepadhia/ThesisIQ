@@ -2472,19 +2472,21 @@ export async function extractPdfTextDetailed(url, { forceOcr = false, ocrMode = 
             if (stmtPages.length) console.log(`[PDF OCR] Selected scanned table page(s) ${stmtPages.join(', ')} for targeted OCR.`);
           }
         }
-        const garbled = stmtPages.length > 0 && stmtPages.every((n) => looksGarbled(pageList.find((p) => p.num === n)?.text || ""));
-        if (stmtPages.length && (forceOcr || garbled)) {
+        const garbledPages = stmtPages.filter((n) => looksGarbled(pageList.find((p) => p.num === n)?.text || ""));
+        const consolidatedGarbled = garbledPages.filter((n) => /consol[ilf][dt]a[tl]ed/.test((pageList.find((p) => p.num === n)?.text || "").slice(0, 1200).toLowerCase().replace(/[^a-z]/g, "")));
+        const targetPages = forceOcr ? stmtPages : (consolidatedGarbled.length ? consolidatedGarbled : garbledPages);
+        if (targetPages.length) {
           try {
-            console.log(`[PDF OCR] Statement page(s) ${stmtPages.join(", ")} have a garbled text layer; reading just those pages by vision.`);
+            console.log(`[PDF OCR] Statement page(s) ${targetPages.join(", ")} have a garbled text layer; reading just those pages by vision.`);
             const images = await withPdfParser(new Uint8Array(bytes), async parser => {
-              const shots = await parser.getScreenshot({ partial: stmtPages.slice(0, 3), scale: 1.8, imageBuffer: true });
-            const pagesByNumber = new Map((shots?.pages || []).map((p, i) => [p.pageNumber || p.num || stmtPages[i], Buffer.from(p.data)]));
-              return stmtPages.map(n => pagesByNumber.get(n)).filter(b => b?.length > 0);
+              const shots = await parser.getScreenshot({ partial: targetPages.slice(0, 3), scale: 1.8, imageBuffer: true });
+              const pagesByNumber = new Map((shots?.pages || []).map((p, i) => [p.pageNumber || p.num || targetPages[i], Buffer.from(p.data)]));
+              return targetPages.map(n => pagesByNumber.get(n)).filter(b => b?.length > 0);
             });
             targetedOcrAttempted = images.length > 0;
             ocrAttempted = targetedOcrAttempted;
             const declaredUnit = detectDocumentUnit(cleanText);
-            const statementText = pageList.filter(p => stmtPages.includes(p.num)).map(p => p.text).join('\n');
+            const statementText = pageList.filter(p => targetPages.includes(p.num)).map(p => p.text).join('\n');
             const acceptsStatement = (t) => isOcrUnitConsistent(statementText, t) &&
               (acceptOcr ? acceptOcr(t) : Boolean(extractDeterministicFinancials(t, { declaredUnit })?.revenue));
             const pageOcr = images.length ? await ocrPdfWithGemini(null, activeGeminiKey, { statementsOnly: true, images, accept: acceptsStatement }) : null;

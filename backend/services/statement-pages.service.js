@@ -12,9 +12,11 @@
 /** Letters only, lower case: "STAT EM ENT O F UNAUDITED FINANC IAL RESU LT S" -> "statementofunauditedfinancialresults". */
 export const lettersOnly = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
 
+const CONSOLIDATED_RE = /consol[ilf][dt]a[tl]ed/;
+const FINANCIAL_RESULTS_RE = /f[il1]nanc[il1]a?lresul[tl]s?/;
 // "Statement of Unaudited Financial Results", "...Consolidated Financial Results", "...Standalone and Consolidated Financial Results"
-const HEADING = /statementof(?:un)?audited(?:(?:standalone|consolidated)(?:and(?:standalone|consolidated))?)?financialresult|financialresultsforthequarter|resultsforthequarterandhalfyear/;
-const TABLE_WORDS = ["particulars", "revenuefromoperation", "totalincome", "profitbeforetax", "profitfortheperiod", "profitfortheyear", "totalexpense"];
+const HEADING = new RegExp(`statementof(?:(?:un)?audited|(?:standalone|${CONSOLIDATED_RE.source})(?:and(?:standalone|${CONSOLIDATED_RE.source}))?)*${FINANCIAL_RESULTS_RE.source}|${FINANCIAL_RESULTS_RE.source}forthequarter|resultsforthequarterand(?:half)?year`);
+const TABLE_WORDS = ["particulars", "revenuefromopera", "totalincome", "profitbeforetax", "profitfortheperiod", "profitfortheyear", "totalexpense"];
 // pages that talk ABOUT the statement (the auditor's review, notes) rather than hold it
 const NOT_A_TABLE = /independentauditor|limitedreviewreport|wehavereviewed|reviewengagement|theabovestatement|theaboveresult|notes(?:to|on)(?:the)?(?:standalone|consolidated|unaudited)/;
 
@@ -32,14 +34,14 @@ export function findStatementPages(pages = [], max = 4) {
     if (NOT_A_TABLE.test(t.slice(0, Math.min(headingAt, 600)))) continue;
     const words = TABLE_WORDS.filter((w) => t.includes(w)).length;
     if (words < 2) continue;
-    hits.push({ num: p.num, consolidated: /^.{0,300}consolidated/.test(t) || t.slice(0, 600).includes("consolidated"), words });
+    hits.push({ num: p.num, consolidated: CONSOLIDATED_RE.test(t.slice(0, 600)), words });
   }
-  return hits.sort((a, b) => Number(b.consolidated) - Number(a.consolidated) || b.words - a.words || a.num - b.num).slice(0, max).map((h) => h.num).sort((a, b) => a - b);
+  return hits.sort((a, b) => Number(b.consolidated) - Number(a.consolidated) || b.words - a.words || a.num - b.num).slice(0, max).map((h) => h.num);
 }
 
 /**
  * True when a page's text layer is too damaged for the statement parser: single and double letter fragments dominate the words,
- * or there are almost no readable decimal figures even though labels are present.
+ * broken Indian numbers/decimals dominate, or there are almost no readable decimal figures even though labels are present.
  */
 export function looksGarbled(text = "") {
   const raw = String(text);
@@ -47,10 +49,12 @@ export function looksGarbled(text = "") {
   if (words.length < 20) return true;
   const fragments = words.filter((w) => /^[A-Za-z]{1,2}$/.test(w)).length;
   const figures = (raw.match(/\(?\d[\d,]*\.\d{2}\)?/g) || []).length;
-  if (fragments / words.length > 0.22 || figures < 8) return true;
+  const brokenNumbers = (raw.match(/\d[ \t]*,[ \t]+\d|\d\.[ \t]+\d/g) || []).length;
+  if (fragments / words.length > 0.22 || figures < 8 || brokenNumbers >= 4) return true;
   // Row labels broken by stray spaces ("Rev enu e from op er ati ons"): present when letters are compared, absent as written.
   const spaced = raw.toLowerCase().replace(/\s+/g, " ");
   const letters = lettersOnly(raw);
+  if (/consolfd|flnancial|operalion/.test(letters)) return true;
   const labels = [["revenue from operation", "revenuefromoperation"], ["total income", "totalincome"], ["profit before tax", "profitbeforetax"], ["total expenses", "totalexpense"]];
   const present = labels.filter(([, l]) => letters.includes(l));
   const intact = present.filter(([w]) => spaced.includes(w));

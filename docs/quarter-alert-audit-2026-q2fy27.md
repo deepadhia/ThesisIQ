@@ -1,16 +1,16 @@
-# Prior-quarter alert replay: 2026-10-01 to 2026-12-05
+# Prior-quarter alert replay: 2026-10-01 to 2026-12-06
 
-Generated 2026-12-05T15:39:19.957Z. Read-only: NSE's dated filing list per share against stored decisions and sends. Nothing was re-sent.
+Generated 2026-12-06T11:45:20.348Z. Read-only: NSE's dated filing list per share against stored decisions and sends. Nothing was re-sent.
 20 shares, 352 NSE filings, 264 material filings audited.
 
 ## Outcome by kind
 
-| Kind | BACKFILLED | COPY_OF_PROCESSED | NEEDS_REVIEW | NO_ALERT | SENT | WAITING_FOR_DIGEST |
-|---|---:|---:|---:|---:|---:|---:|
-| RESULTS | 0 | 2 | 0 | 3 | 22 | 0 |
-| CALL | 0 | 0 | 3 | 68 | 37 | 4 |
-| DECK | 0 | 0 | 1 | 0 | 17 | 1 |
-| EVENT | 3 | 3 | 1 | 52 | 45 | 2 |
+| Kind | BACKFILLED | COPY_OF_PROCESSED | NO_ALERT | SENT | WAITING_FOR_DIGEST |
+|---|---:|---:|---:|---:|---:|
+| RESULTS | 0 | 2 | 3 | 22 | 0 |
+| CALL | 0 | 0 | 71 | 37 | 4 |
+| DECK | 0 | 0 | 1 | 17 | 1 |
+| EVENT | 3 | 3 | 52 | 45 | 3 |
 
 ## Delays (live intake only; rows stored a day or more late are backfills)
 
@@ -43,15 +43,9 @@ None.
 | HSCL | RESULTS | 2026-11-07 13:14 | [Outcome of Board Meeting](https://nsearchives.nseindia.in/corporate/HSCL_07112026131338_OutcomeofBM07112026.pdf) | NO_ALERT | 32 min | Duplicate of an already processed filing (Outcome of Board Meeting). |
 | JSLL | RESULTS | 2026-11-27 16:50 | [Outcome of Board Meeting](https://nsearchives.nseindia.in/corporate/JEENASIKHO_27112026164959_Intimation_Cost_Auditor_App-_Sign.pdf) | NO_ALERT | 103 min | The Board approved the appointment of Raj Kaushik & Associates as Cost Auditor for FY 2026‑27, a routine regul |
 
-## Still processing, failing or awaiting review after a day (5)
+## Still processing, failing or awaiting review after a day (0)
 
-| Share | Kind | Filed (IST) | Title | State | Intake | Reason |
-|---|---|---|---|---|---|---|
-| INOXINDIA | CALL | 2026-11-04 13:49 | [Analysts/Institutional Investor Meet/Con. Call Updates](https://nsearchives.nseindia.in/corporate/KAMLESHS_04112026134901_SEReg30Audiorecordings04112026signed.pdf) | NEEDS_REVIEW | 2 min | Inox India disclosed the audio recording link of its Q2FY27 analyst/investor conference call held on 4‑Nov‑202 |
-| POLICYBZR | CALL | 2026-10-27 21:29 | [Analysts/Institutional Investor Meet/Con. Call Updates](https://nsearchives.nseindia.in/corporate/POLICYBZR_27102026212824_EarningsCallIntimationPOLICYBZRQ2FY27.pdf) | NEEDS_REVIEW | 6 min | PB Fintech Limited, the parent company of PolicyBazaar, will hold an earnings conference call on October 30, 2 |
-| QPOWER | CALL | 2026-11-02 23:31 | [Analysts/Institutional Investor Meet/Con. Call Updates](https://nsearchives.nseindia.in/corporate/QPOWER1234_02112026233147_IntimationEarningsCallAudioRecording02112026Sign.pdf) | NEEDS_REVIEW | -2 min | Quality Power disclosed a technical glitch preventing the upload of the Q2 FY27 earnings call audio, with a pr |
-| SBCL | DECK | 2026-11-04 16:08 | [Investor Presentation](https://nsearchives.nseindia.in/corporate/SBCL_04112026160746_Final_presenataion.pdf) | NEEDS_REVIEW | 4 min | Shivalik Bimetal Controls Limited filed an Investor Presentation with the exchange, but no quantitative or mat |
-| SHAKTIPUMP | EVENT | 2026-11-15 01:39 | [Announcement under Regulation 30 (LODR)-Monitoring Agency Re](https://www.bseindia.com/xml-data/corpfiling/AttachLive/8bd19909-b215-41af-ba5c-8334e7e27ae8.pdf) | NEEDS_REVIEW | 7.1 h | The filing contains no extractable information; no material event can be identified. |
+None.
 
 ## Alerted more than once (8)
 
@@ -125,7 +119,7 @@ None.
 | POLICYBZR | EVENT | 2026-10-30 16:05 | [Disclosures under Reg. 29(2) of SEBI (SAST) Regulations, 201](https://www.bseindia.com/xml-data/corpfiling/AttachLive/E89D60B9_1F57_47A1_B49F_69117C963D8C_160530.pdf) | BACKFILLED | 32.4 h | HDFC Mutual Fund increased its stake in PB Fintech Ltd by 2.02%, raising its aggregate holding from 5.01% to 7 |
 | SHAKTIPUMP | EVENT | 2026-10-30 15:03 | [Disclosures under Reg. 29(2) of SEBI (SAST) Regulations, 201](https://www.bseindia.com/xml-data/corpfiling/AttachLive/E6EFD212_F072_41A1_816C_5D9A4343E42A_150328.pdf) | NO_ALERT | 33.4 h | Vintex Tools & Machineries Private Limited, part of the promoter group, acquired 423,000 equity shares (0.34%  |
 | INOXINDIA | EVENT | 2026-11-18 16:27 | [Disclosures under Reg. 29(2) of SEBI (SAST) Regulations, 201](https://www.bseindia.com/xml-data/corpfiling/AttachLive/D110001C_EA41_4C76_965B_2CDD36F84A8D_162727.pdf) | NO_ALERT | 80 min | Promoter group acquires an additional 1.99% (≈18.18 million shares) in INOX India, raising its holding to 74.7 |
-| SHAKTIPUMP | EVENT | 2026-11-15 01:39 | [Announcement under Regulation 30 (LODR)-Monitoring Agency Re](https://www.bseindia.com/xml-data/corpfiling/AttachLive/8bd19909-b215-41af-ba5c-8334e7e27ae8.pdf) | NEEDS_REVIEW | 7.1 h | The filing contains no extractable information; no material event can be identified. |
+| SHAKTIPUMP | EVENT | 2026-11-15 01:39 | [Announcement under Regulation 30 (LODR)-Monitoring Agency Re](https://www.bseindia.com/xml-data/corpfiling/AttachLive/8bd19909-b215-41af-ba5c-8334e7e27ae8.pdf) | WAITING_FOR_DIGEST | 7.1 h | The filing contains no extractable information; no material event can be identified. |
 
 ## Per share
 
@@ -138,14 +132,14 @@ None.
 | GRAVITA | NO_ALERT, SENT | NO_ALERT, SENT | SENT | 2 / 4 |
 | HBLENGINE | SENT | WAITING_FOR_DIGEST | — | 1 / 2 |
 | HSCL | SENT, NO_ALERT | NO_ALERT, SENT | SENT | 1 / 5 |
-| INOXINDIA | SENT | SENT, NEEDS_REVIEW, NO_ALERT | SENT | 2 / 6 |
+| INOXINDIA | SENT | SENT, NO_ALERT | SENT | 2 / 6 |
 | JSLL | SENT, NO_ALERT | SENT, NO_ALERT | SENT | 2 / 9 |
 | JYOTICNC | SENT | SENT, NO_ALERT | SENT | 0 / 1 |
 | LUMAXTECH | SENT | NO_ALERT, SENT | SENT | 2 / 2 |
 | MOREPENLAB | SENT | NO_ALERT, SENT | SENT | 4 / 6 |
-| POLICYBZR | SENT | NEEDS_REVIEW, SENT, NO_ALERT | — | 1 / 2 |
-| QPOWER | SENT | SENT, NEEDS_REVIEW, NO_ALERT | SENT | 9 / 14 |
-| SBCL | SENT | SENT, NO_ALERT | SENT, NEEDS_REVIEW | 1 / 1 |
+| POLICYBZR | SENT | NO_ALERT, SENT | — | 1 / 2 |
+| QPOWER | SENT | SENT, NO_ALERT | SENT | 9 / 14 |
+| SBCL | SENT | SENT, NO_ALERT | SENT, NO_ALERT | 1 / 1 |
 | SHAKTIPUMP | SENT | NO_ALERT, SENT | SENT | 5 / 13 |
 | SJS | SENT | SENT, NO_ALERT | SENT | 3 / 5 |
 | SKIPPER | COPY_OF_PROCESSED | NO_ALERT, SENT | SENT | 6 / 13 |

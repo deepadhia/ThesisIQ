@@ -493,4 +493,51 @@ describe('cumulative EBITDA columns (2 Dec 2026): a misread cost cell or a misse
     expect(garbled.revenue).toBeCloseTo(100.0, 2);
     expect(garbled.ebitda).toBeNull();
   });
+
+  it('uses "Profit before share in profit of associate, exceptional item and tax" so associate profit never inflates FY EBITDA', () => {
+    const eleconFy26 = [
+      'AUDITED STATEMENT OF CONSOLIDATED FINANCIAL RESULTS FOR THE QUARTER AND YEAR ENDED ON 31ST MARCH, 2026',
+      '(Amounts In INR Lakhs)',
+      'Particulars 31 March 2026 31 Dec 2025 31 March 2025 31 March 2026 31 March 2025',
+      'Revenue from operations 74,561 55,174 79,757 2,36,605 2,22,696',
+      'Other income 1,757 1,885 1,859 8,117 5,481',
+      'Total Income (1+2) 76,318 57,059 81,616 2,44,722 2,28,177',
+      '(e) Finance costs 625 682 510 2,491 1,304',
+      '(f) Depreciation and amortisation expenses 2,718 2,724 1,926 10,424 6,076',
+      'Total Expenses 62,102 47,662 62,660 1,97,206 1,75,293',
+      'Profit / (Loss) before share in profit of associate, exceptional item and tax (3-4) 14,216 9,397 18,956 47,516 52,884',
+      'Share in profit of associate (net of tax) - - 248 61 813',
+      'Profit / (Loss) before exceptional item and tax (5+6) 14,216 9,397 19,204 47,577 53,697',
+      'Exceptional items - gain/(loss) -10,177 0 0 -2,130 0',
+      'Profit / (Loss) before tax (7+8) 4,039 9,397 19,204 45,447 53,697',
+      'Net Profit / (Loss) for the period after tax (9-10) 600 7,199 14,648 34,115 41,510',
+    ].join('\n');
+    const f = extractDeterministicFinancials(eleconFy26);
+    expect(f.fyEbitda).toBeCloseTo(523.14, 2);
+    expect(f.fyEbitdaPrior).toBeCloseTo(547.83, 2);
+  });
+
+  it('rescales implicit-Lakhs cumulative and prior-year fields alongside quarter fields when no unit is declared', () => {
+    const policybzrNoUnit = [
+      'Statement of Consolidated Unaudited Financial Results',
+      'Particulars September 30, 2026 June 30, 2026 September 30, 2025 September 30, 2026 September 30, 2025 March 31, 2026',
+      'Revenue from operations 217,771 188,828 161,355 406,599 296,154 679,402',
+      'Other income 9,985 9,304 8,451 19,289 18,327 37,243',
+      'Total income 227,756 198,132 169,806 425,888 314,481 716,645',
+      'Finance costs 1,167 1,113 923 2,280 1,800 3,709',
+      'Depreciation and amortisation expense 4,378 4,012 3,386 8,390 6,734 13,597',
+      'Total expenses 206,766 180,026 155,882 386,792 291,468 645,784',
+      'Profit before tax 20,541 17,858 14,206 38,399 23,440 70,737',
+      'Profit for the period 19,239 16,291 13,489 35,530 21,954 67,013',
+      'Profit/(loss) attributable to:',
+      'Owners of PB Fintech Limited 19,245 16,289 13,486 35,534 21,945 66,994',
+    ].join('\n');
+    const f = extractDeterministicFinancials(policybzrNoUnit);
+    expect(f.revenue).toBeCloseTo(2177.71, 2);
+    expect(f.patConsolidated).toBeCloseTo(192.45, 2);
+    expect(f.ytdRevenue).toBeCloseTo(4065.99, 2);
+    expect(f.ytdPat).toBeCloseTo(355.34, 2);
+    expect(f.fyPriorRevenue).toBeCloseTo(6794.02, 2);
+    expect(f.fyPriorPat).toBeCloseTo(669.94, 2);
+  });
 });

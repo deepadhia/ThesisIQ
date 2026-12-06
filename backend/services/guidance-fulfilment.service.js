@@ -348,13 +348,13 @@ const verdictFor = (fulfilment, outlook) => {
  *   filings: [{id, filingDate, url, kind, annualGuidance[], guidanceChanges[]}] completed calls/decks/press releases
  */
 /** Company-wide growth claims (firm, single stated fiscal year) as outlook entries; same shape as forwardGrowthGuides. */
-export function claimGrowthGuides(claims, { currentFy }) {
+export function claimGrowthGuides(claims, { currentFy, companyName = null }) {
   const out = [];
   const cur = Number(String(currentFy || '').slice(2));
   for (const c of asList(claims)) {
     const metric = String(c.metric_key ?? c.metricKey ?? '').toUpperCase();
     if (!/GROWTH/.test(metric) || /VOLUME|SEGMENT|ORDER|INDUSTRY|MARKET|CAGR|CONTENT/.test(metric) || normaliseUnit(c.unit) !== 'PCT') continue;
-    const read = readClaim(c, { currentFy });
+    const read = readClaim(c, { currentFy, companyName });
     if (read.skip) continue;
     const fy = [null, read.fy.slice(2)];
     const fyNum = Number(fy[1].slice(-2));
@@ -369,7 +369,7 @@ export function claimGrowthGuides(claims, { currentFy }) {
   return out;
 }
 
-export function buildGuidanceFulfilment({ ticker, fin = null, finFiling = null, filings = [], claims = [], discovered = [], discoveryCoverage = null, legacyPacing = [], asOf = new Date().toISOString() } = {}) {
+export function buildGuidanceFulfilment({ ticker, companyName = null, fin = null, finFiling = null, filings = [], claims = [], discovered = [], discoveryCoverage = null, legacyPacing = [], asOf = new Date().toISOString() } = {}) {
   claims = [...asList(claims), ...asList(discovered).map(c => ({ ...c, tier: 'DISCOVERED_CANDIDATE' }))];
   const cutoff = Date.parse(asOf) - OUTLOOK.lookbackDays * dayMs;
   const recent = asList(filings).filter(f => Date.parse(f.filingDate) >= cutoff)
@@ -385,7 +385,7 @@ export function buildGuidanceFulfilment({ ticker, fin = null, finFiling = null, 
   const skipped = [];
   const statementFy = fin?.quarterEnded ? fyLabel(fiscalYearOfDate(`${String(fin.quarterEnded).slice(0, 10)}T12:00:00Z`)) : fyLabel(fiscalYearOfDate(asOf));
   for (const claim of asList(claims)) {
-    const guide = ledgerClaimToGuide(claim, { currentFy: statementFy });
+    const guide = ledgerClaimToGuide(claim, { currentFy: statementFy, companyName });
     if (guide.skip) { skipped.push({ tier: claim.tier || 'LEDGER', reason: guide.skip, quote: String(claim.source_quote ?? claim.sourceQuote ?? '').slice(0, 160) }); continue; }
     // an explicitly scoped claim must match the statement; an inferred (UNRESOLVED) scope is paced on the statement shown, and flagged
     if (fin?.statementScope && guide.accountingScope !== 'UNRESOLVED' && guide.accountingScope !== fin.statementScope) { skipped.push({ tier: guide.source.tier, reason: 'STATEMENT_SCOPE_DIFFERS', quote: guide.statement.slice(0, 160) }); continue; }
@@ -430,7 +430,7 @@ export function buildGuidanceFulfilment({ ticker, fin = null, finFiling = null, 
   const seenRevision = new Set();
   const uniqueRevisions = revisions.filter(g => { const key = `${g.direction}|${g.statement.toLowerCase()}`; if (seenRevision.has(key)) return false; seenRevision.add(key); return true; });
   const growthSeen = new Set();
-  const growth = [...claimGrowthGuides(claims, { currentFy }), ...forwardGrowthGuides(bulletGuides, { currentFy })]
+  const growth = [...claimGrowthGuides(claims, { currentFy, companyName }), ...forwardGrowthGuides(bulletGuides, { currentFy })]
     .filter(g => { const key = `${g.fy}|${g.lo}|${g.hi}|${g.subject}`; if (growthSeen.has(key)) return false; growthSeen.add(key); return true; });
   const outlook = summariseOutlook({ directions: uniqueRevisions.map(g => g.direction), growth });
   const fulfilment = summariseFulfilment(fulfilmentItems);
@@ -464,7 +464,7 @@ export const sortByVerdict = rows => [...rows].sort((a, b) => (VERDICT_RANK[a.ve
 
 /** Read-only inputs for every tracked share. */
 export async function loadGuidanceFulfilmentInputs(pool, { asOf = new Date().toISOString() } = {}) {
-  const { rows: stocks } = await pool.query("SELECT id,ticker FROM stocks WHERE category IN ('Core','Watchlist') ORDER BY ticker");
+  const { rows: stocks } = await pool.query("SELECT id,ticker,company_name FROM stocks WHERE category IN ('Core','Watchlist') ORDER BY ticker");
   const tickers = stocks.map(s => s.ticker);
   if (!tickers.length) return { stocks, asOf, byTicker: {} };
   const since = new Date(Date.parse(asOf) - (OUTLOOK.lookbackDays + 30) * dayMs).toISOString();
@@ -488,7 +488,7 @@ export async function loadGuidanceFulfilmentInputs(pool, { asOf = new Date().toI
       JOIN corporate_announcements a ON a.id=c.source_announcement_id AND a.ticker=c.ticker WHERE c.ticker=ANY($1::text[])`, [tickers])).rows : [];
   const pacing = tables[0]?.pacing ? (await pool.query('SELECT * FROM guidance_pacing_history WHERE ticker=ANY($1::text[])', [tickers])).rows : [];
   const byTicker = {};
-  for (const t of tickers) byTicker[t] = { fin: null, finFiling: null, filings: [], claims: [], legacyPacing: [] };
+  for (const s of stocks) byTicker[s.ticker] = { companyName: s.company_name || null, fin: null, finFiling: null, filings: [], claims: [], legacyPacing: [] };
   // latest statement period first; within one period the consolidated statement is preferred
   const rank = row => `${String(row.fin?.fyEnded || row.fin?.quarterEnded || '').slice(0, 10)}|${row.fin?.statementScope === 'CONSOLIDATED' ? 1 : 0}`;
   for (const row of [...finRows].sort((a, b) => rank(b).localeCompare(rank(a)))) {

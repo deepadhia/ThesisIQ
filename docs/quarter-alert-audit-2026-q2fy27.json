@@ -1,7 +1,7 @@
 {
- "generatedAt": "2026-12-05T15:39:19.957Z",
+ "generatedAt": "2026-12-06T11:45:20.348Z",
  "since": "2026-10-01",
- "until": "2026-12-05",
+ "until": "2026-12-06",
  "feedErrors": [],
  "latency": {
   "intakeMinutes": {
@@ -21,7 +21,7 @@
   "MISSED_INTAKE": 0,
   "LATE_INTAKE": 56,
   "ARCHIVED_UNREAD": 3,
-  "STUCK": 5,
+  "STUCK": 0,
   "DUPLICATE_ALERT": 8,
   "RESULTS_NOT_ALERTED": 3
  },
@@ -92,7 +92,7 @@
    "alertMinutes": 6101,
    "archivedUnread": false,
    "reason": "Anant Raj Limited has submitted its September 2026 quarter financial results, with no significant operational or financial highlights disclosed in the announcem",
-   "ageDays": 38
+   "ageDays": 39
   },
   {
    "ticker": "ANANTRAJ",
@@ -126,7 +126,7 @@
    "alertMinutes": 5455,
    "archivedUnread": false,
    "reason": "Anant Raj Limited (ANANTRAJ) has reported strong Q2 FY27 performance, with revenue from operations (including data centers) growing 4.87% YoY to ₹661.53 Cr, and",
-   "ageDays": 38
+   "ageDays": 39
   },
   {
    "ticker": "ANANTRAJ",
@@ -160,7 +160,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "The company announced an in‑person analyst/institutional investor meeting scheduled for 4 Nov 2026, with no price‑sensitive information to be disclosed.",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "ANANTRAJ",
@@ -194,7 +194,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Anant Raj Limited announced a virtual one‑on‑one analyst/institutional investor meeting scheduled for 25 Nov 2026; no price‑sensitive information was disclosed.",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "ASTRAMICRO",
@@ -236,7 +236,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "The company has received a no-objection letter from the Stock Exchanges on the Scheme of Demerger, clearing the path for the demerger process.",
-   "ageDays": 37
+   "ageDays": 38
   },
   {
    "ticker": "ASTRAMICRO",
@@ -278,7 +278,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Astra Microwave Products announced its Q2FY27 earnings call scheduled for 13 November 2026 at 02:00 PM IST.",
-   "ageDays": 33
+   "ageDays": 34
   },
   {
    "ticker": "ASTRAMICRO",
@@ -312,7 +312,7 @@
    "alertMinutes": 36,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "ASTRAMICRO",
@@ -346,7 +346,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Outcome of Board Meeting).",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "ASTRAMICRO",
@@ -380,7 +380,7 @@
    "alertMinutes": 4,
    "archivedUnread": false,
    "reason": "Astra Microwave reported strong Q2 FY27 performance with standalone revenue up 22.5% YoY to ₹261 Cr and EBITDA surging 87% YoY to ₹87 Cr, driven by robust execu",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "ASTRAMICRO",
@@ -414,7 +414,7 @@
    "alertMinutes": 1,
    "archivedUnread": false,
    "reason": "Astra Microwave reported exceptionally strong Q2/H1 FY27 results, with consolidated Q2 revenue jumping 22.6% YoY to ₹263 Cr and EBITDA surging 86.0% YoY to ₹89 ",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "ASTRAMICRO",
@@ -448,7 +448,7 @@
    "alertMinutes": 36,
    "archivedUnread": false,
    "reason": "Astra Microwave disclosed that the audio recording of its Q2 & FY27 results conference call held on 13‑Nov‑2026 is now available on its website, with no new ope",
-   "ageDays": 22
+   "ageDays": 23
   },
   {
    "ticker": "ASTRAMICRO",
@@ -482,7 +482,7 @@
    "alertMinutes": 69,
    "archivedUnread": false,
    "reason": "Overall good/expansion. Astra Microwave reported strong H1 FY27 performance with revenue of ₹437 Cr, record EBITDA of ₹120 Cr (27.4% margin), and PAT of ₹57 Cr ",
-   "ageDays": 16
+   "ageDays": 17
   },
   {
    "ticker": "CCL",
@@ -508,7 +508,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "CCL Products (India) Ltd. has scheduled a conference call to discuss its unaudited financial results for the second quarter and half year ended 30th September, ",
-   "ageDays": 54
+   "ageDays": 55
   },
   {
    "ticker": "CCL",
@@ -534,7 +534,7 @@
    "alertMinutes": 24289,
    "archivedUnread": false,
    "reason": "CCL Products (India) Limited has announced its unaudited standalone financial results for the second quarter and half year ended September 30, 2026, which show ",
-   "ageDays": 51
+   "ageDays": 52
   },
   {
    "ticker": "CCL",
@@ -560,7 +560,7 @@
    "alertMinutes": 24512,
    "archivedUnread": false,
    "reason": "CCL Products (India) Limited has announced its unaudited standalone and consolidated financial results for the second quarter and half-year ended September 30, ",
-   "ageDays": 51
+   "ageDays": 52
   },
   {
    "ticker": "CCL",
@@ -586,7 +586,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "CCL Products management presented a resilient Q2 FY27 performance, showcasing robust volume and EBITDA growth despite green coffee volatility. The India domesti",
-   "ageDays": 50
+   "ageDays": 51
   },
   {
    "ticker": "CCL",
@@ -620,7 +620,7 @@
    "alertMinutes": 15807,
    "archivedUnread": false,
    "reason": "CCL Products (India) Limited reported a 7.8% YoY growth in revenue to ₹1,215.99 crores in Q2 FY27, driven by double-digit volume growth. EBITDA grew 9.5% YoY to",
-   "ageDays": 45
+   "ageDays": 46
   },
   {
    "ticker": "CCL",
@@ -654,7 +654,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "CCL Products announced a routine management change with Mr. Kallepally Bharath Kumar taking over as Company Secretary and Compliance Officer effective November ",
-   "ageDays": 19
+   "ageDays": 20
   },
   {
    "ticker": "CCL",
@@ -688,7 +688,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "India Ratings & Research (Ind-Ra) upgraded CCL Products (India) Limited's long-term credit rating to 'IND AA' from 'IND AA-' with a Stable Outlook, reflecting r",
-   "ageDays": 3
+   "ageDays": 4
   },
   {
    "ticker": "ELECON",
@@ -714,7 +714,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon Engineering Company Limited has scheduled an earnings conference call on October 15, 2026, to discuss its Q2FY27 financial performance.",
-   "ageDays": 57
+   "ageDays": 58
   },
   {
    "ticker": "ELECON",
@@ -740,7 +740,7 @@
    "alertMinutes": 26536,
    "archivedUnread": false,
    "reason": "Elecon Engineering Company Limited has submitted its financial results for the period ended September 30, 2026, without disclosing any significant operational o",
-   "ageDays": 52
+   "ageDays": 53
   },
   {
    "ticker": "ELECON",
@@ -766,7 +766,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon Engineering Company Limited reported a 10.5% YoY growth in consolidated revenue to ₹639 crores in Q2 FY27, driven by a 10.6% YoY increase in gear divisio",
-   "ageDays": 52
+   "ageDays": 53
   },
   {
    "ticker": "ELECON",
@@ -792,7 +792,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon Engineering Company Limited (ELECON) has reported a strong Q2 FY27 performance, with Consolidated Revenue growing 10.5% YoY to ₹639 crores, while EBITDA ",
-   "ageDays": 52
+   "ageDays": 53
   },
   {
    "ticker": "ELECON",
@@ -818,7 +818,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon Engineering reported a resilient Q2 FY27 performance, navigating macroeconomic and geopolitical uncertainties through strong execution in its core Gear d",
-   "ageDays": 51
+   "ageDays": 52
   },
   {
    "ticker": "ELECON",
@@ -844,7 +844,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon Engineering Company Limited has announced a non-deal roadshow meeting with investors and analysts from October 21st to 23rd, 2026, in Mumbai, without sha",
-   "ageDays": 51
+   "ageDays": 52
   },
   {
    "ticker": "ELECON",
@@ -878,7 +878,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon Engineering (ELECON) reported a strong performance for Q2 FY27, driven by robust growth in its core Industrial Gears division and accelerating internatio",
-   "ageDays": 44
+   "ageDays": 45
   },
   {
    "ticker": "ELECON",
@@ -912,7 +912,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon Engineering Company Limited has announced a non-deal roadshow in Chennai on October 30, 2026, where officials will meet investors and analysts to discuss",
-   "ageDays": 40
+   "ageDays": 41
   },
   {
    "ticker": "ELECON",
@@ -946,7 +946,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon announced scheduled analyst/investor group meetings in Singapore (2 Dec 2026) and Hong Kong (3 Dec 2026) with no new price‑sensitive information to be di",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "ELECON",
@@ -980,7 +980,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Elecon announced a non‑deal roadshow in Singapore on 1 Dec 2026 for analysts and institutional investors; no new material information or pricing guidance will b",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "ELECON",
@@ -1014,7 +1014,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 5
+   "ageDays": 6
   },
   {
    "ticker": "GRAVITA",
@@ -1040,7 +1040,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India has incorporated a Wholly Owned Subsidiary in the United States of America (USA) to engage in trading of scrap and scrap materials, with an initia",
-   "ageDays": 61
+   "ageDays": 62
   },
   {
    "ticker": "GRAVITA",
@@ -1066,7 +1066,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India Ltd. has incorporated Green Maputo Recyclers, LDA as a step-down wholly owned subsidiary in Mozambique, expanding its recycling operations in Lead",
-   "ageDays": 58
+   "ageDays": 59
   },
   {
    "ticker": "GRAVITA",
@@ -1092,7 +1092,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India Ltd. has approved an additional investment of approx. Rs. 94.42 crores in its material subsidiary, Rashtriya Metal Industries Limited, to subscrib",
-   "ageDays": 49
+   "ageDays": 50
   },
   {
    "ticker": "GRAVITA",
@@ -1126,7 +1126,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India Ltd. will hold a conference call on 28th October 2026 to discuss its 2QFY27 earnings, with senior management team members participating.",
-   "ageDays": 44
+   "ageDays": 45
   },
   {
    "ticker": "GRAVITA",
@@ -1160,7 +1160,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India Limited has incorporated a wholly-owned subsidiary, Gravita Recyclers USA Inc., in the United States of America, expanding its global footprint in",
-   "ageDays": 40
+   "ageDays": 41
   },
   {
    "ticker": "GRAVITA",
@@ -1202,7 +1202,7 @@
    "alertMinutes": 7049,
    "archivedUnread": false,
    "reason": "Gravita India Ltd. has announced its unaudited standalone financial results for the quarter and half-year ended September 30, 2026, with revenue from operations",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "GRAVITA",
@@ -1236,7 +1236,7 @@
    "alertMinutes": 6987,
    "archivedUnread": false,
    "reason": "Gravita India Limited (GIL) has reported strong H1FY27 results, driven by strategic capacity expansion, operational excellence, and an increasing focus on value",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "GRAVITA",
@@ -1270,7 +1270,7 @@
    "alertMinutes": 5552,
    "archivedUnread": false,
    "reason": "Gravita India Q2 FY27 earnings call reflected strong operational performance, driven by robust volume growth across segments and disciplined margin expansion. M",
-   "ageDays": 38
+   "ageDays": 39
   },
   {
    "ticker": "GRAVITA",
@@ -1304,7 +1304,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India Limited has announced a schedule of Analyst/Institutional Investor meeting with SBI Funds Management Limited on November 2, 2026, in Jaipur. The m",
-   "ageDays": 38
+   "ageDays": 39
   },
   {
    "ticker": "GRAVITA",
@@ -1338,7 +1338,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India Limited has announced a schedule of Analyst/Institutional Investor meetings with Point 72 and Ashmore Group PLC on November 3, 2026, without discl",
-   "ageDays": 37
+   "ageDays": 38
   },
   {
    "ticker": "GRAVITA",
@@ -1372,7 +1372,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India disclosed the schedule of upcoming analyst and institutional investor one‑on‑one meetings on 4‑5 November 2026, with no UPSI to be shared.",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "GRAVITA",
@@ -1398,7 +1398,7 @@
    "alertMinutes": 1553,
    "archivedUnread": false,
    "reason": "Gravita reported resilient H1 FY27 performance with revenue, EBITDA, and PAT growing by 40%, 29%, and 10% YoY respectively. Management reiterated its total cape",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "GRAVITA",
@@ -1432,7 +1432,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Outcome).",
-   "ageDays": 33
+   "ageDays": 34
   },
   {
    "ticker": "GRAVITA",
@@ -1466,7 +1466,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Outcome).",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "GRAVITA",
@@ -1500,7 +1500,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita disclosed that its executives held one‑on‑one Institutional Investor meetings on 4 Nov 2026, with the presentation posted online and no unpublished pric",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "GRAVITA",
@@ -1534,7 +1534,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "GRAVITA",
@@ -1568,7 +1568,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "GRAVITA",
@@ -1602,7 +1602,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita disclosed that its executives held one‑on‑one institutional investor meetings on 5 Nov 2026, with the presentation posted online and no unpublished pric",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "GRAVITA",
@@ -1644,7 +1644,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Outcome).",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "GRAVITA",
@@ -1678,7 +1678,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Outcome).",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "GRAVITA",
@@ -1712,7 +1712,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India disclosed the schedule of analyst/institutional investor virtual one‑on‑one meetings on 23 Nov 2026, with no UPSI to be shared.",
-   "ageDays": 22
+   "ageDays": 23
   },
   {
    "ticker": "GRAVITA",
@@ -1746,7 +1746,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita announced a virtual one‑on‑one analyst/institutional investor meeting with ICICI Prudential AMC on 20‑Nov‑2026, with no UPSI to be disclosed.",
-   "ageDays": 22
+   "ageDays": 23
   },
   {
    "ticker": "GRAVITA",
@@ -1780,7 +1780,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita disclosed that its executives participated in an Institutional Investor meeting on 16‑Nov‑2026 and confirmed no unpublished price‑sensitive information ",
-   "ageDays": 19
+   "ageDays": 20
   },
   {
    "ticker": "GRAVITA",
@@ -1814,7 +1814,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita held an Institutional Investor meeting on 17‑Nov‑2026 and disclosed that no unpublished price‑sensitive information was shared.",
-   "ageDays": 18
+   "ageDays": 19
   },
   {
    "ticker": "GRAVITA",
@@ -1848,7 +1848,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita disclosed that its executives participated in an Institutional Investor meeting on 18‑Nov‑2026 and confirmed no unpublished price‑sensitive information ",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "GRAVITA",
@@ -1882,7 +1882,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita cancelled the scheduled analyst/institutional investor virtual meeting for 20 Nov 2026, providing no new operational or financial information.",
-   "ageDays": 15
+   "ageDays": 16
   },
   {
    "ticker": "GRAVITA",
@@ -1916,7 +1916,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita disclosed that its executives held one‑on‑one meetings with institutional investors on 23 Nov 2026 and confirmed no unpublished price‑sensitive informat",
-   "ageDays": 12
+   "ageDays": 13
   },
   {
    "ticker": "GRAVITA",
@@ -1950,7 +1950,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India announced the schedule for an analyst/institutional investor meeting on 7 Dec 2026 in Jaipur, with no UPSI to be disclosed.",
-   "ageDays": 3
+   "ageDays": 4
   },
   {
    "ticker": "HBLENGINE",
@@ -1976,7 +1976,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "HBL Engineering Limited has uploaded the video recording of its 40th Annual General Meeting (AGM) held on September 26, 2026, on its website, providing stakehol",
-   "ageDays": 61
+   "ageDays": 62
   },
   {
    "ticker": "HBLENGINE",
@@ -2002,7 +2002,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "HBL Engineering's credit rating has been upgraded to CARE AA- from CARE A+ by CARE Ratings, reflecting the company's significant transformation in its business ",
-   "ageDays": 57
+   "ageDays": 58
   },
   {
    "ticker": "HBLENGINE",
@@ -2036,7 +2036,7 @@
    "alertMinutes": 397,
    "archivedUnread": false,
    "reason": "🔴 YoY Earnings Contraction: Consolidated PAT declined -50.29% YoY (₹192.51 Cr). EBITDA Margin contracted -1812 bps YoY to 26.37%. HBL Engineering reported Q2 F",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "HBLENGINE",
@@ -2070,7 +2070,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Credit Rating).",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "HSCL",
@@ -2104,7 +2104,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Ltd has been awarded the Golden Peacock Award for Sustainability 2026, recognizing its commitment to embedding sustainability at the",
-   "ageDays": 58
+   "ageDays": 59
   },
   {
    "ticker": "HSCL",
@@ -2138,7 +2138,7 @@
    "alertMinutes": 23357,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Limited has submitted its financial results for the period ended September 30, 2026, without disclosing any significant operational ",
-   "ageDays": 50
+   "ageDays": 51
   },
   {
    "ticker": "HSCL",
@@ -2172,7 +2172,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Ltd will host a conference call on 22nd October 2026 to discuss their Q2 & H1 FY27 results, with key management personnel participat",
-   "ageDays": 50
+   "ageDays": 51
   },
   {
    "ticker": "HSCL",
@@ -2206,7 +2206,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemicals Ltd (HSCL) has released its Investor Presentation, highlighting its transformation into a global advanced materials and application",
-   "ageDays": 49
+   "ageDays": 50
   },
   {
    "ticker": "HSCL",
@@ -2240,7 +2240,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Ltd reported robust Q2 FY27 results with consolidated revenue from operations at ₹3,123 Cr (+43% YoY) and EBITDA at ₹460 Cr (+29% Yo",
-   "ageDays": 49
+   "ageDays": 50
   },
   {
    "ticker": "HSCL",
@@ -2282,7 +2282,7 @@
    "alertMinutes": 14090,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical (HSCL) reported a strong operational and financial performance for Q2 FY27, driven by robust volume growth, structural shift towards",
-   "ageDays": 44
+   "ageDays": 45
   },
   {
    "ticker": "HSCL",
@@ -2324,7 +2324,7 @@
    "alertMinutes": 5655,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Ltd's Q2 FY27 earnings conference call highlights the company's transformation journey, with several initiatives translating from re",
-   "ageDays": 38
+   "ageDays": 39
   },
   {
    "ticker": "HSCL",
@@ -2366,7 +2366,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Ltd announced a senior management reshuffle, appointing a new CFO, Company Secretary, and several Business Presidents across its div",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "HSCL",
@@ -2408,7 +2408,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Outcome of Board Meeting).",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "HSCL",
@@ -2450,7 +2450,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 11
+   "ageDays": 12
   },
   {
    "ticker": "HSCL",
@@ -2492,7 +2492,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Ltd has announced analyst/investor meetings on 30 Nov 2026 in Singapore and 01 Dec 2026 in Hong Kong, with no new material informati",
-   "ageDays": 11
+   "ageDays": 12
   },
   {
    "ticker": "HSCL",
@@ -2534,7 +2534,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "HSCL",
@@ -2576,7 +2576,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "HSCL",
@@ -2618,7 +2618,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "HSCL",
@@ -2660,7 +2660,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "NSE Filing",
-   "ageDays": 2
+   "ageDays": 3
   },
   {
    "ticker": "INOXINDIA",
@@ -2694,7 +2694,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "INOX India Limited has scheduled a Q2FY27 results conference call for November 4, 2026, at 11:00 am IST, to discuss unaudited standalone and consolidated financ",
-   "ageDays": 37
+   "ageDays": 38
   },
   {
    "ticker": "INOXINDIA",
@@ -2728,7 +2728,7 @@
    "alertMinutes": 5844,
    "archivedUnread": false,
    "reason": "INOX India reported a strong Q2 FY27 with revenue growing 26.6% YoY to ₹467 Cr and PAT increasing 7.8% YoY to ₹66 Cr, supported by an all-time high order backlo",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "INOXINDIA",
@@ -2762,7 +2762,7 @@
    "alertMinutes": 4,
    "archivedUnread": false,
    "reason": "INOX India reported robust Q2 FY27 results with revenue growing 26.6% YoY to ₹467 Cr and PAT increasing 7.8% YoY to ₹66 Cr, alongside a record-high order backlo",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "INOXINDIA",
@@ -2796,7 +2796,7 @@
    "alertMinutes": 5826,
    "archivedUnread": false,
    "reason": "INOX India released its Q2 FY27 Investor Presentation, highlighting significant contract wins including a major global aerospace order for LOX/LNG subcoolers, o",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "INOXINDIA",
@@ -2805,7 +2805,7 @@
    "title": "Analysts/Institutional Investor Meet/Con. Call Updates",
    "url": "https://nsearchives.nseindia.in/corporate/KAMLESHS_04112026134901_SEReg30Audiorecordings04112026signed.pdf",
    "matchedBy": "id",
-   "state": "NEEDS_REVIEW",
+   "state": "NO_ALERT",
    "storedRows": 2,
    "copies": [
     {
@@ -2820,7 +2820,7 @@
      "id": "8a2bc710-df85-4143-ab21-72ed0455f019",
      "exchange": "BSE",
      "title": "Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Outcome",
-     "state": "NEEDS_REVIEW",
+     "state": "NO_ALERT",
      "createdAt": "2026-11-04T08:21:04.657Z",
      "alertSentAt": null
     }
@@ -2829,8 +2829,8 @@
    "intakeMinutes": 2,
    "alertMinutes": null,
    "archivedUnread": false,
-   "reason": "Inox India disclosed the audio recording link of its Q2FY27 analyst/investor conference call held on 4‑Nov‑2026, without providing any quantitative or substanti",
-   "ageDays": 31
+   "reason": "INOX India disclosed only an audio recording link of its Q2FY27 analyst call, without releasing any quantitative or operational updates.",
+   "ageDays": 32
   },
   {
    "ticker": "INOXINDIA",
@@ -2856,7 +2856,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Disclosures under Reg. 10(5) in respect of acquisition under Reg. 10(1)(a) of SEBI (SAST) Regulations, 2011).",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "INOXINDIA",
@@ -2890,7 +2890,7 @@
    "alertMinutes": 203,
    "archivedUnread": false,
    "reason": "INOX India reported a record-high order backlog exceeding ₹2,200 Cr, bolstered by a massive ~₹1,100 Cr US space sector order for subcoolers and cryogenic tanks,",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "INOXINDIA",
@@ -2924,7 +2924,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "INOXINDIA",
@@ -2950,7 +2950,7 @@
    "alertMinutes": null,
    "archivedUnread": true,
    "reason": "Archived without alert (filed 408h ago, beyond the 72h alert window).",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "INOXINDIA",
@@ -2984,7 +2984,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Inox India announced a virtual Investor/Analyst Meet scheduled for 25‑Nov‑2026, with no price‑sensitive information to be disclosed.",
-   "ageDays": 15
+   "ageDays": 16
   },
   {
    "ticker": "INOXINDIA",
@@ -3018,7 +3018,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "INOX India announced a virtual analyst/investor meeting scheduled for 25‑Nov‑2026, with no price‑sensitive information to be disclosed.",
-   "ageDays": 15
+   "ageDays": 16
   },
   {
    "ticker": "INOXINDIA",
@@ -3052,7 +3052,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Inox India announced a virtual investor/analyst meet scheduled for 27 Nov 2026 with no price‑sensitive information to be disclosed.",
-   "ageDays": 12
+   "ageDays": 13
   },
   {
    "ticker": "INOXINDIA",
@@ -3086,7 +3086,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Inox India announced a virtual investor/analyst meet scheduled for 27 Nov 2026 with no price‑sensitive information to be disclosed.",
-   "ageDays": 12
+   "ageDays": 13
   },
   {
    "ticker": "INOXINDIA",
@@ -3120,7 +3120,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 4
+   "ageDays": 5
   },
   {
    "ticker": "INOXINDIA",
@@ -3154,7 +3154,7 @@
    "alertMinutes": 3082,
    "archivedUnread": false,
    "reason": "INOX India (INOXCVA) signed a ₹500 Cr MoU with the Gujarat Government to set up advanced cryogenic and fluid‑servicing manufacturing at Savli and Kandla, creati",
-   "ageDays": 2
+   "ageDays": 3
   },
   {
    "ticker": "JSLL",
@@ -3188,7 +3188,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "The board approved the incorporation of Ayugenomics Private Ltd, with JSLL subscribing to 60% of its equity for ₹3 lakh, adding a genomics‑Ayurveda R&D arm to t",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "JSLL",
@@ -3222,7 +3222,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Board Meeting Outcome for Approval For The Proposed Incorporation Of A Subsidiary).",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "JSLL",
@@ -3256,7 +3256,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jeena Sikho Lifecare Ltd. announced an earnings conference call on 16‑Nov‑2026 to discuss its unaudited Q2 FY27 results, with no new operational or financial di",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "JSLL",
@@ -3290,7 +3290,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jeena Sikho Lifecare Ltd incorporated Ayugenomics Pvt Ltd, investing ₹3  lakh for a 60% equity stake, adding a genomics‑Ayurveda R&D arm that can feed its clini",
-   "ageDays": 24
+   "ageDays": 25
   },
   {
    "ticker": "JSLL",
@@ -3324,7 +3324,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jeena Sikho Lifecare Ltd (JSLL) announced participation in the Avendus Spark INDX Annual Investor Conference on 18‑Nov‑2026, with no new material information di",
-   "ageDays": 22
+   "ageDays": 23
   },
   {
    "ticker": "JSLL",
@@ -3358,7 +3358,7 @@
    "alertMinutes": 92,
    "archivedUnread": false,
    "reason": "Overall good results with consolidated Q2 FY27 revenue growing to ₹235.13 Cr and robust segment growth across Ayurvedic products and healthcare services, reinfo",
-   "ageDays": 21
+   "ageDays": 22
   },
   {
    "ticker": "JSLL",
@@ -3392,7 +3392,7 @@
    "alertMinutes": 995,
    "archivedUnread": false,
    "reason": "Jeena Sikho Lifecare reported strong H1FY27 financial performance with Revenue from Operations growing 26% YoY to ₹460 Cr and EBITDA standing at ₹164 Cr (36% ma",
-   "ageDays": 20
+   "ageDays": 21
   },
   {
    "ticker": "JSLL",
@@ -3426,7 +3426,7 @@
    "alertMinutes": 63,
    "archivedUnread": false,
    "reason": "The company disclosed that the audio recording of its Q2 FY 2026‑27 earnings conference call (held on 16‑Nov‑2026) is now available on its website.",
-   "ageDays": 19
+   "ageDays": 20
   },
   {
    "ticker": "JSLL",
@@ -3460,7 +3460,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jeena Sikho Lifecare Limited has begun operations at a new 17,700 sq ft Client Support Centre in Noida, marking a step forward in its healthcare service network",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "JSLL",
@@ -3494,7 +3494,7 @@
    "alertMinutes": 37,
    "archivedUnread": false,
    "reason": "Jeena Sikho Lifecare reported weak Q2 FY27 performance due to aggressive brand building, customer acquisition experiments, and one-off mark-to-market losses, re",
-   "ageDays": 16
+   "ageDays": 17
   },
   {
    "ticker": "JSLL",
@@ -3528,7 +3528,7 @@
    "alertMinutes": 31,
    "archivedUnread": false,
    "reason": "The filing contains no extractable information; it appears to be a routine SEBI Regulation 29(1) disclosure with no disclosed operational or financial details.",
-   "ageDays": 14
+   "ageDays": 15
   },
   {
    "ticker": "JSLL",
@@ -3562,7 +3562,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Promoter Bhavna Grover acquired an additional 100,000 equity shares (0.08% of total voting capital) via open‑market purchase, raising her holding to 0.32%.",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "JSLL",
@@ -3596,7 +3596,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "The Board approved the appointment of Raj Kaushik & Associates as Cost Auditor for FY 2026‑27, a routine regulatory compliance action with no material operation",
-   "ageDays": 8
+   "ageDays": 9
   },
   {
    "ticker": "JSLL",
@@ -3630,7 +3630,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Promoter Bhavna Grover purchased an additional 50,000 shares (0.04% of total equity) in Jeena Sikho Lifecare, raising her holding from 0.32% to 0.36% via open‑m",
-   "ageDays": 8
+   "ageDays": 9
   },
   {
    "ticker": "JYOTICNC",
@@ -3656,7 +3656,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "JYOTI CNC Automation Limited has been assigned a new credit rating of A+ stable for its long‑term bank loan facility (₹1,415 Cr) and A1 for short‑term facilitie",
-   "ageDays": 49
+   "ageDays": 50
   },
   {
    "ticker": "JYOTICNC",
@@ -3690,7 +3690,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jyoti CNC Automation Limited has scheduled a conference call on November 03, 2026, to discuss its Q2FY27 earnings, marking a significant forward catalyst for in",
-   "ageDays": 37
+   "ageDays": 38
   },
   {
    "ticker": "JYOTICNC",
@@ -3732,7 +3732,7 @@
    "alertMinutes": 785,
    "archivedUnread": false,
    "reason": "Consolidated net profit for H1 FY27 stood healthily, reinforcing the precision engineering turnaround thesis.",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "JYOTICNC",
@@ -3766,7 +3766,7 @@
    "alertMinutes": 119,
    "archivedUnread": false,
    "reason": "Jyoti CNC Automation reported strong Q2/H1 FY27 results with standalone revenue growing 31% YoY to ₹588 Cr and EBITDA expanding 48% YoY to ₹164 Cr, supported by",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "JYOTICNC",
@@ -3800,7 +3800,7 @@
    "alertMinutes": 53,
    "archivedUnread": false,
    "reason": "Jyoti CNC reported strong standalone performance for Q2 FY27 with revenue up 31% YoY to ₹588 Cr and EBITDA up 48% YoY to ₹164 Cr, supported by record machine di",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "JYOTICNC",
@@ -3834,7 +3834,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jyoti CNC disclosed that the earnings‑call recording from 03‑Nov‑2026 is now available on its investor website.",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "JYOTICNC",
@@ -3868,7 +3868,7 @@
    "alertMinutes": 12,
    "archivedUnread": false,
    "reason": "Jyoti CNC reported record quarterly dispatches of ~1,900 machines and an order book intake of ₹800 Cr, taking the total order book to ₹5,082 Cr as of Sept 30, 2",
-   "ageDays": 29
+   "ageDays": 30
   },
   {
    "ticker": "JYOTICNC",
@@ -3902,7 +3902,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jyoti CNC Automation announced a non‑deal analyst/institutional investor roadshow scheduled for 26 Nov 2026 in Chennai, with no price‑sensitive information to b",
-   "ageDays": 16
+   "ageDays": 17
   },
   {
    "ticker": "LUMAXTECH",
@@ -3928,7 +3928,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies Limited has scheduled an Earnings Call for Q2 & H1FY27 on October 27, 2026, to discuss its operational and financial performance.",
-   "ageDays": 50
+   "ageDays": 51
   },
   {
    "ticker": "LUMAXTECH",
@@ -3962,7 +3962,7 @@
    "alertMinutes": 11798,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies reported 2QFY26 standalone revenue of ₹1,204.70 cr, up 38% YoY, driven by strong growth in automotive components. The company also annou",
-   "ageDays": 42
+   "ageDays": 43
   },
   {
    "ticker": "LUMAXTECH",
@@ -3996,7 +3996,7 @@
    "alertMinutes": 11441,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies Limited (LUMAXTECH) sustains its growth momentum, driven by technology and scale, with 35% YoY revenue growth in Q2FY27 and 34% YoY grow",
-   "ageDays": 42
+   "ageDays": 43
   },
   {
    "ticker": "LUMAXTECH",
@@ -4030,7 +4030,7 @@
    "alertMinutes": 10260,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies Limited presented an investor presentation outlining its primary thesis of auto premiumisation through electronic mechatronics transform",
-   "ageDays": 41
+   "ageDays": 42
   },
   {
    "ticker": "LUMAXTECH",
@@ -4064,7 +4064,7 @@
    "alertMinutes": 7053,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies Limited has made available the audio recording link of its earnings conference call for the 2nd quarter and half year ended September 30",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "LUMAXTECH",
@@ -4098,7 +4098,7 @@
    "alertMinutes": -9,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies delivered strong Q2 FY27 results with revenue of ₹1,556 Cr (up 35% YoY) and PAT of ₹117 Cr (up 50% YoY), driven by robust automotive dem",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "LUMAXTECH",
@@ -4132,7 +4132,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "LUMAXTECH",
@@ -4166,7 +4166,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies announced a non‑deal roadshow with institutional investors on 3‑4 Dec 2026, with no new commercial or financial disclosures.",
-   "ageDays": 9
+   "ageDays": 10
   },
   {
    "ticker": "MOREPENLAB",
@@ -4200,7 +4200,7 @@
    "alertMinutes": 15871,
    "archivedUnread": false,
    "reason": ": Morepen Laboratories Limited has announced its unaudited standalone & consolidated financial results for the quarter and half year ended 30th September 2026, ",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "MOREPENLAB",
@@ -4234,7 +4234,7 @@
    "alertMinutes": 7316,
    "archivedUnread": false,
    "reason": "Morepen Laboratories Limited has reported a strong Q2 FY27, with revenue and earnings growth driven by the commercial CDMO execution and higher-value API platfo",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "MOREPENLAB",
@@ -4268,7 +4268,7 @@
    "alertMinutes": 7314,
    "archivedUnread": false,
    "reason": "Morepen Laboratories reports record Q2 revenue of ₹755 Cr, driven by CDMO momentum, improving business mix, and higher operating leverage, with EBITDA surging 2",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "MOREPENLAB",
@@ -4302,7 +4302,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "MOREPENLAB",
@@ -4378,7 +4378,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Infomerics upgraded Morepen Laboratories' bank facilities rating to IVR A (Stable), signalling improved credit standing and lower funding risk.",
-   "ageDays": 21
+   "ageDays": 22
   },
   {
    "ticker": "MOREPENLAB",
@@ -4420,7 +4420,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Morepen Laboratories announced an analyst/investor conference call on 25 Nov 2026 to review Q2 FY 2026‑27 operational and financial performance.",
-   "ageDays": 16
+   "ageDays": 17
   },
   {
    "ticker": "MOREPENLAB",
@@ -4462,7 +4462,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Morepen Laboratories disclosed that the audio recording of its Q2 FY 2026‑27 analyst/investor conference call (held on 25‑Nov‑2026) is now available on its webs",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "MOREPENLAB",
@@ -4504,7 +4504,7 @@
    "alertMinutes": 26,
    "archivedUnread": false,
    "reason": "Morepen Laboratories delivered a strong financial performance in Q2 FY27 with revenue surging 81% YoY to ₹755 Cr and EBITDA jumping 273% YoY to ₹132 Cr (margin ",
-   "ageDays": 5
+   "ageDays": 6
   },
   {
    "ticker": "MOREPENLAB",
@@ -4546,7 +4546,7 @@
    "alertMinutes": 23,
    "archivedUnread": false,
    "reason": "Morepen Laboratories reported a stellar Q2 FY27 with revenue surging 81% YoY to ~₹755 Cr and EBITDA jumping 273% YoY to ~₹132 Cr (margin at 17.5%), driven by st",
-   "ageDays": 5
+   "ageDays": 6
   },
   {
    "ticker": "POLICYBZR",
@@ -4555,14 +4555,14 @@
    "title": "Analysts/Institutional Investor Meet/Con. Call Updates",
    "url": "https://nsearchives.nseindia.in/corporate/POLICYBZR_27102026212824_EarningsCallIntimationPOLICYBZRQ2FY27.pdf",
    "matchedBy": "id",
-   "state": "NEEDS_REVIEW",
+   "state": "NO_ALERT",
    "storedRows": 2,
    "copies": [
     {
      "id": "921b53c4-bbfa-404b-b2d9-6f9c283614f3",
      "exchange": "NSE",
      "title": "Analysts/Institutional Investor Meet/Con. Call Updates",
-     "state": "NEEDS_REVIEW",
+     "state": "NO_ALERT",
      "createdAt": "2026-10-27T16:05:38.756Z",
      "alertSentAt": null
     },
@@ -4580,7 +4580,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "PB Fintech Limited, the parent company of PolicyBazaar, will hold an earnings conference call on October 30, 2026, to discuss its unaudited financial results fo",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "POLICYBZR",
@@ -4614,7 +4614,7 @@
    "alertMinutes": 11303,
    "archivedUnread": false,
    "reason": "PB Fintech delivered a strong Q2FY27 performance with Total Insurance Premium growing 38% YoY to ₹9,385 Cr and PAT expanding 43% YoY to ₹192 Cr, driven by robus",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "POLICYBZR",
@@ -4640,7 +4640,7 @@
    "alertMinutes": 2280,
    "archivedUnread": false,
    "reason": "PB Fintech Ltd reported exceptionally strong Q2 FY27 results, driven by robust top-line growth, margin expansion, and significant operating leverage across its ",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "POLICYBZR",
@@ -4674,7 +4674,7 @@
    "alertMinutes": 11,
    "archivedUnread": false,
    "reason": "PB Fintech delivered a strong Q2 FY27 performance with consolidated revenue growth of 35% YoY to ₹2,178 Cr and PAT growth of 43% to ₹192 Cr, underpinned by a 42",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "POLICYBZR",
@@ -4708,7 +4708,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 22
+   "ageDays": 23
   },
   {
    "ticker": "POLICYBZR",
@@ -4742,7 +4742,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Co-founder and Executive Vice Chairman Alok Bansal will transition to a Non-Executive, Non-Independent Director role effective March 31, 2027, stepping away fro",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "QPOWER",
@@ -4776,7 +4776,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power Electrical Equipments Limited has filed an addendum report to its valuation report for a preferential issue of equity shares, providing additional",
-   "ageDays": 43
+   "ageDays": 44
   },
   {
    "ticker": "QPOWER",
@@ -4810,7 +4810,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power Electrical Equipments Ltd has scheduled an Earnings Conference Call with Analysts/Investors for Q2 FY27 on November 2, 2026, to discuss Un-audited",
-   "ageDays": 38
+   "ageDays": 39
   },
   {
    "ticker": "QPOWER",
@@ -4844,7 +4844,7 @@
    "alertMinutes": 1525,
    "archivedUnread": false,
    "reason": "EBITDA: ₹84.04 Cr (Margin: 28.62%, +607 bps YoY).",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "QPOWER",
@@ -4878,7 +4878,7 @@
    "alertMinutes": 1067,
    "archivedUnread": false,
    "reason": "Quality Power reported robust Q2 FY27 results with Total Revenue up 34.1% YoY to ₹294 Cr and PAT surging 80.1% YoY to ₹63 Cr, alongside a strong order book of ₹",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "QPOWER",
@@ -4912,7 +4912,7 @@
    "alertMinutes": 5,
    "archivedUnread": false,
    "reason": "Quality Power reported robust Q2/H1 FY2027 performance with H1 Total Income up 33.2% YoY to ₹550 Cr and an order book of ~₹2,010 Cr, reinforcing the power capex",
-   "ageDays": 34
+   "ageDays": 35
   },
   {
    "ticker": "QPOWER",
@@ -4921,7 +4921,7 @@
    "title": "Analysts/Institutional Investor Meet/Con. Call Updates",
    "url": "https://nsearchives.nseindia.in/corporate/QPOWER1234_02112026233147_IntimationEarningsCallAudioRecording02112026Sign.pdf",
    "matchedBy": "id",
-   "state": "NEEDS_REVIEW",
+   "state": "NO_ALERT",
    "storedRows": 2,
    "copies": [
     {
@@ -4936,7 +4936,7 @@
      "id": "fe67577a-a51e-43ae-8eb5-47875accde45",
      "exchange": "BSE",
      "title": "Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Outcome",
-     "state": "NEEDS_REVIEW",
+     "state": "NO_ALERT",
      "createdAt": "2026-11-02T18:00:19.350Z",
      "alertSentAt": null
     }
@@ -4945,8 +4945,8 @@
    "intakeMinutes": -2,
    "alertMinutes": null,
    "archivedUnread": false,
-   "reason": "Quality Power disclosed a technical glitch preventing the upload of the Q2 FY27 earnings call audio, with a promise to post it once resolved.",
-   "ageDays": 33
+   "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Outcome).",
+   "ageDays": 34
   },
   {
    "ticker": "QPOWER",
@@ -4980,7 +4980,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power disclosed the resignation of Mr. Ashish Kumar Bhardwaj as Nominee Director, Joint Managing Director and CMO of its JV Sukrut Electric, effective 6",
-   "ageDays": 29
+   "ageDays": 30
   },
   {
    "ticker": "QPOWER",
@@ -5014,7 +5014,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Earnings Call Transcript).",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "QPOWER",
@@ -5048,7 +5048,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power Electrical Equipments Ltd approved a Qualified Institutional Placement on 25 Nov 2026 with a floor price of ₹1,535.53 per share (up to 5% discount",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "QPOWER",
@@ -5082,7 +5082,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 8
+   "ageDays": 9
   },
   {
    "ticker": "QPOWER",
@@ -5116,7 +5116,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power raised ₹570.45 Cr via a qualified institutions placement of 3.9 million equity shares at ₹1,458.76 each (5% discount), increasing paid‑up capital ",
-   "ageDays": 8
+   "ageDays": 9
   },
   {
    "ticker": "QPOWER",
@@ -5150,7 +5150,7 @@
    "alertMinutes": 6,
    "archivedUnread": false,
    "reason": "Quality Power completed a Rs 570 cr Qualified Institutional Placement, issuing 3.907 million shares at ₹1,458.76 each, bringing in sovereign and domestic fund i",
-   "ageDays": 5
+   "ageDays": 6
   },
   {
    "ticker": "QPOWER",
@@ -5184,7 +5184,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 3
+   "ageDays": 4
   },
   {
    "ticker": "QPOWER",
@@ -5218,7 +5218,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 2
+   "ageDays": 3
   },
   {
    "ticker": "SBCL",
@@ -5252,7 +5252,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shivalik Bimetal Controls Ltd announced an earnings/webinar call on 4 Nov 2026 to present its Q2‑FY27 unaudited results, with no new operational or financial di",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "SBCL",
@@ -5286,7 +5286,7 @@
    "alertMinutes": 3,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "SBCL",
@@ -5320,7 +5320,7 @@
    "alertMinutes": -1,
    "archivedUnread": false,
    "reason": "Shivalik Bimetal Controls delivered robust Q2 & H1 FY27 consolidated financial results, with Q2 revenue surging 43.95% YoY to ₹197.79 Cr and PAT growing 36.34% ",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "SBCL",
@@ -5329,14 +5329,14 @@
    "title": "Investor Presentation",
    "url": "https://nsearchives.nseindia.in/corporate/SBCL_04112026160746_Final_presenataion.pdf",
    "matchedBy": "id",
-   "state": "NEEDS_REVIEW",
+   "state": "NO_ALERT",
    "storedRows": 1,
    "copies": [
     {
      "id": "91254bd4-bd97-4230-865b-a0aa6008bac0",
      "exchange": "NSE",
      "title": "Investor Presentation",
-     "state": "NEEDS_REVIEW",
+     "state": "NO_ALERT",
      "createdAt": "2026-11-04T10:41:47.067Z",
      "alertSentAt": null
     }
@@ -5346,7 +5346,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shivalik Bimetal Controls Limited filed an Investor Presentation with the exchange, but no quantitative or material operational details were disclosed.",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "SBCL",
@@ -5380,7 +5380,7 @@
    "alertMinutes": 0,
    "archivedUnread": false,
    "reason": "Shivalik Bimetal Controls (SBCL) management delivered a confident outlook, emphasizing strong growth in their core shunt resistor and thermostatic bimetal busin",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "SBCL",
@@ -5414,7 +5414,7 @@
    "alertMinutes": 6,
    "archivedUnread": false,
    "reason": "Overall good results with consolidated revenue growing by ~39% YoY, EBITDA surging by 48% YoY, and PAT rising by 40% YoY in H1 FY27, reinforcing the transition ",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "SBCL",
@@ -5448,7 +5448,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shivalik Bimetal Controls Ltd announced scheduled one‑on‑one and group meetings with analysts and institutional investors on 26‑27 November 2026, with no unpubl",
-   "ageDays": 15
+   "ageDays": 16
   },
   {
    "ticker": "SBCL",
@@ -5482,7 +5482,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 15
+   "ageDays": 16
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5508,7 +5508,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps (India) Limited has received a Letter of Empanelment from Maharashtra State Electricity Distribution Company Limited for 4,755 Off-Grid Solar Photo",
-   "ageDays": 60
+   "ageDays": 61
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5534,7 +5534,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps invests ₹10 Cr in its wholly-owned subsidiary, Shakti Energy Solutions, to establish a 2.20 GW solar DCR cell and PV modules manufacturing plant in",
-   "ageDays": 58
+   "ageDays": 59
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5560,7 +5560,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps (India) Limited invested ₹80 Cr in its wholly-owned subsidiary, Shakti EV Mobility Private Limited, to expand its electric vehicle business, reinfo",
-   "ageDays": 54
+   "ageDays": 55
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5586,7 +5586,7 @@
    "alertMinutes": null,
    "archivedUnread": true,
    "reason": "Archived without alert (filed 290h ago, beyond the 72h alert window).",
-   "ageDays": 54
+   "ageDays": 55
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5612,7 +5612,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps (India) Limited has scheduled a Q2 FY27 Earnings Conference Call on October 26, 2026, at 14:00 hours IST to discuss the un-audited financial result",
-   "ageDays": 49
+   "ageDays": 50
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5646,7 +5646,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps invested ₹12 Cr in its wholly-owned subsidiary Shakti EV Mobility, expanding its electric vehicle business. This move aligns with the company's pol",
-   "ageDays": 44
+   "ageDays": 45
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5680,7 +5680,7 @@
    "alertMinutes": 13101,
    "archivedUnread": false,
    "reason": "🔴 YoY Earnings Contraction: Consolidated PAT declined -65.6% YoY (₹31.03 Cr). EBITDA Margin contracted -3642 bps YoY to 21.38%. Shakti Pumps (India) Limited ha",
-   "ageDays": 43
+   "ageDays": 44
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5714,7 +5714,7 @@
    "alertMinutes": 12749,
    "archivedUnread": false,
    "reason": "Shakti Pumps reports a 24.5% YoY growth in H1 FY27 revenue to ₹ 16,047 Mn, driven by strong execution on the ground, with solar pump installations rising 29.3% ",
-   "ageDays": 43
+   "ageDays": 44
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5748,7 +5748,7 @@
    "alertMinutes": 8600,
    "archivedUnread": false,
    "reason": "Management maintains a confident outlook, emphasizing the company's resilience despite temporary headwinds in the PM-KUSUM tender cycle. The leadership highligh",
-   "ageDays": 40
+   "ageDays": 41
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5782,7 +5782,7 @@
    "alertMinutes": 1571,
    "archivedUnread": false,
    "reason": "Shakti Pumps delivered strong Q2/H1 FY27 performance with 23,865 solar pump installations (~7% YoY growth) and 70% growth in rooftop/domestic/industrial busines",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5816,7 +5816,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 24
+   "ageDays": 25
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5842,7 +5842,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "The exchange has sought clarification from Shakti Pumps after observing a reported surge in sales volume, but the company has not yet responded.",
-   "ageDays": 24
+   "ageDays": 25
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5868,7 +5868,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps responded to NSE surveillance query, confirming no undisclosed material information and attributing recent share‑volume surge to market dynamics.",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5902,7 +5902,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps (India) Ltd invested ₹30.24 Cr in its wholly‑owned subsidiary to set up a greenfield solar DCR cell and PV module plant in Pithampur with 2.20 GW c",
-   "ageDays": 14
+   "ageDays": 15
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5936,7 +5936,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps announced an upcoming investor conference on 26‑Nov‑2026, with the presentation uploaded on its website; no new operational or financial informatio",
-   "ageDays": 12
+   "ageDays": 13
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -5970,7 +5970,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Shakti Pumps received a Rs. 471.85 Cr (incl. GST) empanelment from Maharashtra State Electricity Distribution Co. to supply 20,000 off‑grid solar PV water pumps",
-   "ageDays": 3
+   "ageDays": 4
   },
   {
    "ticker": "SJS",
@@ -5996,7 +5996,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "SJS Enterprises has undertaken a capacity addition at its Bengaluru facility, with commercial production expected to commence in Q3 FY27, thereby reinforcing th",
-   "ageDays": 59
+   "ageDays": 60
   },
   {
    "ticker": "SJS",
@@ -6022,7 +6022,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "SJS Enterprises' wholly-owned subsidiary, Walter Pack Automotive Products India, is expanding its manufacturing capacity by 63,086 sq ft through a new facility,",
-   "ageDays": 55
+   "ageDays": 56
   },
   {
    "ticker": "SJS",
@@ -6048,7 +6048,7 @@
    "alertMinutes": null,
    "archivedUnread": true,
    "reason": "Archived without alert (filed 315h ago, beyond the 72h alert window).",
-   "ageDays": 55
+   "ageDays": 56
   },
   {
    "ticker": "SJS",
@@ -6082,7 +6082,7 @@
    "alertMinutes": 4318,
    "archivedUnread": false,
    "reason": "SJS Enterprises reported strong Q2 FY27 results alongside a major capital commitment, scaling its investment and inter-corporate loan limit in its wholly-owned ",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "SJS",
@@ -6116,7 +6116,7 @@
    "alertMinutes": 2,
    "archivedUnread": false,
    "reason": "Management raised its full-year EBITDA margin guidance to 29-30% on the back of operational efficiencies and a favorable product mix.",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "SJS",
@@ -6150,7 +6150,7 @@
    "alertMinutes": 4,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "SJS",
@@ -6184,7 +6184,7 @@
    "alertMinutes": 5,
    "archivedUnread": false,
    "reason": "S.J.S. Enterprises filed a compliance notice that the Q2 FY27 earnings call audio (held on 05‑Nov‑2026) is now available on its website.",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "SJS",
@@ -6218,7 +6218,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "S.J.S. Enterprises announced a non‑deal investor roadshow in Dubai on 12‑13 Nov 2026 with multiple sell‑side houses, with no price‑sensitive information to be d",
-   "ageDays": 29
+   "ageDays": 30
   },
   {
    "ticker": "SJS",
@@ -6252,7 +6252,7 @@
    "alertMinutes": 2,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 25
+   "ageDays": 26
   },
   {
    "ticker": "SJS",
@@ -6286,7 +6286,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "S.J.S. Enterprises announced the schedule for its 17th Annual Investor Conference on 17 Nov 2026, listing participating mutual funds and asset managers, with no",
-   "ageDays": 25
+   "ageDays": 26
   },
   {
    "ticker": "SJS",
@@ -6320,7 +6320,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "S.J.S. Enterprises announced an investor/analyst meet at the Elara India Conference in London on 24‑Nov‑2026, with no price‑sensitive information to be disclose",
-   "ageDays": 18
+   "ageDays": 19
   },
   {
    "ticker": "SJS",
@@ -6354,7 +6354,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "S.J.S. Enterprises announced an investor/analyst meet on 26 Nov 2026 as required under Regulation 30, with no price‑sensitive information to be disclosed.",
-   "ageDays": 16
+   "ageDays": 17
   },
   {
    "ticker": "SKIPPER",
@@ -6380,7 +6380,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited has received a show cause notice from the Assistant Commissioner Office of The State Tax (GST) Bhubneshwar II, Odisha, proposing a demand of ₹ 2",
-   "ageDays": 65
+   "ageDays": 66
   },
   {
    "ticker": "SKIPPER",
@@ -6406,7 +6406,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited has disclosed a rectified show cause notice from the Assistant Commissioner Office of The State Tax (GST) Bhubneshwar II, Odisha, reducing the p",
-   "ageDays": 63
+   "ageDays": 64
   },
   {
    "ticker": "SKIPPER",
@@ -6432,7 +6432,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited appoints Mr. R. N. Nayak, former CMD of Power Grid Corporation of India, as Non-Executive Independent Director, adding four decades of power-sec",
-   "ageDays": 54
+   "ageDays": 55
   },
   {
    "ticker": "SKIPPER",
@@ -6458,7 +6458,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited has received a reaffirmation of its long-term credit rating of Crisil A+/Stable and short-term rating of Crisil A1 from Crisil Ratings Limited, ",
-   "ageDays": 50
+   "ageDays": 51
   },
   {
    "ticker": "SKIPPER",
@@ -6492,7 +6492,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited has scheduled an investor/analyst meet to discuss Q2FY27 results, with a conference call on October 30, 2026, at 17:00 hrs India Standard Time. ",
-   "ageDays": 40
+   "ageDays": 41
   },
   {
    "ticker": "SKIPPER",
@@ -6526,7 +6526,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (General Updates).",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SKIPPER",
@@ -6560,7 +6560,7 @@
    "alertMinutes": 3456,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SKIPPER",
@@ -6594,7 +6594,7 @@
    "alertMinutes": 2894,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SKIPPER",
@@ -6628,7 +6628,7 @@
    "alertMinutes": 2725,
    "archivedUnread": false,
    "reason": "The core investment thesis is strongly reinforced by robust export order inflows (₹1,054 Cr) and a record closing order book exceeding ₹10,065 Cr.",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SKIPPER",
@@ -6662,7 +6662,7 @@
    "alertMinutes": 1125,
    "archivedUnread": false,
    "reason": "Skipper Limited has made available the audio recording of the conference call for discussion on Q2FY27 Results on its website. The recording is in compliance wi",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SKIPPER",
@@ -6696,7 +6696,7 @@
    "alertMinutes": 5,
    "archivedUnread": false,
    "reason": "Skipper Limited reported a robust Q2 FY27 with record second-quarter revenue of ₹1,384 crores (up 10% YoY) and a 56% surge in PAT to ₹57.5 crores, driven by imp",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "SKIPPER",
@@ -6730,7 +6730,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement Under Regulation 30 (LODR)- Intimation Of Participation In Investors Conference.).",
-   "ageDays": 25
+   "ageDays": 26
   },
   {
    "ticker": "SKIPPER",
@@ -6764,7 +6764,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 5
+   "ageDays": 6
   },
   {
    "ticker": "SKIPPER",
@@ -6798,7 +6798,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited secured new power transmission & distribution orders worth ₹1,143 cr across domestic and North‑American projects, expanding its order book to an",
-   "ageDays": 2
+   "ageDays": 3
   },
   {
    "ticker": "TIMETECHNO",
@@ -6824,7 +6824,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Time Technoplast announced its Q2 & H1FY27 earnings conference call for 6 Nov 2026 at 16:00 IST, providing no new operational or financial data.",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "TIMETECHNO",
@@ -6858,7 +6858,7 @@
    "alertMinutes": 2875,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "TIMETECHNO",
@@ -6892,7 +6892,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Outcome of Board Meeting).",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "TIMETECHNO",
@@ -6926,7 +6926,7 @@
    "alertMinutes": 2868,
    "archivedUnread": false,
    "reason": "Time Technoplast delivered a strong Q2/H1 FY27 performance with 32% YoY revenue growth and 27% PAT growth, driven by effective product mix optimization and volu",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "TIMETECHNO",
@@ -6960,7 +6960,7 @@
    "alertMinutes": 1541,
    "archivedUnread": false,
    "reason": "Management delivered a highly confident performance for Q2 FY27, highlighting structural inflection across Value-Added Products (VAP), particularly Type-IV comp",
-   "ageDays": 29
+   "ageDays": 30
   },
   {
    "ticker": "TIMETECHNO",
@@ -6994,7 +6994,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR) - Bagging/receiving of order(s) or contract(s)).",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "TIMETECHNO",
@@ -7028,7 +7028,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR) - Bagging/receiving of order(s) or contract(s)).",
-   "ageDays": 24
+   "ageDays": 25
   },
   {
    "ticker": "TIMETECHNO",
@@ -7062,7 +7062,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "The company only disclosed a link to the Q2/H1FY27 conference call transcript dated 06‑Nov‑2026, without providing any operational or financial data.",
-   "ageDays": 22
+   "ageDays": 23
   },
   {
    "ticker": "TIMETECHNO",
@@ -7096,7 +7096,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Announcement under Regulation 30 (LODR)-Analyst / Investor Meet - Intimation).",
-   "ageDays": 0
+   "ageDays": 1
   },
   {
    "ticker": "TRANSRAILL",
@@ -7122,7 +7122,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting secured new orders worth ₹412 crore, primarily for transmission line reconductoring using HTLS conductors, taking its order intake for the ye",
-   "ageDays": 60
+   "ageDays": 61
   },
   {
    "ticker": "TRANSRAILL",
@@ -7148,7 +7148,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting Limited receives ₹408 crore orders, strengthening its orderbook position, with a year-to-date order intake of ₹2,429 crore, driven by a GIS s",
-   "ageDays": 52
+   "ageDays": 53
   },
   {
    "ticker": "TRANSRAILL",
@@ -7174,7 +7174,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting Limited has approved the acquisition of a 49% equity stake in NOPL Pace Green Energy Private Limited, a company developing a 990 MW solar pow",
-   "ageDays": 47
+   "ageDays": 48
   },
   {
    "ticker": "TRANSRAILL",
@@ -7200,7 +7200,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting Limited to enter renewable power generation through a proposed 49% investment in a 990 MW solar portfolio in Maharashtra, leveraging its proj",
-   "ageDays": 47
+   "ageDays": 48
   },
   {
    "ticker": "TRANSRAILL",
@@ -7268,7 +7268,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting Limited has scheduled an earnings call on November 4, 2026, to discuss its unaudited Q2FY27 financial results, with key management representa",
-   "ageDays": 37
+   "ageDays": 38
   },
   {
    "ticker": "TRANSRAILL",
@@ -7302,7 +7302,7 @@
    "alertMinutes": 374,
    "archivedUnread": false,
    "reason": "Transrail Lighting Limited announced its board meeting outcome for Q2/H1 FY27 financial results along with senior management personnel changes, including key ap",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "TRANSRAILL",
@@ -7336,7 +7336,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Duplicate of an already processed filing (Board Meeting Outcome for Outcome Of Board Meeting).",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "TRANSRAILL",
@@ -7370,7 +7370,7 @@
    "alertMinutes": 4,
    "archivedUnread": false,
    "reason": "Transrail posted Q2 FY27 revenue of ₹2,056 Cr (+32% YoY) and EBITDA of ₹238 Cr, maintaining an EBITDA margin of ~11.6% while cash flow from operations rose to ₹",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "TRANSRAILL",
@@ -7404,7 +7404,7 @@
    "alertMinutes": 4,
    "archivedUnread": false,
    "reason": "Transrail Lighting reported a strong operational and financial performance for Q2 & H1 FY27, delivering its highest-ever quarterly revenue of ₹2,056 Cr (up 32% ",
-   "ageDays": 32
+   "ageDays": 33
   },
   {
    "ticker": "TRANSRAILL",
@@ -7438,7 +7438,7 @@
    "alertMinutes": 2,
    "archivedUnread": false,
    "reason": "Transrail Lighting Ltd delivered robust financial performance for Q2 and H1 FY27, backed by strong execution across international and domestic turnkey transmiss",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "TRANSRAILL",
@@ -7472,7 +7472,7 @@
    "alertMinutes": 6,
    "archivedUnread": false,
    "reason": "Transrail delivered strong Q2 FY27 results with 32% YoY revenue growth to ₹2,056 Cr and 28% YoY EBITDA growth to ₹238 Cr, underpinned by robust execution and ca",
-   "ageDays": 24
+   "ageDays": 25
   },
   {
    "ticker": "TRANSRAILL",
@@ -7506,7 +7506,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting announced an analyst/investor meeting on 26‑Nov‑2026 with no price‑sensitive information to be disclosed.",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "TRANSRAILL",
@@ -7540,7 +7540,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting announced a plant visit for analysts and investors on 4 December 2026 at its Nagpur Deoli facility, with no price‑sensitive information to be",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "TRANSRAILL",
@@ -7574,7 +7574,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Figures quoted by the model could not be verified against the filing text — open the filing for the numbers.",
-   "ageDays": 8
+   "ageDays": 9
   },
   {
    "ticker": "TRANSRAILL",
@@ -7608,7 +7608,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting disclosed a commercial arbitration filed by Goodrich Logistics in the Bombay High Court seeking resolution of a dispute over service orders, ",
-   "ageDays": 7
+   "ageDays": 8
   },
   {
    "ticker": "LUMAXTECH",
@@ -7634,7 +7634,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies Limited has scheduled an Earnings Call for Q2 & H1FY27 on October 27, 2026, to discuss its operational and financial performance.",
-   "ageDays": 45
+   "ageDays": 46
   },
   {
    "ticker": "POLICYBZR",
@@ -7660,7 +7660,7 @@
    "alertMinutes": 3262,
    "archivedUnread": false,
    "reason": "PB Fintech Ltd reported another exceptionally strong quarter for Q2FY27, driven by high-velocity compounding in renewal trails and platform operating leverage. ",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SBCL",
@@ -7686,7 +7686,7 @@
    "alertMinutes": 5,
    "archivedUnread": false,
    "reason": "Shivalik Bimetal Controls posted a 38.7% YoY revenue jump to ₹380.0 cr in H1 FY27, with EBITDA up 48.5% to ₹93.6 cr and PAT rising 40.4% to ₹66.5 cr, underscori",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "QPOWER",
@@ -7712,7 +7712,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power Electrical Equipments Limited (QPOWER) has commenced manufacturing operations at its new Power Conversion Systems (PCS) facility in Niğde, Türkiye",
-   "ageDays": 49
+   "ageDays": 50
   },
   {
    "ticker": "TRANSRAILL",
@@ -7738,7 +7738,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Transrail Lighting's Monitoring Agency Report for Q2 FY27 indicates that the entire ₹450 crore IPO and private placement proceeds have now been fully utilized, ",
-   "ageDays": 31
+   "ageDays": 32
   },
   {
    "ticker": "MOREPENLAB",
@@ -7764,7 +7764,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Morepen Laboratories Limited's Monitoring Agency Report for Q2FY27 indicates that the company has utilized ₹1.12 crore towards modernization and expansion activ",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "INOXINDIA",
@@ -7790,7 +7790,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Promoter Shreyasi Goenka acquires 1,81,84,49 shares (2.00% of share capital) of INOX India Limited as a gift from relative Pavan Kumar Jain, with no cash consid",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "SKIPPER",
@@ -7816,7 +7816,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited incorporated Evergrid India Private Ltd as a wholly‑owned subsidiary to focus on transmission and EPC works, expanding its operational platform ",
-   "ageDays": 30
+   "ageDays": 31
   },
   {
    "ticker": "QPOWER",
@@ -7842,7 +7842,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power corrected the reported timings of its Fund Raising Committee meeting for the QIP from 07:10‑07:25 PM to 11:10‑11:25 PM, with no change to any othe",
-   "ageDays": 8
+   "ageDays": 9
   },
   {
    "ticker": "GRAVITA",
@@ -7868,7 +7868,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Gravita India Limited has incorporated a Wholly Owned Subsidiary in the United States of America (USA) to engage in trading of scrap and scrap materials, with a",
-   "ageDays": 61
+   "ageDays": 62
   },
   {
    "ticker": "ANANTRAJ",
@@ -7894,7 +7894,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Anant Raj Limited has entered into a Memorandum of Understanding (MoU) with the Government of Haryana and Orange Business Services Singapore Pte. Ltd. to promot",
-   "ageDays": 59
+   "ageDays": 60
   },
   {
    "ticker": "JSLL",
@@ -7920,7 +7920,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Jeena Sikho Lifecare Limited (JSLL) has received NABH accreditation for its Raipur hospital, signifying adherence to national standards for quality healthcare d",
-   "ageDays": 65
+   "ageDays": 66
   },
   {
    "ticker": "QPOWER",
@@ -7946,7 +7946,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power Electrical Equipments Limited has issued a corrigendum to its notice of Extraordinary General Meeting (EGM) scheduled on October 19, 2026, to clar",
-   "ageDays": 57
+   "ageDays": 58
   },
   {
    "ticker": "SKIPPER",
@@ -7972,7 +7972,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited has announced the appointment of Mr. Rabindra Nath Nayak as an Additional Director (Non-Executive Independent) for a period of 5 years, subject ",
-   "ageDays": 54
+   "ageDays": 55
   },
   {
    "ticker": "SKIPPER",
@@ -7998,7 +7998,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited appoints Mr. Rabindra Nath Nayak as an Additional Director (Non-Executive Independent) for 5 years, and incorporates a Private Company as a Whol",
-   "ageDays": 54
+   "ageDays": 55
   },
   {
    "ticker": "MOREPENLAB",
@@ -8024,7 +8024,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Morepen Laboratories Limited has received a favorable judgment from the Hon'ble High Court of Himachal Pradesh at Shimla, quashing a Show Cause Notice seeking r",
-   "ageDays": 52
+   "ageDays": 53
   },
   {
    "ticker": "HSCL",
@@ -8050,7 +8050,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Himadri Speciality Chemical Ltd's Q2 FY2027 Monitoring Agency Report by ICRA Limited shows no deviation from the objects of the issue, with 82.87 Cr utilized to",
-   "ageDays": 50
+   "ageDays": 51
   },
   {
    "ticker": "QPOWER",
@@ -8076,7 +8076,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power Electrical Equipments Limited has commenced manufacturing operations at its new Global Coil Factory in Sangli, Maharashtra, marking a significant ",
-   "ageDays": 46
+   "ageDays": 47
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -8102,7 +8102,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "The company Vintex Tools & Machineries Pvt Ltd has made a disclosure under Regulation 29(2) of SEBI (Substantial Acquisition of Shares & Takeovers) Regulations,",
-   "ageDays": 39
+   "ageDays": 40
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -8128,7 +8128,7 @@
    "alertMinutes": 12291,
    "archivedUnread": false,
    "reason": "Shakti Pumps reports 24.5% YoY revenue growth in H1 FY27, driven by strong execution, with solar pump installations rising 29.3% YoY to 51,543 units. The compan",
-   "ageDays": 43
+   "ageDays": 44
   },
   {
    "ticker": "ANANTRAJ",
@@ -8154,7 +8154,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Anant Raj Limited has filed a Monitoring Agency Report confirming that the utilization of QIP proceeds is in line with the Offer Document.",
-   "ageDays": 38
+   "ageDays": 39
   },
   {
    "ticker": "SKIPPER",
@@ -8180,7 +8180,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited incorporated a wholly‑owned U.S. subsidiary, SKIPPER GRIDTECH Inc., with a USD 50 k share capital, acquiring 100% equity.",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SKIPPER",
@@ -8206,7 +8206,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Skipper Limited successfully deployed its ₹433.50 Crore preferential issue proceeds, utilizing ₹327.50 Cr for working capital/cash credit facility repayment and",
-   "ageDays": 35
+   "ageDays": 36
   },
   {
    "ticker": "POLICYBZR",
@@ -8232,7 +8232,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "HDFC Mutual Fund increased its stake in PB Fintech Ltd by 2.02%, raising its aggregate holding from 5.01% to 7.03% via open market purchases as of October 28, 2",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "SHAKTIPUMP",
@@ -8258,7 +8258,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Vintex Tools & Machineries Private Limited, part of the promoter group, acquired 423,000 equity shares (0.34% stake) via open market purchases, increasing its h",
-   "ageDays": 36
+   "ageDays": 37
   },
   {
    "ticker": "TIMETECHNO",
@@ -8284,7 +8284,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Time Technoplast released its QIP Monitoring Agency Report for the quarter ended September 30, 2026, showing full utilization of the ₹400 crore debt repayment o",
-   "ageDays": 22
+   "ageDays": 23
   },
   {
    "ticker": "QPOWER",
@@ -8310,7 +8310,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power disclosed the Monitoring Agency Report for Q3 2026 covering IPO proceeds utilization, with no new operational or financial developments.",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "INOXINDIA",
@@ -8336,7 +8336,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Promoter group acquires an additional 1.99% (≈18.18 million shares) in INOX India, raising its holding to 74.73% of voting capital, with no change to equity sha",
-   "ageDays": 17
+   "ageDays": 18
   },
   {
    "ticker": "QPOWER",
@@ -8362,7 +8362,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Quality Power confirms no deviation or variation in the utilisation of its ₹858.70 Cr IPO proceeds for Q3 FY‑26, but notes that certain capex and strategic‑init",
-   "ageDays": 28
+   "ageDays": 29
   },
   {
    "ticker": "LUMAXTECH",
@@ -8388,7 +8388,7 @@
    "alertMinutes": 10980,
    "archivedUnread": false,
    "reason": "Lumax Auto Technologies reported 2QFY26 standalone revenue of ₹1,20,469.75 Cr, up 37.5% YoY, driven by strong demand in the auto sector. The company also announ",
-   "ageDays": 42
+   "ageDays": 43
   },
   {
    "ticker": "ASTRAMICRO",
@@ -8414,7 +8414,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Crisil's Monitoring Agency Report for Q2 FY27 indicates that Astra Microwave Products Limited utilized zero proceeds during the quarter from its ₹173.99 crore p",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "ASTRAMICRO",
@@ -8440,7 +8440,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Astra Microwave confirms no deviation or variation in the use of proceeds from its June 2025 preferential issue for the quarter ended 30‑Sep‑2026, indicating co",
-   "ageDays": 23
+   "ageDays": 24
   },
   {
    "ticker": "SJS",
@@ -8466,33 +8466,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "A Regulation 30 filing indicates a change in management for SJS, but no substantive details were disclosed.",
-   "ageDays": 14
-  },
-  {
-   "ticker": "SHAKTIPUMP",
-   "kind": "EVENT",
-   "filedAt": "2026-11-14T20:09:41.000Z",
-   "title": "Announcement under Regulation 30 (LODR)-Monitoring Agency Report",
-   "url": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/8bd19909-b215-41af-ba5c-8334e7e27ae8.pdf",
-   "matchedBy": "stored-only",
-   "state": "NEEDS_REVIEW",
-   "storedRows": 1,
-   "copies": [
-    {
-     "id": "cfdc4bdc-4998-4726-a96e-163da60e4308",
-     "exchange": "BSE",
-     "title": "Announcement under Regulation 30 (LODR)-Monitoring Agency Report",
-     "state": "NEEDS_REVIEW",
-     "createdAt": "2026-11-15T03:17:48.354Z",
-     "alertSentAt": null
-    }
-   ],
-   "sentCount": 0,
-   "intakeMinutes": 428,
-   "alertMinutes": null,
-   "archivedUnread": false,
-   "reason": "The filing contains no extractable information; no material event can be identified.",
-   "ageDays": 21
+   "ageDays": 15
   },
   {
    "ticker": "JSLL",
@@ -8518,7 +8492,7 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Promoter Bhavna Grover acquired 1,00,000 equity shares (0.08% stake) via open market purchase, increasing individual shareholding from 0.24% to 0.32%.",
-   "ageDays": 10
+   "ageDays": 11
   },
   {
    "ticker": "JSLL",
@@ -8544,7 +8518,33 @@
    "alertMinutes": null,
    "archivedUnread": false,
    "reason": "Promoter Bhavna Grover purchased an additional 50,000 shares of Jeena Sikho Lifecare, raising her stake from 0.32% to 0.36% of voting capital (0.04% of total eq",
-   "ageDays": 8
+   "ageDays": 9
+  },
+  {
+   "ticker": "SHAKTIPUMP",
+   "kind": "EVENT",
+   "filedAt": "2026-11-14T20:09:41.000Z",
+   "title": "Announcement under Regulation 30 (LODR)-Monitoring Agency Report",
+   "url": "https://www.bseindia.com/xml-data/corpfiling/AttachLive/8bd19909-b215-41af-ba5c-8334e7e27ae8.pdf",
+   "matchedBy": "stored-only",
+   "state": "WAITING_FOR_DIGEST",
+   "storedRows": 1,
+   "copies": [
+    {
+     "id": "cfdc4bdc-4998-4726-a96e-163da60e4308",
+     "exchange": "BSE",
+     "title": "Announcement under Regulation 30 (LODR)-Monitoring Agency Report",
+     "state": "WAITING_FOR_DIGEST",
+     "createdAt": "2026-11-15T03:17:48.354Z",
+     "alertSentAt": null
+    }
+   ],
+   "sentCount": 0,
+   "intakeMinutes": 428,
+   "alertMinutes": null,
+   "archivedUnread": false,
+   "reason": "The filing contains no extractable information; no material event can be identified.",
+   "ageDays": 22
   }
  ]
 }

@@ -1,6 +1,6 @@
 # Two-year coverage: results and earnings calls
 
-Generated 2026-12-06T10:59:19.752Z. Read-only.
+Generated 2026-12-06T11:48:52.358Z. Read-only.
 
 E = exchange XBRL. P = results PDF read with a proven period. S = filed standalone comparative. T = earnings-call transcript. R = transcribed earnings-call recording.
 … = pending. n/a = no source located or source unavailable (n/a✓ = confirmed by the owner). ? = needs review.

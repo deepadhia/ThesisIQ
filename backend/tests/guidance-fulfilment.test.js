@@ -299,6 +299,20 @@ describe('source-linked ledger claims', () => {
     expect(r.skipped[0]).toMatchObject({ reason: 'STATEMENT_SCOPE_DIFFERS' });
   });
 
+  it('forwards companyName through buildGuidanceFulfilment so listed-parent claims pace cleanly', () => {
+    const parentClaim = claim({
+      review_status: 'CANDIDATE', metric_key: 'PAT', business_scope: 'Acme Holdings Limited', accounting_scope: 'UNRESOLVED',
+      target_period: 'FY27', unit: 'INR_CR', target_low: 450, target_high: 450,
+      source_quote: 'On track for ₹450 Cr PAT in FY27.'
+    });
+    const r = buildGuidanceFulfilment({
+      ticker: 'AAA', companyName: 'Acme Holdings Ltd share price',
+      fin: { ...fin, ytdPat: 350, ytdPatPrior: 200, fyPriorPat: 400, ytdPatYoYGrowthPct: 75 },
+      claims: [parentClaim], asOf: AS_OF
+    });
+    expect(r.items).toEqual([expect.objectContaining({ kind: 'PAT_ABS', status: 'AHEAD' })]);
+  });
+
   it('paceStructuredGuide uses the same arithmetic as text pacing and refuses another fiscal year', () => {
     const text = computeGuidancePacing({ commitments: [{ statement: 'We guide for FY27 full year revenue growth of 20-25%.', metric: 'Revenue growth FY27', target_value: '20-25%', timeline: 'FY27' }], fin }).items[0];
     const structured = paceStructuredGuide({ kind: 'REVENUE_GROWTH', lo: 20, hi: 25, fy: 'FY27', fin });

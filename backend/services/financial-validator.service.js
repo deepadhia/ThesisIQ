@@ -64,7 +64,7 @@ const TOTAL_INCOME_ROW = /^\W*(?:[ivx]+\.?\s+|\d+\.?\s+|[a-z]\)\s+)?total\s+inco
 const PBT_ROW = /(?:prof\w{0,3}|p,\s*·?olil)\s*(?:[/Il1|]\s*\(?\s*lo(?:ss|[,.]s)\s*\)?\s*)?\(?(?:lo(?:ss|[,.]s)\s*\)?\s*)?before\s+(?:tax|share\s+of)/i;
 // "Pro fit I (Loss) before exceptional item and tax" (ELECON's OCR splits the word): missing this row made the parser fall back to
 // profit AFTER exceptional items, so a one-off gain or loss was counted as EBITDA.
-const PBT_BEFORE_EXC_ROW = /pro\s?fit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?\s*)?before\s+exceptional/i;
+const PBT_BEFORE_EXC_ROW = /pro\s?fit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?\s*)?before\s+(?:share\s+(?:of|in)\s+profit\s+of\s+associates?[,\s]+)?exceptional/i;
 const PAT_ROW = /(?:net\s+)?profit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?\s*)?(?:\(\s*loss\s*\)\s*)?(?:after\s+tax\s+)?for\s+the\s+(?:period|quarter|year|half)|(?:net\s+)?profit\s+after\s+tax|(?:net\s+)?prof\w{0,3}\s*[/(]*\s*lo(?:ss|[,.]s)\s*\)?\s*after\s+tax|^\W*(?:[ivx]+\.?\s+|\d+\.?\s+)?profit\s*(?:[/Il1|]\s*\(?\s*loss\s*\)?)?\s*(?:\(\s*loss\s*\)\s*)?for\s+the/i;
 const PAT_EXCLUDE = /before|comprehensive|attributable|per\s+share|margin|from\s+discontinued|share\s+of/i;
 // "Fi nance costs": a stray space inside the word is a common PDF text-layer glitch.
@@ -76,7 +76,7 @@ const DEP_ROW = /^\W*(?:\S{1,3}\s+)?(?:depre\s*ci\s*ation|depre\w{0,4}\W?\w{0,2}
 // "Share of profit in associate": an investment, not operating profit, so it is taken out of EBITDA (SBCL: +62% EBITDA as the
 // company reports it only without it). A row that also names a JOINT VENTURE is left in: project joint ventures (EPC firms such as
 // TRANSRAILL) are part of the operating business and their EBITDA includes them.
-const ASSOCIATE_ROW = /share\s+of\s+(?:net\s+)?(?:profit|loss|\(?\s*loss)[^0-9]{0,60}?associate/i;
+const ASSOCIATE_ROW = /share\s+(?:of|in)\s+(?:net\s+)?(?:profit|loss|\(?\s*loss)[^0-9]{0,60}?associate/i;
 const ASSOCIATE_EXCLUDE = /before|after|attributable|comprehensive|joint|\bjv\b/i;
 const MINORITY_PROFIT_ADJUSTMENT_ROW = /\bminority\s+interest\s+share\s+of\s+profit\b/i;
 const EXC_ROW = /exceptional\s+(?:item|gain|loss|income|expense)s?/i;
@@ -1141,12 +1141,20 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
   result.segmentRedFlags = extractSegmentRedFlags(lines, revYoy, result.statementScope, { unitFactor: f, currentRevenue: result.revenue });
   if (result.segmentRedFlags.some(fl => fl.yoyDeclinePct < -30)) result.isYoYDecline = true;
 
-  // Unit sanity: when no unit was declared and the magnitude looks like Lakhs, rescale
+  // Unit sanity: when no unit was declared and the magnitude looks like Lakhs, rescale ALL rupee fields consistently
+  let implicitRescale = 1;
   if (!primary.unit.explicit && result.revenue !== null && result.revenue >= 50000) {
-    const k = 0.01;
-    for (const key of ["revenue", "ebitda", "patConsolidated", "patAttributable", "patStandalone", "exceptionalGain", "normalisedPat", "patTotalIncludingMinority"]) {
-      if (typeof result[key] === "number") result[key] = round2(result[key] * k);
+    implicitRescale = 0.01;
+    const rupeeFields = [
+      "revenue", "ebitda", "patConsolidated", "patAttributable", "patStandalone", "exceptionalGain", "normalisedPat", "patTotalIncludingMinority",
+      "ytdRevenue", "ytdRevenuePrior", "ytdOtherIncome", "ytdOtherIncomePrior", "ytdEbitda", "ytdEbitdaPrior", "ytdPat", "ytdPatPrior",
+      "fyPriorRevenue", "fyPriorOtherIncome", "fyPriorEbitda", "fyPriorPat",
+      "fyRevenue", "fyRevenuePrior", "fyOtherIncome", "fyOtherIncomePrior", "fyEbitda", "fyEbitdaPrior", "fyPat", "fyPatPrior"
+    ];
+    for (const key of rupeeFields) {
+      if (typeof result[key] === "number") result[key] = round2(result[key] * implicitRescale);
     }
+    result.unit = "LAKHS";
   }
 
   // Plausibility filters
@@ -1169,7 +1177,8 @@ function buildResult(primary, standalone, lines, { periodEndHint = null } = {}) 
     // Profit after tax of a profitable quarter sits in a narrow band around its own profit before tax (tax 20-35%, minorities,
     // credits). A figure far outside it is another row (other comprehensive income was read as profit: 14.74 against PBT 158.09)
     // or a mis-read cell. Withhold it and every growth rate built on it: "PAT not available" is honest, a wrong PAT is not.
-    const pbt0 = primary.pbt ? scaled(primary.pbt, 0, f) : null;
+    const rawPbt0 = primary.pbt ? scaled(primary.pbt, 0, f) : null;
+    const pbt0 = rawPbt0 !== null ? rawPbt0 * implicitRescale : null;
     const patNow = result.patAttributable ?? result.patConsolidated;
     if (pbt0 !== null && pbt0 > 0 && patNow !== null && patNow > 0) {
       const ratio = patNow / pbt0;
