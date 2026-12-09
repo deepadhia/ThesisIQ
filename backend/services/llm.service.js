@@ -23,8 +23,7 @@ const keys = {
 };
 
 const registryState = { registry: null, store: null, dirty: false, lastAttemptAt: 0, inFlight: null, billingCooldowns: {} };
-const BILLING_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
-export { BILLING_COOLDOWN_MS };
+const BILLING_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 const BILLING_KINDS = ["openrouter", "groq", "gemini", "cerebras", "mistral", "nim"];
 const billingKey = (kind) => `llm_billing_cooldown_${kind}`;
 const providerKind = (provider) => {

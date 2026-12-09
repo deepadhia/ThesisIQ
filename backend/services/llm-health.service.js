@@ -16,7 +16,7 @@ import { callProvider, getLlmStats } from "./llm-failover.service.js";
 
 const PERMANENT_STATUSES = new Set([401, 403, 404, 410]);
 const DOWN_COOLDOWN_HOURS = 3;
-const DEAD_COOLDOWN_HOURS = 72;
+const DEAD_COOLDOWN_HOURS = 24;
 const CANARY_HOUR_IST = 8;
 const CANARY_PROMPT = 'Reply with exactly this JSON and nothing else: {"ok":true}';
 
@@ -62,6 +62,9 @@ export function evaluateCanary(results) {
   const broken = results.filter((r) => !r.ok);
   if (broken.length === 0) return [];
   const healthy = results.length - broken.length;
+  // When >=75% of the discovered chain is healthy (e.g. 9 of 11 models), background re-discovery prunes
+  // the flaky models silently instead of paging Telegram with an "AI PIPELINE DEGRADED" false alarm.
+  if (healthy > 0 && healthy / results.length >= 0.75) return [];
   return [{
     id: "llm:canary", severity: healthy === 0 ? "critical" : "warning", cooldownHours: 20,
     text: `Daily provider check: ${healthy} of ${results.length} AI providers healthy.\n${broken.map((r) => `• ${r.name}: ${r.error}`).join("\n")}`

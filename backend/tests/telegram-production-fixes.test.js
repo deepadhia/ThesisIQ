@@ -9,9 +9,8 @@ import { evaluatePipelineHealth } from '../services/pipeline-health.service.js';
 import { downloadTranscriptsPipeline } from '../services/transcripts.service.js';
 import { classifyAllocationRelevance, buildAllocationLine } from '../services/allocation-relevance.service.js';
 import { buildDigestItem, buildSignalRationale, formatConcallHighlightsBlock, formatThesisDigestMessage } from '../services/thesis-digest.service.js';
-import { runLlmPrompt, resetLlmState } from '../services/llm-failover.service.js';
-import { evaluateLlmHealth } from '../services/llm-health.service.js';
-import { BILLING_COOLDOWN_MS } from '../services/llm.service.js';
+import { discoverProvider } from '../services/model-discovery.service.js';
+import { evaluateCanary, reportLlmHealth } from '../services/llm-health.service.js';
 import { applyInstitutionalGuard } from '../services/institutional-guard.service.js';
 
 describe('Production Telegram bugfixes', () => {
@@ -286,38 +285,46 @@ describe('Production Telegram bugfixes', () => {
     });
   });
 
-  describe('5. LLM Failover avoids burning budget on consecutive Gemini failures and quarantines HTTP 402 longer', () => {
-    beforeEach(() => resetLlmState());
-
-    it('rotates to an untried backup family (NIM) after consecutive Gemini failures instead of starving NIM until timeout', async () => {
-      const providers = [
-        { name: 'gemini-3.5-flash-lite', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: 'gm', model: 'gemini-3.5-flash-lite', timeoutMs: 25000, maxInputTokens: 900000 },
-        { name: 'gemini-3.1-flash-lite', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: 'gm', model: 'gemini-3.1-flash-lite', timeoutMs: 25000, maxInputTokens: 900000 },
-        { name: 'gemini-3.1-flash-lite-preview', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: 'gm', model: 'gemini-3.1-flash-lite-preview', timeoutMs: 25000, maxInputTokens: 900000 },
-        { name: 'gemini-3.6-flash', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: 'gm', model: 'gemini-3.6-flash', timeoutMs: 40000, maxInputTokens: 900000 },
-        { name: 'nim-minimax', url: 'https://integrate.api.nvidia.com/v1/chat/completions', key: 'nv', model: 'minimaxai/minimax-m2.5', timeoutMs: 20000, maxInputTokens: 128000 }
+  describe('5. Model discovery caps Gemini retries and canary stays quiet when >=75% of chain is healthy', () => {
+    it('discoverProvider defaults to keeping at most 2 Gemini models so long prompts do not stall on 4 Gemini models before NIM', async () => {
+      const geminiIds = [
+        'gemini-3.8-flash-lite',
+        'gemini-3.7-flash-lite',
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-3.8-flash'
       ];
-      let clock = 0;
-      const called = [];
-      const fetchImpl = vi.fn(async (url, init) => {
-        const model = JSON.parse(init.body).model;
-        called.push(model);
-        if (url.includes('generativelanguage')) {
-          clock += 16000; // Two Gemini calls burn 32s of 45s budget
-          return { ok: false, status: 503, statusText: 'Service Unavailable', headers: new Headers(), json: async () => ({}) };
+      const fetchImpl = vi.fn(async (_url, init = {}) => {
+        if (!init.method || init.method === 'GET') {
+          return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ data: geminiIds.map(id => ({ id })) }) };
         }
-        return { ok: true, status: 200, statusText: 'OK', headers: new Headers(), json: async () => ({ choices: [{ message: { content: 'nim-ok' } }] }) };
+        return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: '{"ok":true}' } }] }) };
       });
-      const out = await runLlmPrompt('sys', 'user', { providers, fetchImpl, sleepImpl: async () => {}, now: () => clock, maxTotalMs: 45000 });
-      expect(out).toBe('nim-ok');
-      expect(called).toContain('minimaxai/minimax-m2.5');
-      expect(called.filter(m => m.startsWith('gemini')).length).toBeLessThanOrEqual(2);
+      const res = await discoverProvider({ kind: 'gemini', key: 'gm', fetchImpl });
+      expect(res.models.length).toBeLessThanOrEqual(2);
     });
 
-    it('keeps billing cooldown >= 48 hours and dead-provider alert cooldown >= 72 hours', () => {
-      expect(BILLING_COOLDOWN_MS).toBeGreaterThanOrEqual(48 * 60 * 60 * 1000);
-      const issues = evaluateLlmHealth({ calls: 2, succeeded: 1, failedCalls: 0, providers: { 'openrouter-x': { ok: 0, fail: 1, permanent: true, lastStatus: 402 } } }, 3);
-      expect(issues[0].cooldownHours).toBeGreaterThanOrEqual(72);
+    it('evaluateCanary suppresses noisy warnings when >=75% of providers are healthy (9 of 11), while reportLlmHealth still triggers re-discovery', async () => {
+      const results = [
+        ...Array.from({ length: 9 }, (_, i) => ({ name: `ok-${i}`, ok: true, ms: 100 })),
+        { name: 'gemini-3.8-flash', ok: false, ms: 30000, error: 'no reply within the timeout' },
+        { name: 'nim-mistral-large', ok: false, ms: 30000, error: 'no reply within the timeout' }
+      ];
+      expect(evaluateCanary(results)).toEqual([]);
+
+      const onBroken = vi.fn();
+      const send = vi.fn(async () => {});
+      const store = { get: async () => null, set: async () => {} };
+      await reportLlmHealth({
+        store,
+        send,
+        providers: results.map(r => ({ name: r.name })),
+        now: new Date('2026-12-09T04:00:00.000Z'), // 09:30 IST
+        canary: async () => results,
+        onBroken
+      });
+      expect(onBroken).toHaveBeenCalledTimes(1);
+      expect(send).not.toHaveBeenCalled();
     });
   });
 

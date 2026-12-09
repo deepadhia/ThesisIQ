@@ -31,7 +31,7 @@ const PROBE_TIMEOUT_MS = 15000;
 /** A model that answers, but slower than this, is dropped: it would hold up every call for its whole timeout. */
 const SLOW_PROBE_MS = 10000;
 const PROBE_CONCURRENCY = 4;
-const KEEP = { groq: 3, gemini: 4, openrouter: 3, cerebras: 3, mistral: 2, nim: 3 };
+const KEEP = { groq: 3, gemini: 2, openrouter: 3, cerebras: 3, mistral: 2, nim: 2 };
 const MIN_PARAMS_B = 15;
 
 /** Names that are never text-chat models for this pipeline (speech, image, embedding, safety, vision, code, multimodal). */
