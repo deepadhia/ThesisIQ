@@ -429,6 +429,13 @@ export function classifyFilingCategory(title = "", text = "", attachmentUrl = ""
     return "ACQUISITION";
   }
 
+  // 8b. Exchange clarification notices ("Clarification - Financial Results") are queries or routine replies,
+  // not financial result statements (already handled above if approvesResults or GOVERNANCE_RISK news verification).
+  const isClarificationSubject = /^clarification\b|\bclarification\s*(?:-|on\b|regarding\b)/i.test(titleLower);
+  if (isClarificationSubject && !approvesResults) {
+    return "ROUTINE_COMPLIANCE";
+  }
+
   // 9. QUARTERLY_EARNINGS (Financial results, investor presentation)
   if (
     combined.includes("financial results") ||

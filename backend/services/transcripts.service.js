@@ -78,6 +78,46 @@ function getMissingPerSymbol(dataDir, tickers, window) {
   return result;
 }
 
+function snapshotDataDirFiles(rootDir) {
+  const files = new Map();
+  if (!rootDir || !fs.existsSync(rootDir)) return files;
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile()) {
+        // Ignore bookkeeping manifests (meta.json / download_log.json) rewritten by runMerge even when no new filings arrive.
+        if (/\.json$/i.test(entry.name)) continue;
+        try {
+          const stat = fs.statSync(fullPath);
+          if (stat.size > 0) {
+            const rel = path.relative(rootDir, fullPath).replace(/\\/g, "/");
+            files.set(rel, { size: stat.size, mtimeMs: stat.mtimeMs });
+          }
+        } catch { /* ignore unreadable temp entry */ }
+      }
+    }
+  };
+  walk(rootDir);
+  return files;
+}
+
+function detectNewlyDownloadedSymbols(beforeFiles, afterFiles, candidateSymbols) {
+  const changedPaths = [];
+  for (const [rel, meta] of afterFiles.entries()) {
+    const prev = beforeFiles.get(rel);
+    if (!prev || prev.size !== meta.size || prev.mtimeMs !== meta.mtimeMs) {
+      changedPaths.push(rel.toUpperCase());
+    }
+  }
+  if (changedPaths.length === 0) return [];
+  return candidateSymbols.filter((sym) => {
+    const upper = String(sym || "").toUpperCase();
+    return upper && changedPaths.some((p) => p.split("/").some((seg) => seg === upper || seg.startsWith(`${upper}_`) || seg.startsWith(`${upper}-`)));
+  });
+}
+
 export async function downloadTranscriptsPipeline({
   window = "3q",
   symbols,
@@ -85,6 +125,8 @@ export async function downloadTranscriptsPipeline({
   useWatchlist = true,
   onlyMissing = false,
   uploadAfterDownload = false,
+  dataDir: customDataDir = null,
+  runners = null,
 } = {}) {
   let tickers = [];
 
@@ -106,8 +148,8 @@ export async function downloadTranscriptsPipeline({
     throw err;
   }
 
-  const screenerSlugByTicker = await getTickersWithScreenerSlug(tickers);
-  const dataDir = getDataDir();
+  const screenerSlugByTicker = runners ? {} : await getTickersWithScreenerSlug(tickers);
+  const dataDir = customDataDir || getDataDir();
 
   let toDownload = tickers;
   let missingReport = null;
@@ -139,28 +181,38 @@ export async function downloadTranscriptsPipeline({
     }
   }
 
+  const runHistFn = runners?.historical || runHistorical;
+  const runScreenerFn = runners?.screener || runScreenerScraper;
+  const runMergeFn = runners?.merge || runMerge;
+  const beforeFiles = snapshotDataDirFiles(dataDir);
+
   for (const symbol of toDownload) {
-    await runHistorical({ symbolFilter: symbol, historyWindow: window, dataDir });
+    await runHistFn({ symbolFilter: symbol, historyWindow: window, dataDir });
   }
 
-  await runScreenerScraper(toDownload, screenerSlugByTicker);
+  await runScreenerFn(toDownload, screenerSlugByTicker);
 
-  await runMerge({ window, dataDir, symbols: toDownload });
+  await runMergeFn({ window, dataDir, symbols: toDownload });
+
+  const afterFiles = snapshotDataDirFiles(dataDir);
+  const newlyDownloadedSymbols = detectNewlyDownloadedSymbols(beforeFiles, afterFiles, toDownload);
 
   // Trigger XBRL extraction for all processed stocks
-  for (const symbol of tickers) {
-    try {
-      const { rows: stockRows } = await pool.query("SELECT id, bse_scrip_code FROM stocks WHERE UPPER(ticker) = $1", [symbol.toUpperCase()]);
-      if (stockRows[0]) {
-        logger.info(LOG, `Triggering XBRL extraction for ${symbol}`);
-        await fetchAndStoreXbrlMetrics({
-          stock_id: stockRows[0].id,
-          ticker: symbol,
-          bse_scrip_code: stockRows[0].bse_scrip_code
-        });
+  if (!runners) {
+    for (const symbol of tickers) {
+      try {
+        const { rows: stockRows } = await pool.query("SELECT id, bse_scrip_code FROM stocks WHERE UPPER(ticker) = $1", [symbol.toUpperCase()]);
+        if (stockRows[0]) {
+          logger.info(LOG, `Triggering XBRL extraction for ${symbol}`);
+          await fetchAndStoreXbrlMetrics({
+            stock_id: stockRows[0].id,
+            ticker: symbol,
+            bse_scrip_code: stockRows[0].bse_scrip_code
+          });
+        }
+      } catch (e) {
+        logger.error(LOG, `Failed to trigger XBRL extraction for ${symbol}: ${e.message}`);
       }
-    } catch (e) {
-      logger.error(LOG, `Failed to trigger XBRL extraction for ${symbol}: ${e.message}`);
     }
   }
 
@@ -183,7 +235,8 @@ export async function downloadTranscriptsPipeline({
     ok,
     window,
     symbols: tickers,
-    downloadedSymbols: toDownload,
+    downloadedSymbols: newlyDownloadedSymbols,
+    attemptedSymbols: toDownload,
     missingReport: missingReport ? Object.fromEntries(missingReport) : undefined,
     report,
     uploadAfterDownload: uploadAfterDownload ? uploadResult : undefined,

@@ -312,15 +312,36 @@ export async function runLlmPrompt(systemPrompt, userPrompt, {
     const nowMs = Date.now();
     const promptTokens = estimateTokens(systemPrompt, userPrompt);
     const fits = providers.filter((p) => !p.maxInputTokens || promptTokens <= p.maxInputTokens);
+    const familyOf = (provider) => {
+      const u = String(provider?.url || "");
+      if (u.includes("groq.com")) return "groq";
+      if (u.includes("generativelanguage")) return "gemini";
+      if (u.includes("openrouter.ai")) return "openrouter";
+      if (u.includes("cerebras.ai")) return "cerebras";
+      if (u.includes("mistral.ai")) return "mistral";
+      if (u.includes("nvidia.com")) return "nim";
+      return String(provider?.name || "").split("-")[0] || "other";
+    };
+
     const candidates = fits.length > 0 ? fits : providers; // if nothing "fits", still try everything rather than give up
     const usable = candidates.filter((p) => healthOf(p.name).cooldownUntil <= nowMs);
-    const chain = usable.length > 0 ? usable : candidates;
+    const pending = [...(usable.length > 0 ? usable : candidates)];
+    const familyFailures = new Map();
 
-    for (const p of chain) {
+    while (pending.length > 0) {
       if (timeLeft() < MIN_ATTEMPT_MS) break;
+      // Avoid burning the entire budget on 3-4 consecutive models of one failing family (e.g. Gemini 503/hangs
+      // starving NIM when Groq is skipped): after 2 failures from the same family in this call, try any untried
+      // backup family before coming back to remaining models of the failing family.
+      let pickIdx = pending.findIndex((item) => (familyFailures.get(familyOf(item)) || 0) < 2);
+      if (pickIdx < 0) pickIdx = 0;
+      const [p] = pending.splice(pickIdx, 1);
+      const fam = familyOf(p);
       let waitedOnce = false;
       for (;;) {
-        const attemptTimeoutMs = Math.min(p.timeoutMs, timeLeft());
+        const hasUntriedBackup = pending.some((other) => (familyFailures.get(familyOf(other)) || 0) === 0 && familyOf(other) !== fam);
+        const capForBackup = hasUntriedBackup ? Math.max(MIN_ATTEMPT_MS, Math.floor(timeLeft() / 2)) : timeLeft();
+        const attemptTimeoutMs = Math.min(p.timeoutMs, capForBackup);
         try {
           const attemptStart = Date.now();
           const reply = await callProvider({ ...p, timeoutMs: attemptTimeoutMs }, systemPrompt, userPrompt, temperature, fetchImpl);
@@ -333,6 +354,7 @@ export async function runLlmPrompt(systemPrompt, userPrompt, {
         } catch (err) {
           lastErr = err;
           attemptErrors.push(err);
+          familyFailures.set(fam, (familyFailures.get(fam) || 0) + 1);
           recordFailure(p.name, err, Date.now());
           if (err.status === 402 && onBillingFailure) {
             try { await onBillingFailure(p, err); } catch (hookErr) { console.warn(`[LLM] Could not persist billing cooldown for ${p.name}: ${hookErr.message}`); }

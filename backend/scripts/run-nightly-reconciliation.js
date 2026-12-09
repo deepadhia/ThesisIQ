@@ -112,7 +112,7 @@ export async function runNightlyReconciliation({ isDryRun = false } = {}) {
           ticker: sym,
           type: "LATE_FILING_RECONCILED",
           key: `${sym}_LATE_FILING_${todayIst}`,
-          text: `📑 Ingested newly filed Concall Transcript / Presentation for **${sym}** (${todayIst})`
+          text: `📑 Ingested newly filed Concall Transcript / Presentation for *${sym}* (${todayIst})`
         });
       }
     } else {

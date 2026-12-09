@@ -40,7 +40,7 @@ export function evaluatePipelineHealth(s = {}) {
   if (s.guidanceTablesMissing) add("warn", "GUIDANCE_TABLES_MISSING", "the guidance tracking tables do not exist: run \"npm run db:migrate\" (pacing history and year-end outcomes cannot be stored, so no track record builds)");
   if (s.guidanceCoverageGaps?.length) add("warn", "GUIDANCE_COVERAGE_GAP", `${s.guidanceCoverageGaps.length} completed call(s) contain forward commitments but have no structured guidance; review and reprocess their source filings (${names(s.guidanceCoverageGaps)})`);
   if (s.incompleteHighlights?.length) add("warn", "HIGHLIGHTS_INCOMPLETE", `${s.incompleteHighlights.length} completed call or presentation read(s) missed one or more highlight parts; review and reprocess their source filings (${names(s.incompleteHighlights)})`);
-  if (s.unresolvedDeadLetters?.length) add("warn", "DEAD_LETTER_REVIEW", `${s.unresolvedDeadLetters.length} material filing(s) remain in needs_review after extraction failed (${names(s.unresolvedDeadLetters)}); open the source and repair or retry them`);
+  if (s.unresolvedDeadLetters?.length) add("warn", "DEAD_LETTER_REVIEW", `${s.unresolvedDeadLetters.length} material filing(s) remain in needs review after extraction failed (${names(s.unresolvedDeadLetters)}); open the source and repair or retry them`);
   if (s.gateEnabled === false) add("warn", "GATE_OFF", "the allocation gate is switched OFF: every alert is being pushed (ALLOCATION_GATE=off)");
 
   return out.sort((a, b) => (a.level === b.level ? 0 : a.level === "critical" ? -1 : 1));

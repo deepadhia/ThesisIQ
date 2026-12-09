@@ -16,7 +16,7 @@ import { callProvider, getLlmStats } from "./llm-failover.service.js";
 
 const PERMANENT_STATUSES = new Set([401, 403, 404, 410]);
 const DOWN_COOLDOWN_HOURS = 3;
-const DEAD_COOLDOWN_HOURS = 24;
+const DEAD_COOLDOWN_HOURS = 72;
 const CANARY_HOUR_IST = 8;
 const CANARY_PROMPT = 'Reply with exactly this JSON and nothing else: {"ok":true}';
 

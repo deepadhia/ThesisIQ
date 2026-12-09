@@ -3,7 +3,8 @@ import {
   fetchBseAnnouncements, 
   fetchNseAnnouncements,
   shouldProcessAnnouncement, 
-  generateAnnouncementHash, 
+  generateAnnouncementHash,
+  cleanAttachmentRef,
   isAnnouncementProcessed,
   isEventAlertRecentlySent,
   saveAnnouncement,
@@ -300,9 +301,10 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
 
         if (annSource === "BSE" && ann.ATTACHMENTNAME) {
           docUrl = buildBseDocumentUrl(newsId, pdfFlag, ann.ATTACHMENTNAME);
-        } else if (annSource === "NSE" && ann.attachment) {
+        } else if (annSource === "NSE" && cleanAttachmentRef(ann.attachment)) {
           // NSE API usually provides a direct attachment path
-          docUrl = ann.attachment.startsWith('http') ? ann.attachment : `https://nsearchives.nseindia.com/corporate/${ann.attachment}`;
+          const cleanRef = cleanAttachmentRef(ann.attachment);
+          docUrl = cleanRef.startsWith('http') ? cleanRef : `https://nsearchives.nseindia.com/corporate/${cleanRef}`;
         }
 
         let extractedText = "";
@@ -466,8 +468,10 @@ async function runScan({ isDryRun, runUrl, targetTicker, forceReevaluate, startT
         const titleHasResultSignal = /financial\s+results?|un-?audited|audited\s+financial|quarterly\s+results?|transcript|investor\s+presentation|earnings\s+presentation/.test(titleLower);
         const titleIsIntimation = /intimation|prior\s+intimation|schedule\s+of|notice\s+of|trading\s+window|closure\s+of|invite|invitation/.test(titleLower);
         const EXCLUSION_OVERRIDABLE = new Set(["agm", "egm", "general meeting", "shareholders meeting", "voting results", "xbrl", "investor meet"]);
+        const titleIsClarification = /^clarification\b|\bclarification\s*(?:-|on\b|regarding\b)/i.test(titleLower);
         const isExcludedFromEarnings =
           NEVER_EARNINGS_TITLES.some(p => titleLower.includes(p) && !(EXCLUSION_OVERRIDABLE.has(p) && titleHasResultSignal && !titleIsIntimation)) ||
+          (titleIsClarification && !docUrl) ||
           filingCategory === "ROUTINE_COMPLIANCE";
         if (concallType === "audio") {
           deepDiveStatus = "pending_audio";

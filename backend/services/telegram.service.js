@@ -759,9 +759,12 @@ export function formatAnnouncementMessage(params) {
   // Information Gaps & Omissions (Institutional Red Flags)
   const rawOmission = analysis?.extracted_data?.key_omissions_or_risks || key_omissions_or_risks;
   if (rawOmission && !isNotDisclosed(rawOmission)) {
-    const cleanOmission = cleanReaderFriendlyText(cleanBullet(rawOmission));
-    if (cleanOmission.length > 5 && !cleanOmission.toLowerCase().includes("none") && !cleanOmission.toLowerCase().includes("null")) {
-      message += `⚠️ *Key Information Gaps:*\n• ${cleanOmission}\n\n`;
+    const omissionItems = Array.isArray(rawOmission) ? rawOmission : [rawOmission];
+    const cleanOmissions = omissionItems
+      .map((item) => cleanReaderFriendlyText(cleanBullet(item)))
+      .filter((s) => s.length > 5 && !s.toLowerCase().includes("none") && !s.toLowerCase().includes("null"));
+    if (cleanOmissions.length > 0) {
+      message += `⚠️ *Key Information Gaps:*\n${cleanOmissions.slice(0, 3).map((item) => `• ${item}`).join("\n")}\n\n`;
     }
   }
 
@@ -963,7 +966,7 @@ export function formatPipelineFailureAlert({ ticker, title, error, docUrl }) {
   message    += `──────────────────────────────\n`;
   message    += `🏢 *${(ticker || "UNKNOWN").toUpperCase()}* | ${cleanReaderFriendlyText(cleanBullet(title))}\n`;
   message    += `❌ *Failure Reason:* ${cleanReaderFriendlyText(error || "Unknown processing error")}\n`;
-  message    += `📋 *Routing:* Marked as 'needs_review' in dead-letter queue.\n`;
+  message    += `📋 *Routing:* Marked as 'needs review' in dead-letter queue.\n`;
   message    += `──────────────────────────────\n`;
   if (docUrl) {
     message += `📄 [Inspect Source Document →](${docUrl}) • 🕐 ${timestamp}`;

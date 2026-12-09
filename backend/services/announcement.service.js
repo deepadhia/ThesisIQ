@@ -866,16 +866,24 @@ export function selectNseRowsForSymbol(rows, symbol) {
 
 const nseAnnouncementTime = ann => parseExchangeTimestamp(ann.dt) || parseExchangeTimestamp(ann.an_dt) || parseExchangeTimestamp(ann.sort_date);
 
-function normalizeNseAnnouncement(ann) {
-  const attachmentFilename = ann.attchmntFile ? ann.attchmntFile.split('/').pop()?.split('?')[0] : null;
+export function cleanAttachmentRef(value) {
+  if (value === null || value === undefined) return null;
+  const trimmed = String(value).trim();
+  if (!trimmed || /^(?:-|null|none|n\/?a|undefined)$/i.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function normalizeNseAnnouncement(ann) {
+  const rawAttachment = cleanAttachmentRef(ann.attchmntFile);
+  const attachmentFilename = rawAttachment ? rawAttachment.split('/').pop()?.split('?')[0] : null;
   return {
     NEWS_ID: ann.seq_id || attachmentFilename || `${ann.desc}_${ann.sort_date || ann.an_dt || ann.dt}`,
     ALT_IDS: [ann.seq_id, attachmentFilename].filter(Boolean).map(String),
     NEWSSUB: ann.desc,
     DT_TM: nseAnnouncementTime(ann) || ann.sort_date || ann.an_dt || ann.dt,
     SOURCE: 'NSE',
-    attachment: ann.attchmntFile
-      ? (ann.attchmntFile.startsWith('http') ? ann.attchmntFile : `https://nsearchives.nseindia.com/corporate/${ann.attchmntFile}`)
+    attachment: rawAttachment
+      ? (rawAttachment.startsWith('http') ? rawAttachment : `https://nsearchives.nseindia.com/corporate/${rawAttachment}`)
       : null,
     attachment_text: ann.attchmntText
   };

@@ -267,7 +267,11 @@ export function buildDigestItem({ kind, title, url = null, filedAt, queuedAt = n
       ? disclosed
       : (Array.isArray(verdict.commitments) ? verdict.commitments : [])
           .filter((c) => c && c.statement && !/delayed|missed/i.test(String(c.status || "")))
-          .map((c) => c.target_value ? `${c.metric || 'Target'}: ${c.target_value}${c.timeline ? ` by ${c.timeline}` : ''} (${c.statement})` : c.statement)
+          .map((c) => {
+            if (!c.target_value) return c.statement;
+            const hasTimeline = c.timeline && !String(c.target_value).toLowerCase().includes(String(c.timeline).toLowerCase());
+            return `${c.metric || 'Target'}: ${c.target_value}${hasTimeline ? ` by ${c.timeline}` : ''} (${c.statement})`;
+          })
     ),
     growthInitiatives: (asList(ch.growth_initiatives).length ? asList(ch.growth_initiatives) : asList(verdict.key_positives)).slice(0, 4),
     operations: (asList(ch.operational_highlights).length ? asList(ch.operational_highlights) : asList(verdict.thesis_operational_kpis)).slice(0, 4),
@@ -512,7 +516,10 @@ export function buildSignalRationale({ lead = null, board = [], fin = null, peri
 
   if (lead) {
     const kind = (KIND_LABEL[lead.kind] || KIND_LABEL.OTHER).replace(/^\S+\s/, "");
-    const first = asList(lead.concerns)[0];
+    const isNonStatementKind = lead.kind === "PRESS" || lead.kind === "DECK" || lead.kind === "CONCALL" || lead.kind === "AUDIO";
+    const lacksStatementsBoilerplate = /(?:lacks?|does not contain|without|missing)\s+(?:[a-z0-9-]+\s+){0,3}(?:financial\s+(?:statements|results|metrics|numbers)|revenue\s+(?:numbers|metrics|figures)|margin\s+metrics)/i;
+    const concerns = asList(lead.concerns).filter((c) => !isNonStatementKind || !lacksStatementsBoilerplate.test(c));
+    const first = concerns[0];
     lines.push(`3️⃣ *This filing (${kind}):* read as ${signal || "no signal"}${lead.conviction ? ` (${lead.conviction}/10)` : ""}${first ? `; main concern: ${plain(first).slice(0, 140)}` : ""}`);
   }
 
@@ -584,13 +591,15 @@ export function formatConcallHighlightsBlock(item = {}, link = "", fresh = (l) =
   add("*CAPACITY & CAPEX*", takeUpdates(h.operational_highlights, 3).map((t) => `• ${clip(t)}`));
   add("*NEW INITIATIVES*", takeUpdates(h.growth_initiatives, 2).map((t) => `• ${clip(t)}`));
   add("*RISKS & CONCERNS*", take(h.key_challenges, 3).map((t) => `• ${clip(t)}`));
-  const takeLines = [
-    ...takeUpdates(h.key_positives, 2).filter(t => !isDeckLike || !/\b(?:revenue|sales|pat|net\s+profit|ebitda)\b/i.test(t)).map((t) => `✅ ${clip(t)}`),
-    ...(!isDeckLike ? take(h.key_monitorables, 2) : []).map((t) => `👀 Monitor: ${clip(t)}`)
-  ];
-  if (!isDeckLike && h.key_takeaway) takeLines.push(`🔑 ${clip(h.key_takeaway, 220)}`);
-  if (!isDeckLike && h.management_tone) takeLines.push(`🗣️ Tone: ${clip(h.management_tone, 40)}`);
-  add("*ANALYST TAKE*", takeLines);
+  if (!isDeckLike) {
+    const takeLines = [
+      ...takeUpdates(h.key_positives, 2).map((t) => `✅ ${clip(t)}`),
+      ...take(h.key_monitorables, 2).map((t) => `👀 Monitor: ${clip(t)}`)
+    ];
+    if (h.key_takeaway) takeLines.push(`🔑 ${clip(h.key_takeaway, 220)}`);
+    if (h.management_tone) takeLines.push(`🗣️ Tone: ${clip(h.management_tone, 40)}`);
+    add("*ANALYST TAKE*", takeLines);
+  }
   if (!sections.length) return "";
   const label = item.source === "audio" ? "🎧 Concall (heard from the company's recording)" : (KIND_LABEL[item.kind] || KIND_LABEL.CONCALL);
   const audioCaveat = item.source === "audio" ? "\n⚠️ Audio transcription; figures and names need written confirmation." : "";

@@ -560,18 +560,45 @@ function buildGroundingCheck(rawDocText, verifiedPcts = [], financialData = null
     return rangeRe.test(docNoCommas) && /%|per\s?cent/.test(docNoCommas);
   };
 
+  const docLargeNums = [
+    ...doc.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{2,3}){2,}(?:\.\d+)?)(?![\d.,])(?!\s*(?:crores?|crs?\b|cr\b|lakhs?|lacs?))/gi),
+    ...doc.matchAll(/(?:₹|rs\.?|inr)\s*(\d{5,}(?:\.\d+)?)(?![\d.,])(?!\s*(?:crores?|crs?\b|cr\b|lakhs?|lacs?))/gi),
+    ...doc.matchAll(/(?<![\d.,])(\d{5,}(?:\.\d+)?)(?![\d.,])\s*(?:equity\s+shares?|shares?|units?)\b/gi)
+  ].map((d) => parseFloat((d[1] || d[0]).replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
+  const verifiedFinVals = financialData
+    ? [
+        financialData.revenue,
+        financialData.patConsolidated,
+        financialData.patAttributable,
+        financialData.ebitda,
+        financialData.pbt
+      ].filter((v) => v !== null && v !== undefined).map(Number).filter(Number.isFinite)
+    : [];
+  const matchesVerifiedFin = (val) => verifiedFinVals.some((v) => Math.abs(v - val) <= 1.0);
+  const hasStandaloneNum = (token) => {
+    if (!token) return false;
+    return new RegExp(`(?<![\\d.])${escapeRe(token)}(?![\\d])`).test(docNoCommas);
+  };
+  const matchesIndianScale = (numValue, unitContext) => {
+    if (!Number.isFinite(numValue) || numValue <= 0 || docLargeNums.length === 0) return false;
+    const scale = /\b(?:crores?|crs?\b|cr\b)/i.test(unitContext) ? 1e7 : /\b(?:lakhs?|lacs?)\b/i.test(unitContext) ? 1e5 : 0;
+    if (!scale) return false;
+    const targetUnits = numValue * scale;
+    return docLargeNums.some((n) => Math.abs(n - targetUnits) / Math.max(n, targetUnits) <= 0.015);
+  };
+
   return (sentence) => {
     if (!hasDoc) return true;
     for (const m of sentence.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)) {
       if (!pctGrounded(m[1])) return false;
     }
     // Small figures that carry a physical/monetary unit ("45 days", "64 Cr", "300 MW") are claims too: the number must
-    // be printed in the source (directly, or as the lakh form of a crore figure).
-    for (const m of sentence.matchAll(/(?<![\d.,])(\d{1,2}(?:\.\d+)?)\s*(?:days?|months?|mw|gw|kw|mwh|gwh|mtpa|tpa|mt|tonnes?|crores?|cr|lakhs?)\b/gi)) {
+    // be printed in the source (directly, or as the lakh / rupee form of a crore or lakh figure).
+    for (const m of sentence.matchAll(/(?<![\d.,])(\d{1,2}(?:\.\d+)?)\s*(days?|months?|mw|gw|kw|mwh|gwh|mtpa|tpa|mt|tonnes?|crores?|cr|lakhs?|lacs?)\b/gi)) {
       const n = parseFloat(m[1]);
-      const tokenRe = new RegExp(`(?<![\\d.])${escapeRe(m[1])}(?![\\d])`);
+      const isCroreUnit = /^(?:crores?|crs?\b|cr\b)$/i.test(m[2]);
       const lakhForm = String(Math.round(n * 100));
-      if (!tokenRe.test(docNoCommas) && !docNoCommas.includes(lakhForm)) return false;
+      if (!(isCroreUnit && matchesVerifiedFin(n)) && !hasStandaloneNum(m[1]) && !hasStandaloneNum(lakhForm) && !matchesIndianScale(n, m[2])) return false;
     }
     // Figures carrying a Crores denomination ("₹2,725 Cr", "2725.28 Crores", "2725 Cr"):
     // When a document is reported in Millions or Lakhs, raw table numbers are NOT in Crores!
@@ -581,16 +608,7 @@ function buildGroundingCheck(rawDocText, verifiedPcts = [], financialData = null
       const val = parseFloat(cleanNum);
       if (isNaN(val)) continue;
       if (financialData && (financialData.unit === "MILLIONS" || financialData.unit === "LAKHS")) {
-        const verifiedVals = [
-          financialData.revenue,
-          financialData.patConsolidated,
-          financialData.patAttributable,
-          financialData.ebitda,
-          financialData.pbt
-        ].filter(v => v !== null && v !== undefined);
-
-        const matchesVerified = verifiedVals.some(v => Math.abs(v - val) <= 1.0);
-        if (matchesVerified) continue;
+        if (matchesVerifiedFin(val)) continue;
 
         const crorePattern = new RegExp(`(?<![\\d.])${escapeRe(cleanNum)}(?:\\.[0-9]+)?\\s*(?:crores?|crs?\\b|cr\\b)`, "i");
         if (!crorePattern.test(docNoCommas)) {
@@ -599,8 +617,9 @@ function buildGroundingCheck(rawDocText, verifiedPcts = [], financialData = null
       }
     }
 
-    // Absolute figures (>= 3 digits, no % / bps / x suffix) must literally exist in the source.
-    for (const m of sentence.matchAll(/(\d{2,}(?:[.,]\d+)*)(\s*(?:%|bps|x\b))?/gi)) {
+    // Absolute figures (>= 3 digits, no % / bps / x suffix) must literally exist in the source
+    // (directly or in equivalent Indian Lakh / Crore scale vs raw rupee / share counts).
+    for (const m of sentence.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)*)(\s*(?:%|bps|x\b))?/gi)) {
       if (m[2]) continue;
       const cleanNum = m[1].replace(/,/g, "");
       if (isYearOrPeriodToken(cleanNum)) continue;
@@ -608,7 +627,10 @@ function buildGroundingCheck(rawDocText, verifiedPcts = [], financialData = null
       const intPart = cleanNum.split(".")[0];
       const asNumber = parseFloat(cleanNum);
       const lakhForm = isNaN(asNumber) ? null : String(Math.round(asNumber * 100));
-      if (!docNoCommas.includes(cleanNum) && !docNoCommas.includes(intPart) && !(lakhForm && docNoCommas.includes(lakhForm))) {
+      const after = sentence.slice(m.index + m[0].length, m.index + m[0].length + 20);
+      const isCroreClaim = /^\s*(?:crores?|crs?\b|cr\b)/i.test(after);
+      const matchedDirect = (isCroreClaim && matchesVerifiedFin(asNumber)) || hasStandaloneNum(cleanNum) || hasStandaloneNum(intPart) || hasStandaloneNum(lakhForm);
+      if (!matchedDirect && !matchesIndianScale(asNumber, after)) {
         return false;
       }
     }

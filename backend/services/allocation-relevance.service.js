@@ -67,6 +67,19 @@ const guidanceDirection = (t) => {
   if (/^(?:rais|increas|upgrad)/i.test(explicit)) return "UP";
   return null;
 };
+const DISCLOSURE_BOILERPLATE = new Set([
+  "from", "with", "the", "for", "and", "to", "into", "under", "about", "that", "this",
+  "crore", "crores", "lakh", "lakhs", "inr", "rs", "rupees",
+  "signed", "signing", "bagged", "won", "received", "announced", "announces",
+  "contract", "contracts", "order", "orders", "project", "projects", "capex",
+  "investment", "invest", "facility", "facilities", "plant", "plants",
+  "manufacturing", "sector", "growth", "initiative", "company", "limited", "ltd"
+]);
+const substantiveDisclosureTokens = (t) => new Set(
+  [...disclosureTokens(t)]
+    .filter((word) => !DISCLOSURE_BOILERPLATE.has(word) && !/^\d+(?:\.\d+)?$/.test(word))
+    .map((word) => (word.length > 4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word))
+);
 const alreadyDisclosed = (bullet, earlier = []) => earlier.some(previous => {
   if (norm(bullet) === norm(previous)) return true;
   if (!sameSet(numbersOf(bullet), numbersOf(previous))) return false;
@@ -74,6 +87,20 @@ const alreadyDisclosed = (bullet, earlier = []) => earlier.some(previous => {
   if (nowMetric && oldMetric && nowMetric !== oldMetric) return false;
   const now = disclosureTokens(bullet), old = disclosureTokens(previous);
   const shared = [...now].filter(word => old.has(word)).length;
+  if (Math.min(now.size, old.size) < 4) return false;
+  const subNow = substantiveDisclosureTokens(bullet);
+  const subOld = substantiveDisclosureTokens(previous);
+  if (subNow.size > 0 && subOld.size > 0) {
+    const subShared = [...subNow].filter((w) => subOld.has(w)).length;
+    const subUnion = new Set([...subNow, ...subOld]).size;
+    // Completely disjoint substantive entities/locations (e.g. Reliance vs Tata Power, Chennai vs Pune) are never duplicates.
+    if (subShared === 0) return false;
+    // Cross-exchange paraphrasing of the same quantified release shares specific entity/topic words,
+    // whereas distinct contracts with the same ₹ amount differ on customer/site after stripping boilerplate.
+    if (numbersOf(bullet).size >= 1 && Math.min(subNow.size, subOld.size) >= 4 && subShared >= 4 && subShared / subUnion >= 0.55) {
+      return true;
+    }
+  }
   return Math.min(now.size, old.size) >= 4 && shared / Math.max(now.size, old.size) >= 0.85;
 });
 const isReaffirm = (t) => /\(\s*reaffirm\w*/i.test(t) || (/\breaffirm\w*\b/i.test(t) && !/\((?:raised|cut|increas|reduc|lower)/i.test(t));
@@ -208,8 +235,12 @@ export function buildAllocationLine({ reasons = [], current = {}, previous = nul
   const nowC = Number.isFinite(Number(current.conviction)) ? ` (${current.conviction}/10)` : "";
   const was = previous ? stanceOf(previous.action) : null;
   const wasC = previous && Number.isFinite(Number(previous.conviction)) ? ` (${previous.conviction}/10)` : "";
+  const cNow = current.conviction !== null && current.conviction !== undefined && Number.isFinite(Number(current.conviction)) ? Number(current.conviction) : null;
+  const cWas = previous && previous.conviction !== null && previous.conviction !== undefined && Number.isFinite(Number(previous.conviction)) ? Number(previous.conviction) : null;
+  const sameAction = was === now;
+  const sigConvChange = cWas === null || cNow === null ? wasC !== nowC : Math.abs(cNow - cWas) >= CONVICTION_MOVE;
   const move = previous
-    ? (was !== now || wasC !== nowC ? `${was}${wasC} → ${now}${nowC}` : `${now}${nowC}, stance unchanged`)
+    ? (!sameAction || sigConvChange ? `${was}${wasC} → ${now}${nowC}` : `${now}${nowC}, stance unchanged`)
     : `${now}${nowC}`;
   const meaningfulReasons = reasons.filter((r) => !/^first view/i.test(r) && !/^stance\b/i.test(r));
   const pickedReasons = (meaningfulReasons.length ? meaningfulReasons : reasons).slice(0, 2);
